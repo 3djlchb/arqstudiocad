@@ -11,7 +11,7 @@ use arq_document::ClashChoice;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use arq_document::ChangeSet;
+use arq_document::{Brought, ChangeSet, LayoutId};
 use arq_document::{Calculation, Document, FileFormat, Thumbnail};
 
 use crate::error::{CadError, CadResult};
@@ -170,11 +170,26 @@ impl CadApplication {
             .copy_block(snapshot.document(), name, choices)
     }
 
+    /// Brings the layout `layout` of document `source` into document `id`,
+    /// called `name`, as one undo step there (ADR 0072 D6).
+    pub fn bring_layout(
+        &self,
+        source: DocumentId,
+        id: DocumentId,
+        layout: LayoutId,
+        name: &str,
+    ) -> CadResult<(Brought, ChangeSet)> {
+        let snapshot = self.other_snapshot(source, id)?;
+        lock(id, &self.shared(id)?)?
+            .cad
+            .bring_layout(snapshot.document(), layout, name)
+    }
+
     /// A copy of document `source`, which must not be `id`.
     fn other_snapshot(&self, source: DocumentId, id: DocumentId) -> CadResult<Snapshot> {
         if source == id {
             return Err(CadError::InvalidOperation(
-                "a block is copied from another document".to_owned(),
+                "blocks and layouts are brought from another document".to_owned(),
             ));
         }
         self.shared(id)?;

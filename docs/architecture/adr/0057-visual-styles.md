@@ -371,6 +371,24 @@ X-Ray kept in the drawings the application creates. The maintainer chose
 - **Still to validate:** opening the saved drawings in AutoCAD and
   ProgeCAD (on the Windows laptop), and their AUDIT.
 
+### Amendments from ADR 0072's delivery 7 (2026-12-27)
+
+Checked in ProgeCAD 2026 ([report](../../testing/progecad-layouts.md)): it reads
+a viewport's visual style only from its VISUALSTYLE object and ignores the
+render mode, so Hidden and the shaded styles came there as 2D Wireframe.
+
+- **Every style but 2D Wireframe is given its object**, when chosen, as X-Ray
+  is. This replaces "Only X-Ray, when chosen" above: AutoCAD's other styles
+  are now added too, each only when a viewport uses it. 2D Wireframe needs
+  none, and a drawing that never leaves it is written as before.
+- **AutoCAD's values** for each, from the same public sample, compared by the
+  same test.
+- **The rest stays:** the render mode is written too; the object is named from
+  2007 on; it is not an edit.
+- **Validated in ProgeCAD:** it keeps the styles, X-Ray among them, with 0
+  errors in its AUDIT, and plots Hidden with its hidden lines removed. AutoCAD
+  is still to validate.
+
 ## Consequences
 
 - Delivery 1 is the largest: kernel triangulation, the faces cache, a

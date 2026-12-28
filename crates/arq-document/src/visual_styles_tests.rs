@@ -55,8 +55,8 @@ fn a_named_visual_style_object_is_pointed_to_and_read_first() {
     // The object wins over a render mode that says otherwise.
     doc.tiled_entry_mut(current).unwrap().render_mode = ViewportRenderMode::Wireframe3D;
     assert_eq!(doc.visual_style_of(current), Some("hidden"));
-    // A style the drawing has no object of points to none.
-    doc.set_visual_style_of(current, "wireframe").unwrap();
+    // 2D Wireframe, which a drawing need not have, points to none.
+    doc.set_visual_style_of(current, "2dwireframe").unwrap();
     assert!(
         doc.tiled_entry(current)
             .unwrap()
@@ -84,11 +84,15 @@ fn each_viewport_keeps_its_style_in_dwg_and_dxf() {
 }
 
 fn xray_objects(doc: &Document) -> Vec<(Handle, &VisualStyle)> {
+    objects_of(doc, XRAY)
+}
+
+fn objects_of<'a>(doc: &'a Document, name: &str) -> Vec<(Handle, &'a VisualStyle)> {
     doc.cad()
         .objects
         .iter()
         .filter_map(|(handle, object)| match object {
-            ObjectType::VisualStyle(style) if style.description == XRAY => Some((*handle, style)),
+            ObjectType::VisualStyle(style) if style.description == name => Some((*handle, style)),
             _ => None,
         })
         .collect()
@@ -110,8 +114,8 @@ fn xray_gives_a_drawing_without_it_autocads_object_once() {
         .unwrap();
     let (left, right) = (shown[0].id, shown[1].id);
     assert!(xray_objects(&doc).is_empty(), "a new drawing has none");
-    // Other styles, and an unknown viewport, add nothing.
-    doc.set_visual_style_of(left, "shaded").unwrap();
+    // 2D Wireframe, and an unknown viewport, add nothing.
+    doc.set_visual_style_of(left, "2dwireframe").unwrap();
     assert!(doc.set_visual_style_of(left + 1_000_000, "xray").is_err());
     assert!(xray_objects(&doc).is_empty());
 
@@ -159,12 +163,43 @@ fn a_drawing_without_the_dictionary_is_given_no_object() {
 
 #[test]
 #[ignore = "needs tools/fetch_codec_samples.py"]
-fn the_xray_object_is_autocads() {
+fn the_objects_given_to_a_drawing_are_autocads() {
     let sample = autocad_sample();
-    let [(_, autocad)] = xray_objects(&sample)[..] else {
-        panic!("the sample's X-Ray")
-    };
-    assert_eq!(&xray_style(autocad.handle, autocad.owner), autocad);
+    for (_, name, _) in &STYLES[1..] {
+        let [(_, autocad)] = objects_of(&sample, name)[..] else {
+            panic!("the sample's {name}")
+        };
+        let ours = autocads_style(name, autocad.handle, autocad.owner);
+        assert_eq!(ours.as_ref(), Some(autocad), "{name}");
+    }
+    assert!(autocads_style("2dWireframe", Handle::NULL, Handle::NULL).is_none());
+}
+
+/// ProgeCAD reads a viewport's style by its object alone (ADR 0057, the
+/// amendment from ADR 0072's delivery 7).
+#[test]
+fn every_style_but_2d_wireframe_is_kept_by_an_object_the_file_has() {
+    let dir = tempfile::tempdir().unwrap();
+    for (style, name, _) in &STYLES[1..] {
+        let mut doc = Document::new();
+        let current = doc.current_viewport().unwrap();
+        doc.set_visual_style_of(current, style).unwrap();
+        for ext in ["dwg", "dxf"] {
+            let path = dir.path().join(format!("{style}.{ext}"));
+            doc.save(&path).unwrap();
+            let read = Document::open(&path).unwrap();
+            let [(handle, _)] = objects_of(&read, name)[..] else {
+                panic!("one object of {style} in {ext}")
+            };
+            let entry = read.tiled_entry(current).unwrap();
+            assert_eq!(entry.visual_style_handle, handle, "{style} {ext}");
+            let styles = read.cad().header.acad_visualstyle_dict_handle;
+            let Some(ObjectType::Dictionary(entries)) = read.cad().objects.get(&styles) else {
+                panic!("the ACAD_VISUALSTYLE dictionary of {ext}")
+            };
+            assert_eq!(entries.entries, vec![((*name).to_owned(), handle)]);
+        }
+    }
 }
 
 #[test]

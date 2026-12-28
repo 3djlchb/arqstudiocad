@@ -9,7 +9,7 @@ from dataclasses import replace
 from functools import partial
 from html import escape
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from PySide6.QtCore import (
     QChildEvent,
@@ -29,6 +29,7 @@ from PySide6.QtGui import (
     QActionGroup,
     QCloseEvent,
     QColor,
+    QCursor,
     QIcon,
     QKeySequence,
     QPalette,
@@ -58,8 +59,10 @@ from arqstudiocad import _core
 from arqstudiocad.application import choose_language
 from arqstudiocad.block_tables import DATA, tied_message
 from arqstudiocad.commands import (
+    Command,
     CommandContext,
     CommandRunner,
+    CommandScript,
     Outcome,
     UiServices,
     ViewControl,
@@ -70,6 +73,12 @@ from arqstudiocad.commands.blocks import edit_clicked
 from arqstudiocad.commands.budget import block_data_named
 from arqstudiocad.commands.builtin import DEFAULT_SAVE_EXTENSION, builtin_registry, open_command
 from arqstudiocad.commands.grips import grip_edit, shown_grips
+from arqstudiocad.commands.layouts import (
+    delete_layout,
+    duplicate_layout,
+    move_layout,
+    rename_layout,
+)
 from arqstudiocad.commands.tables import (
     block_in_cell,
     block_of_row,
@@ -166,6 +175,7 @@ from arqstudiocad.ui.drafting_bar import (
     IsodraftSwitch,
     LineweightSwitch,
     SnapSwitch,
+    SpaceSwitch,
     TransparencySwitch,
 )
 from arqstudiocad.ui.event_bridge import QtEventBridge
@@ -256,10 +266,12 @@ from arqstudiocad.ui.viewport_menus import (
     style_menu,
     view_title,
 )
+from arqstudiocad.ui.viewport_tools import ViewportSwitch, ViewportTools, viewport_controls
 from arqstudiocad.ui.workspace_switcher import WorkspaceSwitcher, budget_moved_setting
 from arqstudiocad.workspaces import (
     BLOCK_EDITOR,
     HATCHING,
+    LAYOUT_SHEET,
     QUICK_ACCESS_TOOLBAR,
     RECENT_FILES_BUTTON,
     TABLE_EDITOR,
@@ -787,6 +799,13 @@ class MainWindow(QMainWindow):
         self.properties_panel.manage = self.choose_filling
         self.hatch_tools.refreshed.connect(self._show_filled)
         self.hatch_tools.refreshed.connect(self._show_hatch_totals)
+        #: What is done to the viewports chosen on a layout (ADR 0072 D4).
+        self.viewport_tools = ViewportTools(self.session, self.events, self)
+        self.viewport_tools.run = lambda name: self.command_actions.run(name)
+        self.viewport_tools.idle = lambda: self.runner.active is None and self.runner.busy is None
+        self.viewport_tools.maximized = self._is_maximized
+        self.viewport_tools.ask_unit = self._ask_scale_unit
+        self.properties_panel.scale_to = self.viewport_tools.scale_to
         section(self.formula_bar, "ribbon")
         self._formula_bar_place = self.tabs_strip.addWidget(self.formula_bar)
         self._formula_bar_place.setVisible(False)
@@ -848,6 +867,7 @@ class MainWindow(QMainWindow):
         self._held_actions: list[QAction] = []
         self.runner.context.drawing_shown = lambda: not self.full_window.active
         self.runner.context.on_sheet = self._on_sheet
+        self.runner.context.layout_paper = lambda: given_paper(self._options.layout_paper)
         self._coordinates = QLabel()
         #: What waits for the plan, in another view (ADR 0030 D4).
         self._view_notice = QLabel()
@@ -865,6 +885,13 @@ class MainWindow(QMainWindow):
         self.statusBar().addPermanentWidget(self.cell_sums)
         self.statusBar().addPermanentWidget(self._view_notice)
         self.statusBar().addPermanentWidget(self._coordinates)
+        # PAPER or MODEL (ADR 0072 D4), before the switches, as AutoCAD's.
+        self.space_switch = SpaceSwitch(self.session, self.events)
+        self.space_switch.clicked.connect(self._switch_space)
+        self.statusBar().addPermanentWidget(self.space_switch)
+        # The lock and the scale of a layout's viewports chosen.
+        self.viewport_switch = ViewportSwitch(self.viewport_tools)
+        self.statusBar().addPermanentWidget(self.viewport_switch)
         # The active drawing's grid (F7, 02.18), first, as AutoCAD's.
         self.grid_switch = GridSwitch(self.session, self.events)
         self.statusBar().addPermanentWidget(self.grid_switch)
@@ -980,6 +1007,27 @@ class MainWindow(QMainWindow):
         self._view_menu.addAction(self.command_actions["3DORBIT"])
         # AutoCAD's View > 3D Views (ADR 0030 D5).
         self._view_menu.addMenu(self.command_actions.views_menu)
+        # A layout's viewports (ADR 0072 D4), for the Classic layout too.
+        self._layouts_menu = self._view_menu.addMenu("")
+        self._layouts_menu.setObjectName("menu_view_layouts")
+        for name in ("LAYOUTNEW", "LAYOUT T", "PAGESETUP"):
+            self._layouts_menu.addAction(self.command_actions[name])
+        self._viewports_menu = self._view_menu.addMenu("")
+        self._viewports_menu.setObjectName("menu_view_viewports")
+        for name in (
+            "MVIEW NE",
+            "MVIEW",
+            "MVIEW P",
+            "MVIEW O",
+            "MVIEW F",
+            "MVIEW 2",
+            "MVIEW 3",
+            "MVIEW 4",
+        ):
+            self._viewports_menu.addAction(self.command_actions[name])
+        self._viewports_menu.addSeparator()
+        for name in ("VPSCALE", "VPMAX", "VPMIN"):
+            self._viewports_menu.addAction(self.command_actions[name])
         # AutoCAD's View > Display: the view cube, the navigation bar, the
         # viewport controls and the world axes (ADR 0050 D1).
         self.display_actions: dict[str, QAction] = {}
@@ -1016,6 +1064,7 @@ class MainWindow(QMainWindow):
         self.command_actions.set_theme(self.theme)
         self.table_tools.set_theme(self.theme)
         self.hatch_tools.set_theme(self.theme)
+        self.viewport_tools.set_theme(self.theme)
         self.drafting_bar.set_theme(self.theme)
         self.grid_switch.set_theme(self.theme)
         self.snap_switch.set_theme(self.theme)
@@ -1062,10 +1111,15 @@ class MainWindow(QMainWindow):
             workspaces if workspaces is not None else builtin_workspaces(),
             settings,
             above=self.tabs_strip,
-            tools={**self.table_tools.actions, **self.hatch_tools.actions},
+            tools={
+                **self.table_tools.actions,
+                **self.hatch_tools.actions,
+                **self.viewport_tools.actions,
+            },
             controls={
                 **table_controls(self.table_tools),
                 **hatch_controls(self.hatch_tools),
+                **viewport_controls(self.viewport_tools),
                 **ribbon_controls(
                     self.session,
                     self.events,
@@ -1259,6 +1313,9 @@ class MainWindow(QMainWindow):
         self.command_actions.retranslate()
         self.table_tools.retranslate()
         self.hatch_tools.retranslate()
+        self.viewport_tools.retranslate()
+        self._layouts_menu.setTitle(tr("La&youts"))
+        self._viewports_menu.setTitle(tr("&Layout Viewports"))
         self.formula_bar.retranslate()
         self._show_palettes_state()
         if self.palettes_dialog is not None:
@@ -1267,6 +1324,7 @@ class MainWindow(QMainWindow):
         self.command_window.retranslate()
         self.drafting_bar.retranslate()
         self.lineweight_switch.retranslate()
+        self.space_switch.retranslate()
         self.grid_switch.retranslate()
         self.snap_switch.retranslate()
         self.isodraft_switch.retranslate()
@@ -1335,6 +1393,7 @@ class MainWindow(QMainWindow):
         self.command_actions.set_theme(theme)
         self.table_tools.set_theme(theme)
         self.hatch_tools.set_theme(theme)
+        self.viewport_tools.set_theme(theme)
         self.drafting_bar.set_theme(theme)
         self.grid_switch.set_theme(theme)
         self.snap_switch.set_theme(theme)
@@ -1558,6 +1617,7 @@ class MainWindow(QMainWindow):
             else:
                 self.reset_palettes()
             self.workspaces.remember_default()
+        self.auto_hide.watch()
 
     def _arrangement_restored(self) -> None:
         self._palettes_placed = True
@@ -1870,6 +1930,22 @@ class MainWindow(QMainWindow):
             self._on_command_prompt(self._prompt)
         self._refresh_grips()
         self._show_view(current)
+        self._show_ribbon_context()
+
+    def _is_maximized(self) -> bool:
+        """Whether a viewport of the layout in front takes the whole view."""
+        pane = self._current_pane()
+        return pane is not None and pane.maximized
+
+    def _ask_scale_unit(self, document: CadDocument) -> int | Literal["units"] | None:
+        ui = self.runner.context.ui
+        return None if ui is None else ui.ask_scale_unit(document)
+
+    def _open_scales(self) -> None:
+        """The scales of the viewports chosen, at the mouse."""
+        menu = self.viewport_tools.scale_menu(self)
+        self.context_menu = menu
+        popup(menu, QCursor.pos())
 
     def _document(self, document_id: int) -> CadDocument | None:
         return next((d for d in self.session.documents if d.id == document_id), None)
@@ -1921,7 +1997,13 @@ class MainWindow(QMainWindow):
             make_sheet=partial(self._make_pane, document, None) if own else None,
         )
         if space.layout_tabs is not None:
-            space.layout_tabs.chosen.connect(partial(self._show_layout, document))
+            tabs = space.layout_tabs
+            tabs.chosen.connect(partial(self._show_layout, document))
+            tabs.new_wanted.connect(lambda: self.runner.execute("LAYOUTNEW"))
+            tabs.renamed.connect(partial(self._rename_layout, document))
+            tabs.moved.connect(partial(self._move_layout, document))
+            tabs.menu_wanted.connect(partial(self._on_layout_menu, document))
+            tabs.more = [self.command_actions["LAYOUTNEW"], self.command_actions["LAYOUT T"]]
         self.model_spaces[event.document_id] = space
         self.viewports[event.document_id] = space.current
         self.tabs.addTab(space, document.name)
@@ -1945,6 +2027,114 @@ class MainWindow(QMainWindow):
             space.arrange()  # the tab in front stays
             return
         self.session.show_layout(document, layout)
+
+    def _with_layout(
+        self, document: CadDocument, run: Callable[[CommandContext], CommandScript | None]
+    ) -> None:
+        """Runs what a tab was asked as LAYOUT would, saying what fails; a
+        command running ends first."""
+        space = self.model_spaces.get(document.id)
+        if space is None or not document.is_open:
+            return
+        if self.runner.active is not None and self.runner.busy is None:
+            self.runner.cancel()
+        if self.runner.busy is None:
+
+            def script(ctx: CommandContext) -> CommandScript:
+                done = run(ctx)
+                if done is not None:
+                    yield from done
+
+            self.runner.start(Command("LAYOUT", script, repeat=False))
+        space.arrange()  # a name refused, a tab dropped and not moved
+
+    def _rename_layout(self, document: CadDocument, layout: int, name: str) -> None:
+        self._with_layout(document, lambda ctx: rename_layout(ctx, document, layout, name))
+
+    def _move_layout(self, document: CadDocument, layout: int, place: int) -> None:
+        self._with_layout(document, lambda ctx: move_layout(ctx, document, layout, place))
+
+    def _on_layout_menu(self, document: CadDocument, layout: int | None, at: QPoint) -> None:
+        """The menu of a tab, or of the strip beside them (ADR 0072 D6)."""
+        space = self.model_spaces.get(document.id)
+        if space is None or space.layout_tabs is None:
+            return
+        tabs = space.layout_tabs
+        menu = QMenu(tabs)
+
+        def add(name: str, text: str, run: Callable[[], object]) -> QAction:
+            action = menu.addAction(text)
+            action.setObjectName(f"layout:{name}")
+            action.triggered.connect(lambda _on=False: run())
+            return action
+
+        menu.addAction(self.command_actions["LAYOUTNEW"])
+        menu.addAction(self.command_actions["LAYOUT T"])
+        menu.addSeparator()
+        if layout is not None:
+            chosen = layout
+            add("rename", tr("Rename"), lambda: tabs.name(chosen))
+            add(
+                "duplicate",
+                tr("Duplicate"),
+                lambda: self._with_layout(
+                    document, lambda ctx: duplicate_layout(ctx, document, chosen)
+                ),
+            )
+            delete = add(
+                "delete",
+                tr("Delete"),
+                lambda: self._with_layout(
+                    document, lambda ctx: delete_layout(ctx, document, chosen)
+                ),
+            )
+            delete.setEnabled(len(document.layouts) > 1)
+            menu.addSeparator()
+            add("page", tr("Page Setup…"), lambda: self._set_page(document, chosen))
+            menu.addSeparator()
+        previous = add(
+            "previous", tr("Previous Tab"), lambda: self._show_layout(document, space.previous)
+        )
+        previous.setEnabled(space.previous != space.front and space.previous in tabs.ids)
+        if space.front is not None:
+            add("model", tr("Go to Model"), lambda: self._show_layout(document, None))
+        self.context_menu = menu
+        size = menu.sizeHint()
+        popup(menu, QPoint(at.x(), at.y() - size.height()))
+
+    def _set_page(self, document: CadDocument, layout: int) -> None:
+        """The page of ``layout``, brought to the front first."""
+        self._show_layout(document, layout)
+        if document.front_layout == layout:
+            self.runner.execute("PAGESETUP")
+
+    def _enter_viewport(self, document: CadDocument, viewport: int | None) -> None:
+        """A double click on a sheet enters ``viewport``, or leaves the one
+        entered (ADR 0072 D4); not while a command runs, whose click it
+        is."""
+        if self.runner.active is None and self.runner.busy is None and document.is_open:
+            self.session.enter_viewport(document, viewport)
+
+    def _restore_viewport(self) -> None:
+        """A click on the way back drawn over a viewport maximized."""
+        if self.runner.active is None and self.runner.busy is None:
+            self.runner.execute("VPMIN")
+
+    def _switch_space(self) -> None:
+        """A click on the status bar's PAPER or MODEL (ADR 0072 D4): into a
+        viewport of the sheet in front and out of it; in the Model tab, to
+        the layout that was last in front, or the first."""
+        space = self.tabs.currentWidget()
+        if not isinstance(space, ModelSpace):
+            return
+        document = space.document
+        if space.front is not None:
+            self.runner.execute("MSPACE" if document.entered_viewport is None else "PSPACE")
+            return
+        layouts = [layout.id for layout in document.layouts]
+        if layouts:
+            last = space.last_layout
+            self._show_layout(document, last if last in layouts else layouts[0])
 
     def _step_layout(self, step: int) -> None:
         """Ctrl+PgUp and Ctrl+PgDn: the tab before or after, as AutoCAD's."""
@@ -1985,6 +2175,10 @@ class MainWindow(QMainWindow):
         viewport.cells.hinted = self._show_formula_hint
         viewport.cursor_moved.connect(self._show_coordinates)
         viewport.view_changed.connect(lambda _: self._show_view(viewport))
+        viewport.space_requested.connect(partial(self._enter_viewport, document))
+        viewport.maximized_changed.connect(self.viewport_tools.refresh)
+        viewport.restore_requested.connect(self._restore_viewport)
+        viewport.seen_through.connect(lambda changes: self.session.report(document, changes))
         viewport.redrawn.connect(lambda: self._show_modified(document))
         viewport.point_refused.connect(
             lambda: self.runner.context.message(
@@ -2053,6 +2247,8 @@ class MainWindow(QMainWindow):
         if self.runner.active is not None:
             self._on_command_context(viewport, at, keyboard)
             return
+        if self._on_viewport_context(viewport, document, at, keyboard):
+            return
         if self.session.selection(document):
             return
         if self._on_cells_context(viewport, at, keyboard):
@@ -2063,9 +2259,76 @@ class MainWindow(QMainWindow):
             self._repeat_last()
             return
         menu = model_space_menu(self.runner.last, viewport, self._repeat_last, self._open_options)
+        if viewport.on_sheet:
+            self._add_sheet_items(menu, viewport, document)
         self.context_menu = menu
         area = QRect(viewport.mapToGlobal(QPoint(0, 0)), viewport.size())
         popup(menu, inside(menu, at, area))
+
+    def _on_viewport_context(
+        self, viewport: Viewport, document: CadDocument, at: QPoint, keyboard: bool
+    ) -> bool:
+        """The menu of the viewports selected on a layout, or of the one whose
+        edge is there, selected first (ADR 0072 D4); whether it was asked of
+        them."""
+        front = document.front_layout
+        if not viewport.on_sheet or front is None or document.entered_viewport is not None:
+            return False
+        there = {each.id for each in document.layout_viewports(front)}
+        there.update(edge for _, edge in document.clipped_viewports())
+        chosen = self.session.selection(document)
+        if not chosen and not keyboard:
+            picked = viewport.pick_at(QPointF(viewport.mapFromGlobal(at)))
+            if picked in there:
+                self.session.select(document, (picked,))
+                chosen = self.session.selection(document)
+        if not chosen or not there.issuperset(chosen):
+            return False
+        menu = QMenu(viewport)
+        self._add_viewport_items(menu, document)
+        menu.addSeparator()
+        menu.addAction(self.command_actions["ERASE"])
+        self.context_menu = menu
+        area = QRect(viewport.mapToGlobal(QPoint(0, 0)), viewport.size())
+        popup(menu, inside(menu, at, area))
+        return True
+
+    def _add_viewport_items(self, menu: QMenu, document: CadDocument) -> None:
+        """What is done to the viewports chosen: Maximize, to enter it or go
+        back to the paper, the scales, the lock and what it shows."""
+        tools = self.viewport_tools
+        menu.addAction(tools.actions["viewport:maximize"])
+        inside_one = document.entered_viewport is not None
+        action = menu.addAction(tr("Go to the Paper") if inside_one else tr("Enter the Model"))
+        action.setObjectName("enter")
+        action.setEnabled(len(tools.chosen) == 1)
+        action.triggered.connect(
+            lambda _on=False: self.runner.execute("PSPACE" if inside_one else "MSPACE")
+        )
+        menu.addSeparator()
+        scales = tools.scale_menu(menu)
+        scales.setTitle(tr("Scale: {scale}", scale=tools.scale))
+        menu.addMenu(scales)
+        menu.addAction(tools.actions["viewport:lock"])
+        menu.addAction(tools.actions["viewport:content"])
+
+    def _add_sheet_items(self, menu: QMenu, viewport: Viewport, document: CadDocument) -> None:
+        """Before what any menu of the drawing has: those of the viewport
+        entered, or what a sheet can be given."""
+        first = menu.actions()[0]
+        own = QMenu(menu)
+        if document.entered_viewport is not None:
+            self._add_viewport_items(own, document)
+        else:
+            own.addAction(self.command_actions["MVIEW NE"])
+            own.addAction(self.command_actions["MVIEW"])
+            own.addSeparator()
+            own.addAction(self.command_actions["PAGESETUP"])
+            action = own.addAction(tr("Zoom to the Sheet"))
+            action.setObjectName("zoom_sheet")
+            action.triggered.connect(lambda _on=False: viewport.zoom_extents())
+        own.addSeparator()
+        menu.insertActions(first, own.actions())
 
     def _on_cells_context(self, viewport: Viewport, at: QPoint, keyboard: bool) -> bool:
         """The menu of the cells selected in a table (ADR 0069 D5); whether
@@ -2983,6 +3246,8 @@ class MainWindow(QMainWindow):
         active = self.session.active
         editing = active is not None and self.session.block_editor_of(active) is not None
         context = BLOCK_EDITOR if editing else None
+        if active is not None and active.is_open and active.front_layout is not None:
+            context = LAYOUT_SHEET
         if self.table_tools.cells is not None:
             context = TABLE_EDITOR
         making, named = self.hatch_tools.making, None
@@ -3641,6 +3906,9 @@ class MainWindow(QMainWindow):
     def _edit_grip(self, grip: CadGrip) -> None:
         """A click on a grip: it turns hot and its edit starts (ADR 0016 D7)."""
         if self.runner.active is not None:
+            return
+        if grip.kind == "VP" and grip.vertex_index is None:
+            self._open_scales()  # the triangle under a viewport's middle
             return
         self._hot_grip = grip
         self.runner.start(grip_edit(grip))

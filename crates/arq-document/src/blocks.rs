@@ -46,14 +46,15 @@ pub struct BlockInfo {
 /// Where a block's references are (SELECTBLOCK, ADR 0025 step 8d).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct BlockReferences {
-    /// Those in model space that can be selected, in the order drawn.
+    /// Those in the current space that can be selected, in the order drawn.
     pub shown: Vec<EntityId>,
-    /// Those in model space that draw nothing: on an off or frozen layer.
+    /// Those in the current space that draw nothing: on an off or frozen
+    /// layer.
     pub hidden: usize,
     /// Those inside other blocks, which are selected as a whole.
     pub nested: usize,
-    /// Those in paper space or a layout.
-    pub in_layouts: usize,
+    /// Those in the other spaces: the model, or a layout's paper.
+    pub elsewhere: usize,
 }
 
 /// What BLOCK does with the objects it makes a block from (ADR 0023 D2a):
@@ -275,8 +276,8 @@ impl Document {
     }
 
     /// Where block `name`'s references are, found ignoring case, for
-    /// SELECTBLOCK (ADR 0025 step 8d): those placed in model space that can
-    /// be selected, and how many cannot. A dynamic block's anonymous
+    /// SELECTBLOCK (ADR 0025 step 8d): those placed in the current space that
+    /// can be selected, and how many cannot. A dynamic block's anonymous
     /// references count for it, as in `block_references`.
     pub fn find_block_references(&self, name: &str) -> DocumentResult<BlockReferences> {
         let cad = self.cad();
@@ -290,8 +291,8 @@ impl Document {
         let definitions = self.definitions();
         let mut found = BlockReferences::default();
         let mut placed: HashSet<Handle> = HashSet::new();
-        // Model space first, in the order drawn, as a window selects.
-        for e in cad.model_space_entities() {
+        // The current space first, in the order drawn, as a window selects.
+        for e in self.entities_in(self.current_space()) {
             let h = e.as_entity().handle();
             if !matches!(e, EntityType::Insert(_)) || definitions.of(h) != Some(block) {
                 continue;
@@ -316,8 +317,11 @@ impl Document {
                 .block_records
                 .iter()
                 .find(|b| b.handle() == insert.common.owner_handle);
-            if owner.is_some_and(|b| b.is_layout() || b.is_paper_space()) {
-                found.in_layouts += 1;
+            let space = |b: &acadrust::tables::BlockRecord| {
+                b.is_model_space() || b.is_layout() || b.is_paper_space()
+            };
+            if owner.is_some_and(space) {
+                found.elsewhere += 1;
             } else {
                 found.nested += 1;
             }
@@ -364,7 +368,7 @@ impl Document {
     ) -> DocumentResult<Option<EntityId>> {
         // In drawing order, each once.
         let chosen: Vec<EntityId> = self
-            .entities()
+            .entities_of(self.current_space())
             .iter()
             .map(|e| e.id())
             .filter(|id| ids.contains(id))
@@ -539,7 +543,7 @@ impl Document {
             }
         }
         let drawn = self.drawn(EntityType::Insert(insert));
-        let h = self.cad_mut().add_entity(drawn)?;
+        let h = self.place(drawn)?;
         if let Some(EntityType::Insert(insert)) = self.cad_mut().get_entity_mut(h) {
             for attribute in &mut insert.attributes {
                 attribute.common.owner_handle = h;
@@ -565,8 +569,8 @@ impl Document {
         Ok(h)
     }
 
-    /// Adds a copy of entity `id` to the block record `owner` (model space
-    /// when it is null); see [`add_copy`](Self::add_copy). Returns the
+    /// Adds a copy of entity `id` to the block record `owner` (the current
+    /// space when it is null); see [`add_copy`](Self::add_copy). Returns the
     /// copy's id.
     pub(crate) fn clone_entity(&mut self, id: EntityId, owner: Handle) -> DocumentResult<EntityId> {
         let copy = self
@@ -583,7 +587,7 @@ impl Document {
     }
 
     /// Adds `copy`, an entity of this drawing or another, to the block
-    /// record `owner` (model space when it is null), without the links a
+    /// record `owner` (the current space when it is null), without the links a
     /// copy cannot share (reactors, an extension dictionary, cached proxy
     /// graphics); a block reference's attributes get handles of their own.
     /// Returns its id.
@@ -607,6 +611,7 @@ impl Document {
             EntityType::Body(b) => b.history_handle = None,
             // Its objects are not copied with it, for all that is known here.
             EntityType::Hatch(h) => crate::hatch_follow::unfollow(h),
+            EntityType::Viewport(v) => crate::clipped::unclip(v),
             _ => {}
         }
         if let EntityType::Insert(insert) = &mut copy {
@@ -620,7 +625,7 @@ impl Document {
             }
             insert.seqend_handle = None;
         }
-        let h = self.cad_mut().add_entity(copy)?;
+        let h = self.place(copy)?;
         if let Some(EntityType::Insert(insert)) = self.cad_mut().get_entity_mut(h) {
             for attribute in &mut insert.attributes {
                 attribute.common.owner_handle = h;

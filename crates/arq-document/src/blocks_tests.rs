@@ -716,7 +716,7 @@ fn the_references_found_are_those_that_can_be_selected() {
     assert_eq!(ids.len(), 4, "model space only");
     let found = doc.find_block_references("puerta").unwrap();
     assert_eq!(found.shown, [ids[0], ids[2], ids[3]], "in the order drawn");
-    assert_eq!((found.hidden, found.nested, found.in_layouts), (0, 1, 1));
+    assert_eq!((found.hidden, found.nested, found.elsewhere), (0, 1, 1));
     // On a frozen layer it draws nothing; on an off layer its line on
     // MUROS still shows, so a click finds it (as AutoCAD).
     let frozen = doc.layer_by_name("CONGELADA").unwrap().id();
@@ -752,7 +752,7 @@ fn a_dynamic_blocks_references_are_found_through_their_anonymous_copies() {
         .find(|n| doc.is_dynamic_block(n))
         .expect("the sample's dynamic block");
     let found = doc.find_block_references(&name).unwrap();
-    let total = found.shown.len() + found.hidden + found.nested + found.in_layouts;
+    let total = found.shown.len() + found.hidden + found.nested + found.elsewhere;
     assert_eq!(
         Some(&total),
         doc.block_references().get(&name),

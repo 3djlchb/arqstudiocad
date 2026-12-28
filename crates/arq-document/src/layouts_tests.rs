@@ -415,3 +415,163 @@ fn model_and_what_is_not_a_layout_are_refused() {
         assert_eq!(doc.layout_viewports(id), None, "{id}");
     }
 }
+
+/// The viewports of the sheet of [`sheet`]: the clipped one and the one off.
+fn windows(doc: &Document, id: LayoutId) -> [EntityId; 2] {
+    let found = doc.layout_viewports(id).unwrap();
+    [found[0].id, found[1].id]
+}
+
+#[test]
+fn what_is_made_goes_to_the_paper_in_front() {
+    let (mut doc, id, _) = sheet();
+    let p = |x, y| Point2::new(x, y).unwrap();
+    let path = [(p(0.0, 0.0), 0.0), (p(10.0, 0.0), 0.0), (p(10.0, 5.0), 0.0)];
+    let in_model = doc.add_polyline(&path, false).unwrap();
+    doc.bring_to_front(Space::Layout(id)).unwrap();
+    assert_eq!(doc.current_space(), Space::Layout(id));
+    let before = doc.entities_of(Space::Layout(id)).len();
+    let line = doc.add_polyline(&path, true).unwrap();
+    let copy = doc.copy_entity(line).unwrap();
+    let text = doc
+        .add_mtext("Escala 1:50", p(20.0, 20.0), 5.0, 0.0, 0.0, "TopLeft")
+        .unwrap();
+    let made = [line, copy, text];
+    assert_eq!(doc.among_space(&made, Space::Layout(id)), made);
+    and_saved(&doc, |doc, from| {
+        assert_eq!(doc.among_space(&made, Space::Layout(id)), made, "{from}");
+        assert_eq!(doc.entities().len(), 1, "{from}: model space as it was");
+        assert_eq!(doc.entities()[0].id(), in_model, "{from}");
+        assert_eq!(
+            doc.entities_of(Space::Layout(id)).len(),
+            before + 3,
+            "{from}"
+        );
+    });
+}
+
+#[test]
+fn a_viewport_is_entered_and_left() {
+    let (mut doc, id, _) = sheet();
+    let [shown, off] = windows(&doc, id);
+    assert!(
+        doc.enter_viewport(Some(shown)).is_err(),
+        "Model is in front"
+    );
+    doc.bring_to_front(Space::Layout(id)).unwrap();
+    doc.enter_viewport(Some(shown)).unwrap();
+    assert_eq!(doc.viewport_entered(), Some(shown));
+    assert_eq!(doc.current_space(), Space::Model);
+    assert_eq!(doc.snapshot().viewport_entered(), Some(shown));
+    let p = |x, y| Point2::new(x, y).unwrap();
+    let line = doc
+        .add_polyline(&[(p(0.0, 0.0), 0.0), (p(1.0, 0.0), 0.0)], false)
+        .unwrap();
+    assert_eq!(doc.among_space(&[line], Space::Model), [line]);
+
+    // The one off, the sheet's own, one of no sheet and what is none.
+    let (_, block) = doc.sheet(id).unwrap();
+    let own = doc.sheets_own(block).map(|v| v.common.handle.value());
+    let listed = doc.entities_of(Space::Layout(id));
+    assert!(
+        listed.iter().all(|e| Some(e.id()) != own),
+        "the sheet's own"
+    );
+    assert_eq!(doc.among_space(&[own.unwrap()], Space::Layout(id)), [0; 0]);
+    for refused in [Some(off), own, Some(line), Some(999_999)] {
+        let refused = refused.expect("there");
+        assert!(doc.enter_viewport(Some(refused)).is_err(), "{refused}");
+        assert_eq!(doc.viewport_entered(), Some(shown), "still in");
+    }
+    doc.enter_viewport(None).unwrap();
+    assert_eq!(doc.current_space(), Space::Layout(id));
+    let handle = Handle::new(shown);
+    let perspective = |doc: &mut Document, on| {
+        if let Some(EntityType::Viewport(v)) = doc.cad_mut().get_entity_mut(handle) {
+            v.status.perspective = on;
+        }
+    };
+    perspective(&mut doc, true);
+    assert!(doc.enter_viewport(Some(shown)).is_err(), "not drawn yet");
+    perspective(&mut doc, false);
+
+    // Another tab leaves it, the same one does not; erased, it is left.
+    doc.enter_viewport(Some(shown)).unwrap();
+    doc.bring_to_front(Space::Layout(id)).unwrap();
+    assert_eq!(doc.viewport_entered(), Some(shown));
+    doc.bring_to_front(Space::Model).unwrap();
+    doc.bring_to_front(Space::Layout(id)).unwrap();
+    assert_eq!(doc.viewport_entered(), None);
+    doc.enter_viewport(Some(shown)).unwrap();
+    doc.delete_entity(shown).unwrap();
+    assert_eq!(doc.viewport_entered(), None);
+    assert_eq!(doc.current_space(), Space::Layout(id));
+}
+
+#[test]
+fn a_viewport_shows_another_part_at_another_scale() {
+    let (mut doc, id, _) = sheet();
+    let [shown, _] = windows(&doc, id);
+    doc.set_viewport_view(shown, (40.0, 30.0), 21.5).unwrap();
+    and_saved(&doc, |doc, from| {
+        let v = &doc.layout_viewports(id).unwrap()[0];
+        assert!(
+            near(v.view.center.0, 40.0) && near(v.view.center.1, 30.0),
+            "{from}"
+        );
+        assert!(near(v.view.height, 21.5), "{from}");
+        assert!(near(v.reduction.unwrap(), 100.0), "{from}: 1:100 now");
+        assert_eq!((v.width, v.height), (300.0, 215.0), "{from}: as large");
+    });
+    let Some(EntityType::Viewport(v)) = doc.cad().get_entity(Handle::new(shown)) else {
+        panic!("a viewport")
+    };
+    assert!(near(v.custom_scale, 10.0));
+    for (center, height) in [((f64::NAN, 0.0), 1.0), ((0.0, 0.0), 0.0)] {
+        assert!(doc.set_viewport_view(shown, center, height).is_err());
+    }
+    assert!(doc.set_viewport_view(999_999, (0.0, 0.0), 1.0).is_err());
+    let (_, block) = doc.sheet(id).unwrap();
+    let own = doc.sheets_own(block).unwrap().common.handle.value();
+    assert!(doc.set_viewport_view(own, (0.0, 0.0), 1.0).is_err());
+}
+
+#[test]
+fn a_block_is_made_and_found_where_it_is() {
+    let (mut doc, id, _) = sheet();
+    let p = |x, y| Point2::new(x, y).unwrap();
+    let path = [(p(0.0, 0.0), 0.0), (p(10.0, 0.0), 0.0)];
+    let in_model = doc.add_polyline(&path, false).unwrap();
+    doc.create_block("SELLO", p(0.0, 0.0), &[in_model]).unwrap();
+    doc.bring_to_front(Space::Layout(id)).unwrap();
+    let on_paper = doc.insert_block("SELLO", p(5.0, 5.0), 1.0, 0.0).unwrap();
+    let found = doc.find_block_references("SELLO").unwrap();
+    assert_eq!((&found.shown[..], found.elsewhere), (&[on_paper][..], 1));
+    let drawn = doc.add_polyline(&path, false).unwrap();
+    let block = doc.create_block("NORTE", p(0.0, 0.0), &[drawn]).unwrap();
+    assert_eq!(doc.among_space(&[block], Space::Layout(id)), [block]);
+    assert_eq!(doc.model_entity_count(), 1);
+    // The block editor shows it in its own model space, no sheet in front.
+    and_saved(&doc, |doc, from| {
+        assert_ne!(doc.current_space(), Space::Model, "{from}");
+        let editor = doc.block_editor("NORTE").unwrap();
+        assert_eq!(editor.current_space(), Space::Model, "{from}");
+        assert_eq!(editor.entities().len(), 1, "{from}");
+    });
+    // Its objects are not the model's.
+    doc.bring_to_front(Space::Model).unwrap();
+    assert!(doc.create_block("OTRO", p(0.0, 0.0), &[block]).is_err());
+}
+
+#[test]
+fn saving_verifies_the_paper_too() {
+    let (mut doc, id, _) = sheet();
+    let written = doc.snapshot();
+    assert_eq!(doc.validate_roundtrip(&written), [""; 0]);
+    doc.bring_to_front(Space::Layout(id)).unwrap();
+    let p = |x, y| Point2::new(x, y).unwrap();
+    doc.add_polyline(&[(p(0.0, 0.0), 0.0), (p(1.0, 0.0), 0.0)], false)
+        .unwrap();
+    let lost = doc.validate_roundtrip(&written);
+    assert!(lost.iter().any(|d| d.starts_with("lost")), "{lost:?}");
+}

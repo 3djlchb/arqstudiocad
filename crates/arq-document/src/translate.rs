@@ -151,7 +151,9 @@ pub(crate) fn is_whole_transformable(e: &EntityType) -> bool {
         }
         // Tables in the plan, with their blocks (ADR 0069 D1).
         EntityType::Table(t) => plan_normal(t.normal.x, t.normal.y, t.normal.z).is_some(),
-        EntityType::Polyline(_)
+        // A layout's, on its paper (ADR 0072 D4).
+        EntityType::Viewport(_)
+        | EntityType::Polyline(_)
         | EntityType::Polyline3D(_)
         | EntityType::Face3D(_)
         | EntityType::Ray(_)

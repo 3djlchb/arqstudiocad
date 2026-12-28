@@ -157,8 +157,81 @@ impl Document {
         if let Space::Layout(id) = space {
             self.sheet(id)?;
         }
+        if space != self.space_in_front() {
+            self.entered = None;
+        }
         self.front = Some(space);
         Ok(())
+    }
+
+    /// The viewport of the sheet in front that was entered; `None` on the
+    /// paper, and in model space's tab.
+    pub fn viewport_entered(&self) -> Option<EntityId> {
+        self.entered.filter(|id| self.can_enter(*id).is_ok())
+    }
+
+    /// Enters the viewport `id` of the sheet in front, to work on the model
+    /// through it, or with `None` goes back to the paper (MSPACE, PSPACE).
+    /// Not an edit. Refused when there is no such viewport there, or it
+    /// shows nothing of the model.
+    pub fn enter_viewport(&mut self, id: Option<EntityId>) -> DocumentResult<()> {
+        if let Some(id) = id {
+            self.can_enter(id)?;
+        }
+        self.entered = id;
+        Ok(())
+    }
+
+    fn can_enter(&self, id: EntityId) -> DocumentResult<()> {
+        let Some(EntityType::Viewport(viewport)) = self.cad().get_entity(Handle::new(id)) else {
+            return Err(DocumentError::EntityNotFound(id));
+        };
+        let here = self.among_space(&[id], self.space_in_front()) == [id];
+        if !here {
+            return Err(DocumentError::EntityNotFound(id));
+        }
+        let read = self.read_viewport(viewport, 1.0);
+        if !read.on || read.perspective || read.factor().is_none() {
+            return Err(DocumentError::UnsupportedOperation(
+                "the viewport is off, or shows the model in perspective".to_owned(),
+            ));
+        }
+        Ok(())
+    }
+
+    /// The current space, where what is made goes and where objects are
+    /// picked (ADR 0072 D9): the one in front, or model space through a
+    /// viewport of the sheet.
+    pub fn current_space(&self) -> Space {
+        match self.viewport_entered() {
+            Some(_) => Space::Model,
+            None => self.space_in_front(),
+        }
+    }
+
+    /// How the layers look in the current space: through the viewport
+    /// entered, on the paper, or as the layer table says. What is not seen
+    /// there is not picked nor snapped to.
+    pub(crate) fn current_looks(&self) -> LayerLooks {
+        match (self.viewport_entered(), self.space_in_front()) {
+            (Some(viewport), _) => self.layer_looks(viewport),
+            (None, Space::Layout(id)) => self
+                .sheet_sight(id)
+                .map_or_else(LayerLooks::default, |s| s.layers),
+            (None, Space::Model) => LayerLooks::default(),
+        }
+    }
+
+    /// Adds `entity` to the drawing: one that says no owner, to the current
+    /// space.
+    pub(crate) fn place(&mut self, mut entity: EntityType) -> DocumentResult<Handle> {
+        if entity.common().owner_handle.is_null()
+            && let space @ Space::Layout(_) = self.current_space()
+            && let Some(block) = self.space_block(space).map(|b| b.handle)
+        {
+            entity.common_mut().owner_handle = block;
+        }
+        Ok(self.cad_mut().add_entity(entity)?)
     }
 
     /// The layout last used, as the file says it: the one whose block is
@@ -220,31 +293,48 @@ impl Document {
         }
     }
 
-    /// The objects of `space`, in drawing order; none of a layout that is
-    /// not there.
+    /// The objects of `space`, in drawing order, without the sheet's own
+    /// viewport; none of a layout that is not there.
     pub(crate) fn entities_in(&self, space: Space) -> impl Iterator<Item = &EntityType> + '_ {
+        let own = self.own_viewport(space);
         self.space_block(space)
             .into_iter()
             .flat_map(|block| block.entity_handles.iter())
+            .filter(move |h| Some(**h) != own)
             .filter_map(|h| self.cad().get_entity(*h))
     }
 
-    /// Those of `ids` that are of `space`, in the same order.
+    /// The own viewport of the sheet `space` is; `None` in model space.
+    fn own_viewport(&self, space: Space) -> Option<Handle> {
+        match space {
+            Space::Model => None,
+            Space::Layout(_) => {
+                let own = self.sheets_own(self.space_block(space)?)?;
+                Some(own.common.handle)
+            }
+        }
+    }
+
+    /// Those of `ids` that are of `space`, in the same order; never the
+    /// sheet's own viewport.
     pub fn among_space(&self, ids: &[EntityId], space: Space) -> Vec<EntityId> {
         let Some(block) = self.space_block(space).map(|b| b.handle) else {
             return Vec::new();
         };
+        let own = self.own_viewport(space).map(|h| h.value());
         let here = |id: &EntityId| {
-            self.cad()
-                .get_entity(Handle::new(*id))
-                .is_some_and(|e| e.common().owner_handle == block)
+            Some(*id) != own
+                && self
+                    .cad()
+                    .get_entity(Handle::new(*id))
+                    .is_some_and(|e| e.common().owner_handle == block)
         };
         ids.iter().copied().filter(here).collect()
     }
 
     /// The viewport of the sheet itself, its first one: it keeps how the
     /// sheet is seen, and is never listed, picked or deleted.
-    fn sheets_own<'a>(&'a self, block: &'a BlockRecord) -> Option<&'a Viewport> {
+    pub(crate) fn sheets_own<'a>(&'a self, block: &'a BlockRecord) -> Option<&'a Viewport> {
         self.viewports_in(block).next()
     }
 
@@ -323,6 +413,34 @@ impl Document {
         Ok(())
     }
 
+    /// Has the viewport `id` of a layout show `height` model units, `center`
+    /// at its middle, as it keeps them ([`KeptView`]). An edit: it changes
+    /// what is plotted (ADR 0072 D1). Refused when there is no such
+    /// viewport, or the numbers are not finite and positive.
+    pub fn set_viewport_view(
+        &mut self,
+        id: EntityId,
+        center: (f64, f64),
+        height: f64,
+    ) -> DocumentResult<()> {
+        crate::kept_view::check_view([0.0, 0.0, 1.0], center, height)?;
+        let Some(EntityType::Viewport(viewport)) = self.cad().get_entity(Handle::new(id)) else {
+            return Err(DocumentError::EntityNotFound(id));
+        };
+        if !self.is_window(viewport) {
+            return Err(DocumentError::EntityNotFound(id));
+        }
+        let kept = (viewport.view_center.x, viewport.view_center.y);
+        if (kept, viewport.view_height) == (center, height) {
+            return Ok(());
+        }
+        if let Some(EntityType::Viewport(v)) = self.cad_mut().get_entity_mut(Handle::new(id)) {
+            (v.view_center.x, v.view_center.y, v.view_height) = (center.0, center.1, height);
+            v.custom_scale = v.height.abs() / height;
+        }
+        Ok(())
+    }
+
     /// What the viewport `id` of a layout is clipped to, when that is an
     /// object and not its own rectangle; `None` as well when the object is
     /// not a closed curve.
@@ -331,15 +449,20 @@ impl Document {
             return None;
         };
         let boundary = viewport.clip_boundary_handle;
-        if boundary.is_null() {
-            return None;
-        }
-        let loops = match self.region_part(boundary.value()).ok()? {
+        (!boundary.is_null())
+            .then(|| self.area_of(boundary.value()))
+            .flatten()
+    }
+
+    /// What is inside the object `id`, its ends joined if it is open;
+    /// `None` when it has no curves.
+    pub(crate) fn area_of(&self, id: EntityId) -> Option<HatchArea> {
+        let loops = match self.region_part(id).ok()? {
             Part::Runs(runs, _) => vec![vertices(&runs)],
             // One this program makes no region of, as its curves are drawn.
             Part::Rejected | Part::Ignored => {
                 let curves: Vec<_> = self
-                    .drawing(boundary.value())?
+                    .drawing(id)?
                     .iter()
                     .filter_map(|item| item.shape.curve())
                     .collect();
@@ -371,6 +494,11 @@ impl Document {
             .map(|v| self.read_viewport(v, unit))
             .collect();
         Some(found)
+    }
+
+    /// How many millimetres of paper a unit of the sheet `id` is.
+    pub(crate) fn unit_of_sheet(&self, id: LayoutId) -> Option<f64> {
+        self.codec_layout(id).map(sheet_unit)
     }
 
     fn read_viewport(&self, v: &Viewport, unit: f64) -> LayoutViewport {
@@ -410,15 +538,6 @@ impl Document {
         read
     }
 
-    /// How many millimetres a model unit is, by INSUNITS; `None` when the
-    /// drawing says no units.
-    fn model_unit(&self) -> Option<f64> {
-        let header = &self.cad().header;
-        let units = self.units().insertion_units;
-        (units != 0)
-            .then(|| crate::light_glyph::metres_per_unit(units, header.measurement) * 1000.0)
-    }
-
     fn codec_layouts(&self) -> impl Iterator<Item = &CodecLayout> + '_ {
         self.cad().objects.values().filter_map(|o| match o {
             ObjectType::Layout(l) => Some(&**l),
@@ -426,9 +545,16 @@ impl Document {
         })
     }
 
-    fn codec_layout(&self, id: LayoutId) -> Option<&CodecLayout> {
+    pub(crate) fn codec_layout(&self, id: LayoutId) -> Option<&CodecLayout> {
         match self.cad().objects.get(&Handle::new(id)) {
             Some(ObjectType::Layout(l)) => Some(l),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn codec_layout_mut(&mut self, id: LayoutId) -> Option<&mut CodecLayout> {
+        match self.cad_mut().objects.get_mut(&Handle::new(id)) {
+            Some(ObjectType::Layout(l)) => Some(&mut **l),
             _ => None,
         }
     }
@@ -445,7 +571,7 @@ impl Document {
 }
 
 /// How many millimetres of paper a unit of the sheet is.
-fn sheet_unit(layout: &CodecLayout) -> f64 {
+pub(crate) fn sheet_unit(layout: &CodecLayout) -> f64 {
     let unit = if inches(layout) { INCH } else { 1.0 };
     let scale = layout.plot_scale_numerator / layout.plot_scale_denominator;
     if scale.is_finite() && scale > 0.0 {

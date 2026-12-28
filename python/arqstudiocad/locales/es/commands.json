@@ -245,6 +245,12 @@
   "LAYON": [
     "ACTIVARCAPAS"
   ],
+  "LAYOUT": [
+    "PRESENTACION"
+  ],
+  "LAYOUTNEW": [
+    "PRESENTACIONNUEVA"
+  ],
   "LAYTHW": [
     "REUTCAPA"
   ],
@@ -278,13 +284,23 @@
     "SIMETRIA",
     "SI"
   ],
+  "MODEL": [
+    "MODELO"
+  ],
   "MOVE": [
     "DESPLAZA"
+  ],
+  "MSPACE": [
+    "ESPACIOM",
+    "EM"
   ],
   "MTEXT": [
     "TEXTOM"
   ],
   "MULTIPLE": [],
+  "MVIEW": [
+    "VMULT"
+  ],
   "NAVBAR": [],
   "NAVVCUBE": [],
   "NEW": [
@@ -298,6 +314,9 @@
   ],
   "OPTIONS": [
     "OPCIONES"
+  ],
+  "PAGESETUP": [
+    "PREPPAGINA"
   ],
   "PALETTES": [
     "PALETAS"
@@ -318,6 +337,10 @@
   ],
   "PROPERTIES": [
     "PROPIEDADES"
+  ],
+  "PSPACE": [
+    "ESPACIOP",
+    "EP"
   ],
   "PTYPE": [
     "TIPOPUNTO"
@@ -412,6 +435,18 @@
     "UNIDADES"
   ],
   "VPCONTROL": [],
+  "VPLAYER": [
+    "VGCAPA"
+  ],
+  "VPMAX": [
+    "MAXVENTANA"
+  ],
+  "VPMIN": [
+    "MINVENTANA"
+  ],
+  "VPSCALE": [
+    "ESCALAVENTANA"
+  ],
   "VSCURRENT": [
     "ESTILOVISUAL",
     "EV"

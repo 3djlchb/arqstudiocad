@@ -27,8 +27,10 @@ def locales_dir() -> Path:
     return package_dir() / "locales"
 
 
+@cache
 def icons_dir() -> Path:
-    """Folder holding the application's bundled SVG icons."""
+    """Folder holding the application's bundled SVG icons. Found once: the
+    window asks for it four hundred times as it is made."""
     if is_frozen():
         return Path(sys._MEIPASS) / "resources" / "icons"  # type: ignore[attr-defined]
     return package_dir().parents[1] / "resources" / "icons"
@@ -59,6 +61,14 @@ def sample_template() -> Path:
     """The sample template (ADR 0025 D7): simple architectural blocks,
     public domain (CC0 1.0), made by `tools/make_sample_template.py`."""
     return templates_dir() / "arqstudiocad-sample.dwt"
+
+
+def sheet_template(language: str) -> Path:
+    """The sheets with our title blocks (ADR 0072 D7) in ``language``, or in
+    English: public domain (CC0 1.0), made by
+    `tools/make_sheet_templates.py`."""
+    file = templates_dir() / f"arqstudiocad-sheets.{language}.dwt"
+    return file if file.is_file() else templates_dir() / "arqstudiocad-sheets.en.dwt"
 
 
 PORTABLE_MARKER = "portable.txt"

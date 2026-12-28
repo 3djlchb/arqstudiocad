@@ -511,12 +511,12 @@ impl Scene {
 
     /// Brings the scene up to date after `changes`. Entities are redrawn
     /// one by one; a layer or document change (colors, visibility) redraws
-    /// everything. Returns whether anything changed.
+    /// everything. Returns whether anything changed: what is done in
+    /// another space leaves it, and what the GPU keeps of it, as they were.
     pub fn update(&mut self, doc: &Document, changes: &CadChangeSet) -> bool {
         if changes.is_empty() {
             return false;
         }
-        self.revision = next_revision();
         let tables = !changes.layers_created().is_empty()
             || !changes.layers_modified().is_empty()
             || !changes.layers_deleted().is_empty()
@@ -528,6 +528,13 @@ impl Scene {
             attach_glyphs(&mut self.entries, &self.glyphs);
             return true;
         }
+        let modified = doc.among_space(changes.modified(), self.sight.space);
+        let created = doc.among_space(changes.created(), self.sight.space);
+        let kept = |id: &EntityId| self.index.contains_key(id);
+        if modified.is_empty() && created.is_empty() && !changes.deleted().iter().any(kept) {
+            return false;
+        }
+        self.revision = next_revision();
         if !changes.deleted().is_empty() {
             let gone: std::collections::HashSet<_> = changes.deleted().iter().collect();
             self.entries.retain(|e| !gone.contains(&e.id));
@@ -542,8 +549,7 @@ impl Scene {
         }
         let looks = self.sight.layers.clone();
         let mut styles = LineStyles::new(doc, &looks);
-        // What changed in another space is not drawn in this one.
-        for id in doc.among_space(changes.modified(), self.sight.space) {
+        for id in modified {
             let items = self.drawing(doc, id).unwrap_or_default();
             let entry = entry_for_document(doc, id, items, &self.glyphs, &mut styles);
             match self.index.get(&id) {
@@ -551,7 +557,7 @@ impl Scene {
                 None => self.push(entry),
             }
         }
-        for id in doc.among_space(changes.created(), self.sight.space) {
+        for id in created {
             if let Some(items) = self.drawing(doc, id) {
                 let entry = entry_for_document(doc, id, items, &self.glyphs, &mut styles);
                 match self.index.get(&id) {

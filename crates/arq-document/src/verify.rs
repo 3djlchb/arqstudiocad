@@ -9,6 +9,7 @@ use arq_geometry::{Bounds2, Geometry2, Tolerance};
 use crate::document::Document;
 use crate::entity::{Color, Entity, PlanGeometry};
 use crate::layers::Layer;
+use crate::layouts::Space;
 
 /// Differences listed at most; the rest are counted.
 const MAX_DIFFERENCES: usize = 10;
@@ -36,25 +37,34 @@ impl Document {
             plot_flag: version.as_str() >= "AC1015",
         };
         let mut differences = Vec::new();
-        let (current, back) = (self.current_layer().id(), written.current_layer().id());
+        // Uncounted: how many objects each layer has is not compared, and
+        // counting them walks the whole drawing.
+        let (current, back) = (
+            self.current_layer_uncounted().id(),
+            written.current_layer_uncounted().id(),
+        );
         if current != back {
             differences.push(format!("current layer {current} became {back}"));
         }
+        // The model, then the paper of each layout.
+        let papers = self.layouts().into_iter().map(|l| Space::Layout(l.id));
+        for space in std::iter::once(Space::Model).chain(papers) {
+            compare(
+                &sorted(self.entities_of(space)),
+                &sorted(written.entities_of(space)),
+                "entities",
+                Entity::id,
+                |a, b| {
+                    rules.same_entity(a, b, || {
+                        self.same_body(written, a.id()) || self.same_fit_spline(written, a.id())
+                    })
+                },
+                &mut differences,
+            );
+        }
         compare(
-            &sorted(self.entities()),
-            &sorted(written.entities()),
-            "entities",
-            Entity::id,
-            |a, b| {
-                rules.same_entity(a, b, || {
-                    self.same_body(written, a.id()) || self.same_fit_spline(written, a.id())
-                })
-            },
-            &mut differences,
-        );
-        compare(
-            &self.layers(),
-            &written.layers(),
+            &self.layers_uncounted(),
+            &written.layers_uncounted(),
             "layers",
             Layer::id,
             |a, b| rules.same_layer(a, b),

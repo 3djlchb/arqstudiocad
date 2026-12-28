@@ -354,7 +354,8 @@ impl CadDocument {
 
     /// Erases entities of any type (ERASE).
     pub fn delete_entities(&mut self, ids: &[EntityId]) -> CadResult<ChangeSet> {
-        self.edit_entities("ERASE", ids, |doc, e| Ok(doc.delete_entity(e.id())?))
+        let ids = self.with_edges(ids);
+        self.edit_entities("ERASE", &ids, |doc, e| Ok(doc.delete_entity(e.id())?))
     }
 
     /// Moves entities by `offset` (MOVE).
@@ -399,7 +400,7 @@ impl CadDocument {
         ids: &[EntityId],
         offset: Vector2,
     ) -> CadResult<(Vec<EntityId>, ChangeSet)> {
-        let ids = distinct(ids);
+        let ids = self.with_edges(ids);
         let t = Transform2::translation(offset);
         self.transact("COPY", |doc| {
             let mut copies = Vec::with_capacity(ids.len());
@@ -492,7 +493,7 @@ impl CadDocument {
         }
         let grid =
             arq_geometry::RectangularGrid::new(rows, columns, row_spacing, column_spacing, angle)?;
-        let ids = distinct(ids);
+        let ids = self.with_edges(ids);
         for &id in &ids {
             let entity = self
                 .document()
@@ -525,7 +526,7 @@ impl CadDocument {
             rotate_items,
             base_point,
         )?;
-        let ids = distinct(ids);
+        let ids = self.with_edges(ids);
         self.transact("ARRAYPOLAR", |doc| {
             let mut sources = Vec::new();
             for &id in &ids {
@@ -568,7 +569,7 @@ impl CadDocument {
     ) -> CadResult<(Vec<EntityId>, ChangeSet)> {
         let (path, _) = self.document().join_path(guide)?;
         let transforms = arq_geometry::path_array_transforms(&path.vertices, base, count, align)?;
-        let ids = distinct(ids);
+        let ids = self.with_edges(ids);
         self.transact("ARRAYPATH", |doc| {
             let mut sources = Vec::new();
             for &id in &ids {
@@ -760,7 +761,7 @@ impl CadDocument {
         at: Point2,
         extending: bool,
     ) -> Option<Vec<EntityId>> {
-        let extent = self.spatial_index.bounds()?;
+        let extent = self.index().bounds()?;
         // EXTEND's current on-edge predicate accepts 1e-9 * coordinate scale.
         // Four times the global scale safely encloses that relative slack,
         // ray clipping roundoff and the geometry layer's linear tolerance.
@@ -1076,7 +1077,8 @@ impl CadDocument {
         ids: &[EntityId],
         t: Transform2,
     ) -> CadResult<ChangeSet> {
-        self.edit_entities(name, ids, |doc, e| {
+        let ids = self.with_edges(ids);
+        self.edit_entities(name, &ids, |doc, e| {
             check_transformable(e)?;
             Ok(doc.transform_entity(e.id(), t)?)
         })
@@ -1475,11 +1477,36 @@ impl CadDocument {
         crossing: &[(EntityId, arq_geometry::Bounds2)],
         polygons: &[(EntityId, SelectionPolygon)],
     ) -> CadResult<ChangeSet> {
-        let regions = stretch_regions(crossing, polygons);
-        self.edit_entities("STRETCH", ids, |doc, e| {
+        let (ids, regions) = self.stretched_with_edges(ids, crossing, polygons);
+        self.edit_entities("STRETCH", &ids, |doc, e| {
             let areas = regions.get(&e.id()).map_or(&[][..], Vec::as_slice);
             Ok(doc.stretch_entity_in_areas(e.id(), areas, offset)?)
         })
+    }
+
+    /// `ids` with the edges of their viewports and the viewports of their
+    /// edges (`Document::with_edges`); in model space, each once.
+    fn with_edges(&self, ids: &[EntityId]) -> Vec<EntityId> {
+        self.document().with_edges(ids)
+    }
+
+    /// The same for STRETCH: an edge whose viewport alone was crossed is
+    /// crossed as it was.
+    fn stretched_with_edges(
+        &self,
+        ids: &[EntityId],
+        crossing: &[(EntityId, arq_geometry::Bounds2)],
+        polygons: &[(EntityId, SelectionPolygon)],
+    ) -> (Vec<EntityId>, BTreeMap<EntityId, Vec<CrossingArea>>) {
+        let mut regions = stretch_regions(crossing, polygons);
+        for (viewport, edge) in self.document().clipped_pairs() {
+            if !ids.contains(&edge)
+                && let Some(areas) = regions.get(&viewport).cloned()
+            {
+                regions.insert(edge, areas);
+            }
+        }
+        (self.with_edges(ids), regions)
     }
 
     /// Pure STRETCH preview, with the same source checks and plans as commit.
@@ -1490,10 +1517,10 @@ impl CadDocument {
         crossing: &[(EntityId, arq_geometry::Bounds2)],
         polygons: &[(EntityId, SelectionPolygon)],
     ) -> CadResult<Vec<arq_document::Shape>> {
-        let regions = stretch_regions(crossing, polygons);
+        let (ids, regions) = self.stretched_with_edges(ids, crossing, polygons);
         let doc = self.document();
         let mut shapes = Vec::new();
-        for id in distinct(ids) {
+        for id in ids {
             let entity = doc.entity(id).ok_or(CadError::EntityNotFound(id))?;
             check_unlocked(doc, &entity)?;
             shapes.extend(doc.stretch_shapes(
@@ -1641,7 +1668,7 @@ impl CadDocument {
 
     /// Runs `edit` on each distinct entity of `ids` in one transaction,
     /// after checking it exists and is not on a locked layer.
-    fn edit_entities(
+    pub(crate) fn edit_entities(
         &mut self,
         name: &str,
         ids: &[EntityId],
@@ -2504,7 +2531,7 @@ fn edge_curves(doc: &Document, target: EntityId, edges: Option<&[EntityId]>) -> 
     let ids: Vec<EntityId> = match edges {
         Some(edges) => edges.to_vec(),
         None => doc
-            .entities()
+            .entities_of(doc.current_space())
             .into_iter()
             .map(|entity| entity.id())
             .collect(),

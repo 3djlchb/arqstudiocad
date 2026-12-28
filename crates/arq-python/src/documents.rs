@@ -24,7 +24,7 @@ use arq_core::{
     Money, Over, RuleChange, RuleProblem, Space, Subtotals, TableEdit, TableExtras, TableSample,
     TableSpec, TableWindow, TrackCurve, ValueChange,
 };
-use arq_geometry::{Geometry2, Line, SelectionPolygon, Tolerance, selection_polygons};
+use arq_geometry::{Bounds2, Geometry2, Line, SelectionPolygon, Tolerance, selection_polygons};
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
@@ -524,6 +524,35 @@ fn read_rule(pairs: &[(String, String)]) -> PyResult<CellRule> {
     CellRule::read(pairs).ok_or_else(|| PyValueError::new_err("the pairs say no rule of a table"))
 }
 
+/// Two opposite corners of a rectangle.
+type PyFrame = (PyPoint, PyPoint);
+type PlainFrame = ((f64, f64), (f64, f64));
+/// A view of the model: from where, its middle on the view's plane, and how
+/// many units it shows, top to bottom.
+type PySeen = ((f64, f64, f64), (f64, f64), f64);
+
+fn plain_frame(frame: Bounds2) -> PlainFrame {
+    let (a, b) = (frame.min(), frame.max());
+    ((a.x(), a.y()), (b.x(), b.y()))
+}
+
+fn kept_view((direction, center, height): PySeen) -> arq_core::KeptView {
+    arq_core::KeptView {
+        direction: direction.into(),
+        target: [0.0; 3],
+        twist: 0.0,
+        center,
+        height,
+    }
+}
+
+fn page_setup(size: (f64, f64), margins: (f64, f64, f64, f64)) -> arq_core::PageSetup {
+    arq_core::PageSetup {
+        size,
+        margins: margins.into(),
+    }
+}
+
 #[pymethods]
 impl CadDocument {
     /// Session id of the document; never reused while the application runs.
@@ -645,14 +674,14 @@ impl CadDocument {
     }
 
     /// The entities with these ids, in that order; without ids, every entity
-    /// in model space, in drawing order. A missing id raises
+    /// of the current space, in drawing order. A missing id raises
     /// `EntityNotFoundError`.
     #[pyo3(signature = (entity_ids = None))]
     fn get_entities(&self, entity_ids: Option<Vec<EntityId>>) -> PyResult<Vec<CadEntityInfo>> {
         let found = self.read(|cad| {
             let doc = cad.document();
             match entity_ids {
-                None => Ok(doc.entities()),
+                None => Ok(doc.entities_of(doc.current_space())),
                 Some(ids) => ids
                     .into_iter()
                     .map(|id| doc.entity(id).ok_or(CadError::EntityNotFound(id)))
@@ -662,7 +691,7 @@ impl CadDocument {
         Ok(found.py()?.into_iter().map(CadEntityInfo).collect())
     }
 
-    /// The box around every entity in model space; `None` when empty.
+    /// The box around every entity of the current space; `None` when empty.
     fn get_bounds(&self) -> PyResult<Option<CadBounds2>> {
         Ok(self.read(CoreDocument::bounds)?.map(CadBounds2))
     }
@@ -1372,6 +1401,83 @@ impl CadDocument {
         })
     }
 
+    /// The papers known by name, upright: their name, and their width and
+    /// height in millimeters.
+    #[staticmethod]
+    fn papers() -> Vec<(&'static str, (f64, f64))> {
+        arq_core::PAPERS.iter().map(|p| (p.name, p.size)).collect()
+    }
+
+    /// Adds a layout after the others (ADR 0072 D6), empty, on a paper of
+    /// `size`, its width and height as it is seen, with `margins`, left,
+    /// bottom, right and top, all in millimeters; returns its id. Raises
+    /// for a name that is taken or cannot be. It does not come to the
+    /// front.
+    #[pyo3(signature = (name, size, margins = (0.0, 0.0, 0.0, 0.0)))]
+    fn add_layout(
+        &self,
+        name: &str,
+        size: (f64, f64),
+        margins: (f64, f64, f64, f64),
+    ) -> PyResult<(u64, CadChangeSet)> {
+        self.create(|cad| cad.add_layout(name, Some(page_setup(size, margins))))
+    }
+
+    /// Gives a layout another paper; what is drawn on its sheet stays where
+    /// it is, and the printer it names is kept.
+    #[pyo3(signature = (layout, size, margins = (0.0, 0.0, 0.0, 0.0)))]
+    fn set_page(
+        &self,
+        layout: u64,
+        size: (f64, f64),
+        margins: (f64, f64, f64, f64),
+    ) -> PyResult<CadChangeSet> {
+        self.change(|cad| cad.set_page(layout, page_setup(size, margins)))
+    }
+
+    /// Renames a layout. Raises for a name that is taken or cannot be.
+    fn rename_layout(&self, layout: u64, name: &str) -> PyResult<CadChangeSet> {
+        self.change(|cad| cad.rename_layout(layout, name))
+    }
+
+    /// Puts a layout at `position` among the layouts, 0 the first.
+    fn move_layout(&self, layout: u64, position: usize) -> PyResult<CadChangeSet> {
+        self.change(|cad| cad.move_layout(layout, position))
+    }
+
+    /// Deletes a layout with what is on it. Raises for the only one.
+    fn delete_layout(&self, layout: u64) -> PyResult<CadChangeSet> {
+        self.change(|cad| cad.delete_layout(layout))
+    }
+
+    /// Copies a layout after the others, called `name`: its page, its
+    /// viewports and what is drawn on it. Returns the copy's id and the
+    /// kinds of the objects that could not be copied, each with how many.
+    fn copy_layout(
+        &self,
+        layout: u64,
+        name: &str,
+    ) -> PyResult<(u64, std::collections::BTreeMap<String, usize>, CadChangeSet)> {
+        self.edit(|cad| cad.copy_layout(layout, name))
+            .map(|(made, changes)| (made.id, made.left_out, CadChangeSet(changes)))
+    }
+
+    /// Brings a layout of `source`, another drawing, after the ones here,
+    /// called `name`, with the blocks, layers, linetypes and text styles it
+    /// uses that this drawing lacks; its viewports show this drawing's
+    /// model. Returns what `copy_layout` does.
+    fn bring_layout(
+        &self,
+        source: &CadDocument,
+        layout: u64,
+        name: &str,
+    ) -> PyResult<(u64, std::collections::BTreeMap<String, usize>, CadChangeSet)> {
+        self.store
+            .bring_layout(source.id, self.id, layout, name)
+            .py()
+            .map(|(made, changes)| (made.id, made.left_out, CadChangeSet(changes)))
+    }
+
     /// Brings the tab of a layout to the front, or Model's with `None`: the
     /// one the drawing opens on once saved. Not an edit, as the views are
     /// not (ADR 0072 D1). Raises when there is no such layout.
@@ -1389,12 +1495,274 @@ impl CadDocument {
         })
     }
 
+    /// The current space, where what is made goes and objects are picked
+    /// (ADR 0072 D9): the layout whose paper it is, or `None` for model
+    /// space, its tab in front or seen through a viewport entered.
+    #[getter]
+    fn current_layout(&self) -> PyResult<Option<u64>> {
+        self.read(|cad| match cad.document().current_space() {
+            Space::Model => None,
+            Space::Layout(id) => Some(id),
+        })
+    }
+
+    /// Enters the viewport `viewport` of the layout in front, or with
+    /// `None` goes back to its paper. Not an edit. Raises when there is no
+    /// such viewport there, or it shows nothing of the model.
+    fn enter_viewport(&self, viewport: Option<u64>) -> PyResult<()> {
+        self.edit(|cad| cad.enter_viewport(viewport))
+    }
+
+    /// The viewport entered; `None` on the paper and in model space's tab.
+    #[getter]
+    fn entered_viewport(&self) -> PyResult<Option<u64>> {
+        self.read(|cad| cad.document().viewport_entered())
+    }
+
     /// The viewports of a layout, in drawing order, without the one that
     /// keeps how the sheet itself is seen.
     fn layout_viewports(&self, layout: u64) -> PyResult<Vec<CadLayoutViewport>> {
         self.read(|cad| cad.document().layout_viewports(layout))?
             .map(|found| found.into_iter().map(CadLayoutViewport).collect())
             .ok_or_else(|| PyValueError::new_err(format!("no layout {layout}")))
+    }
+
+    /// Puts viewports on the paper of the layout in front, on the current
+    /// layer, one for each pair of opposite corners: one undo step. They
+    /// show the model as `view` says, ``(direction, center, height)`` as
+    /// `CadView.frame` gives them, or all of it from above at the largest
+    /// scale in use. Returns their ids. Refused in model space.
+    #[pyo3(signature = (frames, *, view = None, visual_style = "2dwireframe", locked = false))]
+    fn add_viewports(
+        &self,
+        frames: Vec<PyFrame>,
+        view: Option<PySeen>,
+        visual_style: &str,
+        locked: bool,
+    ) -> PyResult<(Vec<EntityId>, CadChangeSet)> {
+        let new: Vec<_> = frames
+            .into_iter()
+            .map(|(a, b)| arq_core::NewViewport {
+                edge: arq_core::ViewportEdge::Frame(Bounds2::new(a.0, b.0)),
+                view: view.map(kept_view),
+                visual_style: visual_style.to_owned(),
+                locked,
+            })
+            .collect();
+        self.edit(|cad| cad.add_viewports(&new))
+            .map(|(ids, changes)| (ids, CadChangeSet(changes)))
+    }
+
+    /// Puts on the paper of the layout in front a viewport clipped to
+    /// `edge`, a closed object drawn there: one undo step. The rest is as in
+    /// `add_viewports`. They are moved, copied and erased together from then
+    /// on. Refused for an object that is not closed or is the edge of
+    /// another (`can_be_edge`).
+    #[pyo3(signature = (edge, *, view = None, visual_style = "2dwireframe", locked = false))]
+    fn add_clipped_viewport(
+        &self,
+        edge: EntityId,
+        view: Option<PySeen>,
+        visual_style: &str,
+        locked: bool,
+    ) -> PyResult<(EntityId, CadChangeSet)> {
+        let new = arq_core::NewViewport {
+            edge: arq_core::ViewportEdge::Object(edge),
+            view: view.map(kept_view),
+            visual_style: visual_style.to_owned(),
+            locked,
+        };
+        self.edit(|cad| cad.add_viewports(std::slice::from_ref(&new)))
+            .map(|(ids, changes)| (ids[0], CadChangeSet(changes)))
+    }
+
+    /// Whether an object of the sheet in front can be the edge of a new
+    /// viewport: it is closed, and not the edge of another.
+    fn can_be_edge(&self, entity: EntityId) -> PyResult<bool> {
+        self.read(|cad| cad.document().can_be_edge(entity))
+    }
+
+    /// The viewports clipped to an object in the current space, each with
+    /// that object, its edge; none in model space.
+    fn clipped_viewports(&self) -> PyResult<Vec<(EntityId, EntityId)>> {
+        self.read(|cad| cad.document().clipped_pairs())
+    }
+
+    /// Freezes layers in viewports of the layouts (`frozen` true), thaws
+    /// them there (false), or leaves each as in a new viewport (`None`): one
+    /// undo step (VPLAYER). Elsewhere they stay as they are.
+    #[pyo3(signature = (viewports, layers, frozen))]
+    fn freeze_layers_in(
+        &self,
+        viewports: Vec<EntityId>,
+        layers: Vec<LayerId>,
+        frozen: Option<bool>,
+    ) -> PyResult<CadChangeSet> {
+        self.change(|cad| cad.freeze_layers_in(&viewports, &layers, frozen))
+    }
+
+    /// Whether layers are frozen in the viewports made from now on: one undo
+    /// step.
+    fn freeze_layers_in_new_viewports(
+        &self,
+        layers: Vec<LayerId>,
+        frozen: bool,
+    ) -> PyResult<CadChangeSet> {
+        self.change(|cad| cad.freeze_layers_in_new_viewports(&layers, frozen))
+    }
+
+    /// Makes layers frozen in every viewport of the drawing and in those to
+    /// come (VPLAYER's Newfrz): one undo step. Returns their ids.
+    fn create_frozen_layers(&self, names: Vec<String>) -> PyResult<(Vec<LayerId>, CadChangeSet)> {
+        self.edit(|cad| cad.create_frozen_layers(&names))
+            .map(|(ids, changes)| (ids, CadChangeSet(changes)))
+    }
+
+    /// Drops the colors, linetypes, lineweights and transparencies that
+    /// viewports give the layers of their own: one undo step (MVIEW's
+    /// LAyer). The layers frozen in them stay so.
+    fn drop_layer_looks(&self, viewports: Vec<EntityId>) -> PyResult<CadChangeSet> {
+        self.change(|cad| cad.drop_layer_looks(&viewports))
+    }
+
+    /// Changes viewports of a layout, one undo step for all; what is not
+    /// given stays. `frame` is its rectangle, by two opposite corners: what
+    /// it shows stays where it is on the paper, at its scale. `reduction` is
+    /// a scale, 50 for 1:50, refused when the drawing says no units;
+    /// `factor`, units of the sheet for each of the model. `direction` is
+    /// where to see the model from, what is in the middle staying there.
+    /// `whole`, all of the model as a new viewport shows it.
+    #[pyo3(signature = (
+        viewports, *, frame = None, view = None, direction = None, whole = false,
+        reduction = None, factor = None, visual_style = None, locked = None, on = None,
+    ))]
+    #[expect(clippy::too_many_arguments, reason = "keywords of one change")]
+    fn change_viewports(
+        &self,
+        viewports: Vec<EntityId>,
+        frame: Option<PyFrame>,
+        view: Option<PySeen>,
+        direction: Option<(f64, f64, f64)>,
+        whole: bool,
+        reduction: Option<f64>,
+        factor: Option<f64>,
+        visual_style: Option<String>,
+        locked: Option<bool>,
+        on: Option<bool>,
+    ) -> PyResult<CadChangeSet> {
+        let change = arq_core::ViewportChange {
+            frame: frame.map(|(a, b)| Bounds2::new(a.0, b.0)),
+            view: view.map(kept_view),
+            direction: direction.map(|(x, y, z)| [x, y, z]),
+            whole,
+            factor,
+            reduction,
+            visual_style,
+            locked,
+            on,
+        };
+        self.change(|cad| cad.change_viewports(&viewports, &change))
+    }
+
+    /// The rectangle a viewport has with its corner `index` (from the lower
+    /// left one, counterclockwise; `grips`, kind "VP") at `point`, for
+    /// `change_viewports`. Refused where it would have no size.
+    fn viewport_with_corner(
+        &self,
+        viewport: EntityId,
+        index: usize,
+        point: PyPoint,
+    ) -> PyResult<PlainFrame> {
+        self.read(|cad| {
+            cad.document()
+                .viewport_with_corner(viewport, index, point.0)
+        })?
+        .map(plain_frame)
+        .map_err(arq_core::CadError::from)
+        .py()
+    }
+
+    /// A rectangle of the sheet in front shared by several viewports as the
+    /// arrangement `name` says (`viewport_layouts`), with a gap between
+    /// them.
+    fn viewport_frames(
+        &self,
+        corner: PyPoint,
+        opposite: PyPoint,
+        name: &str,
+    ) -> PyResult<Vec<PlainFrame>> {
+        let arrangement = arq_core::ViewportLayout::from_name(name)
+            .ok_or_else(|| PyValueError::new_err(format!("no viewport layout {name:?}")))?;
+        let whole = Bounds2::new(corner.0, opposite.0);
+        self.read(|cad| cad.document().viewport_frames(whole, arrangement))?
+            .map(|frames| frames.into_iter().map(plain_frame).collect())
+            .map_err(arq_core::CadError::from)
+            .py()
+    }
+
+    /// The scales in use, from the largest: how each is said and how many
+    /// times smaller than life it is, ``("1:50", 50.0)``.
+    fn usual_scales(&self) -> PyResult<Vec<(String, f64)>> {
+        self.read(|cad| {
+            let usual = cad.document().usual_scales();
+            usual.into_iter().map(|s| (s.name, s.reduction)).collect()
+        })
+    }
+
+    /// How a scale is said: `1:50`, `≈1:98.3`, `5:1`.
+    fn scale_name(&self, reduction: f64) -> PyResult<String> {
+        self.read(|cad| cad.document().scale_name(reduction))
+    }
+
+    /// The scale a text says, how many times smaller than life: 75 for
+    /// `1:75` or `75`, 50 for `0.02`; None when it says none.
+    fn parse_scale(&self, text: &str) -> PyResult<Option<f64>> {
+        self.read(|cad| cad.document().parse_scale(text))
+    }
+
+    /// The largest scale in use at which `size` of the model fits in `room`
+    /// of a layout's sheet; None when the drawing says no units.
+    fn usual_scale_for(
+        &self,
+        size: (f64, f64),
+        room: (f64, f64),
+        layout: u64,
+    ) -> PyResult<Option<f64>> {
+        self.read(|cad| {
+            let doc = cad.document();
+            let page = doc.layouts().into_iter().find(|l| l.id == layout)?.page;
+            doc.usual_scale_for(size, room, page.unit)
+                .map(|s| s.reduction)
+        })
+    }
+
+    /// How many millimeters a model unit is, for the scales: as the user
+    /// said (`set_scale_unit`), or as the drawing's units say; None when
+    /// neither does.
+    #[getter]
+    fn model_unit(&self) -> PyResult<Option<f64>> {
+        self.read(|cad| cad.document().model_unit())
+    }
+
+    /// What the user said a model unit is, for the scales alone, as INSUNITS
+    /// numbers it; None when nobody did.
+    #[getter]
+    fn scale_unit(&self) -> PyResult<Option<i16>> {
+        self.read(|cad| cad.document().scale_unit())
+    }
+
+    /// The box around all that is drawn in the model, seen from above; None
+    /// when nothing is.
+    #[getter]
+    fn model_bounds(&self) -> PyResult<Option<CadBounds2>> {
+        self.read(|cad| cad.document().model_bounds().map(CadBounds2))
+    }
+
+    /// Keeps in the drawing what a model unit is for the scales alone, as
+    /// INSUNITS numbers it: 1 inches, 2 feet, 4 millimeters, 5 centimeters
+    /// or 6 meters; None has INSUNITS say it. One undo step.
+    fn set_scale_unit(&self, unit: Option<i16>) -> PyResult<CadChangeSet> {
+        self.change(|cad| cad.set_scale_unit(unit))
     }
 
     /// Makes `viewport` the current one. Not an edit.
@@ -1811,9 +2179,9 @@ impl CadDocument {
     }
 
     /// Where block `name`'s references are (SELECTBLOCK, ADR 0025 step
-    /// 8d): the ids of those in model space that can be selected, in the
-    /// order drawn, then how many are on off or frozen layers, inside other
-    /// blocks, and in layouts.
+    /// 8d): the ids of those in the current space that can be selected, in
+    /// the order drawn, then how many are on off or frozen layers, inside
+    /// other blocks, and in the other spaces.
     fn find_block_references(&self, name: &str) -> PyResult<(Vec<EntityId>, usize, usize, usize)> {
         let found = self
             .read(|cad| {
@@ -1822,7 +2190,7 @@ impl CadDocument {
                     .map_err(arq_core::CadError::from)
             })?
             .py()?;
-        Ok((found.shown, found.hidden, found.nested, found.in_layouts))
+        Ok((found.shown, found.hidden, found.nested, found.elsewhere))
     }
 
     /// How many times each block is placed in model space, for the budget

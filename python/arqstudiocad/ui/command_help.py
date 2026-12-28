@@ -84,6 +84,9 @@ def help_names() -> dict[str, str]:
         "status:ISODRAFT": tr("Isometric Drafting"),
         "status:DYN": tr("Dynamic Input"),
         "status:LWT": tr("Lineweight"),
+        "status:SPACE": tr("Paper or Model"),
+        "control:viewport_scale": tr("Viewport scale"),
+        "menu:viewports": tr("Multiple Viewports"),
         "status:TRANSPARENCY": tr("Transparency"),
     }
 
@@ -243,6 +246,54 @@ def help_texts() -> dict[str, str]:
         "view:nwiso": tr("Shows the model in isometric from the northwest."),
         "-VPORTS": tr("Splits model space into several viewports, each with its own view."),
         "-VPORTS J": tr("Combines two adjacent viewports into one."),
+        "LAYOUTNEW": tr(
+            "Makes a layout at once, on the paper of the options, with a viewport of the whole "
+            "model at the largest scale that fits."
+        ),
+        "LAYOUT T": tr(
+            "Brings layouts of another drawing or template, chosen by their picture: their paper, "
+            "their viewports and what is drawn on them."
+        ),
+        "PAGESETUP": tr(
+            "Changes the paper of the layout, its orientation and its margins. The sheet changes "
+            "as you choose."
+        ),
+        "MVIEW": tr(
+            "Makes a viewport on the layout, by two corners. It shows the whole model at the "
+            "largest scale that fits, and is locked."
+        ),
+        "MVIEW NE": tr(
+            "Frame what you want of the model, press Enter, and place it on the layout at a scale."
+        ),
+        "MVIEW P": tr(
+            "Makes a viewport inside an outline you draw, of lines and arcs. Enter closes it."
+        ),
+        "MVIEW O": tr(
+            "Makes a viewport inside a closed object of the layout, such as a circle or a "
+            "polyline. They move together from then on."
+        ),
+        "MVIEW F": tr("Makes one viewport, as large as the printer reaches."),
+        "MVIEW 2": tr("Makes two viewports in a rectangle, side by side or one over the other."),
+        "MVIEW 3": tr("Makes three viewports in a rectangle, one of them larger."),
+        "MVIEW 4": tr("Makes four equal viewports in a rectangle."),
+        "menu:viewports": tr("Makes several viewports at once on the layout."),
+        "VPSCALE": tr("Sets the scale of the selected viewports, a usual one or any other."),
+        "VPMAX": tr("Fills the window with a viewport, to work in the model through it."),
+        "VPMIN": tr("Goes back to the layout; the viewport keeps its scale and its center."),
+        "control:viewport_scale": tr(
+            "The scale of the selected viewport. Choose one, or type it: 1:75, or a factor. "
+            "It locks the view."
+        ),
+        "viewport:content": tr(
+            "Shows or hides what the selected viewport has; the viewport stays on the layout."
+        ),
+        "viewport:lock": tr(
+            "Locks what the viewport shows, so that the wheel zooms the sheet and its scale does "
+            "not change, or unlocks it."
+        ),
+        "viewport:maximize": tr(
+            "Fills the window with the viewport, to work in the model, or goes back to the layout."
+        ),
         "control:visual_style": tr("Sets how the edges and faces of the model are shown."),
         "PALETTES": tr("Shows or hides the palettes."),
         "PROPERTIES": tr("Shows and changes the properties of the selected objects."),
@@ -527,6 +578,10 @@ def help_texts() -> dict[str, str]:
             "Shows the values and the prompts beside the cursor. Right-click for its settings."
         ),
         "status:LWT": tr("Shows or hides the width of the lines on screen."),
+        "status:SPACE": tr(
+            "Says whether you work on the layout's paper or in the model. A click goes from "
+            "the paper into a viewport and back."
+        ),
         "status:TRANSPARENCY": tr("Shows or hides the transparency of the objects."),
     }
 
@@ -542,6 +597,9 @@ COMMANDS = {
     "status:DYN": "DYNMODE",
     "status:LWT": "LWDISPLAY",
     "status:TRANSPARENCY": "TRANSPARENCYDISPLAY",
+    "control:viewport_scale": "VPSCALE",
+    "menu:viewports": "MVIEW",
+    "viewport:maximize": "VPMAX",
 }
 
 

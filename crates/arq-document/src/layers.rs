@@ -38,6 +38,7 @@ pub struct Layer {
     frozen: bool,
     locked: bool,
     plottable: bool,
+    frozen_in_new: bool,
 }
 
 impl Layer {
@@ -89,6 +90,11 @@ impl Layer {
     pub fn is_frozen(&self) -> bool {
         self.frozen
     }
+    /// Whether it is frozen in the viewports of a layout made from now on
+    /// (ADR 0072 D8).
+    pub fn is_frozen_in_new_viewports(&self) -> bool {
+        self.frozen_in_new
+    }
     /// Whether it is locked (visible but not editable).
     pub fn is_locked(&self) -> bool {
         self.locked
@@ -133,6 +139,7 @@ pub(crate) fn read_layer(l: &CodecLayer) -> Layer {
         frozen: l.flags.frozen,
         locked: l.flags.locked,
         plottable: l.is_plottable,
+        frozen_in_new: l.flags.frozen_in_new_viewport,
     }
 }
 
@@ -470,6 +477,16 @@ impl Document {
             return Err(DocumentError::ProtectedLayer(self.layer_name(id)?));
         }
         self.edit_layer(id, |l| l.flags.frozen = frozen)
+    }
+
+    /// Whether a layer is frozen in the viewports of a layout made from now
+    /// on; those there are stay as they are. The current layer can be.
+    pub fn set_layer_frozen_in_new_viewports(
+        &mut self,
+        id: LayerId,
+        frozen: bool,
+    ) -> DocumentResult<()> {
+        self.edit_layer(id, |l| l.flags.frozen_in_new_viewport = frozen)
     }
 
     /// Locks or unlocks a layer.

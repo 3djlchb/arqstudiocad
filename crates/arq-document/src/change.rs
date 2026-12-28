@@ -192,13 +192,17 @@ struct Image {
 }
 
 /// The hatches among `images`, on either side.
-fn hatches_in(images: &[Image]) -> Vec<Handle> {
-    let is_one =
-        |e: &Option<Shared<EntityType>>| matches!(e.as_deref(), Some(EntityType::Hatch(_)));
-    let hatches = images
+fn followers_in(images: &[Image]) -> Vec<Handle> {
+    let is_one = |e: &Option<Shared<EntityType>>| {
+        matches!(
+            e.as_deref(),
+            Some(EntityType::Hatch(_) | EntityType::Viewport(_))
+        )
+    };
+    let followers = images
         .iter()
         .filter(|image| is_one(&image.before) || is_one(&image.after));
-    hatches.map(|image| image.handle).collect()
+    followers.map(|image| image.handle).collect()
 }
 
 /// One recorded change: opaque, only undone or redone by the document it
@@ -480,7 +484,7 @@ impl Document {
             // Tables or objects changed: the associative ones maybe too.
             self.derive_links();
         }
-        self.derive_hatch_links(hatches_in(&images));
+        self.derive_followers(followers_in(&images));
         Ok(Change {
             images,
             structure,
@@ -555,7 +559,7 @@ impl Document {
             // The objects as they were: the links derived from them again.
             self.derive_links();
         }
-        self.derive_hatch_links(hatches_in(&change.images));
+        self.derive_followers(followers_in(&change.images));
     }
 
     fn swap_structure(&mut self, change: &mut Change) {

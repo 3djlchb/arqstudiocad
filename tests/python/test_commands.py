@@ -3,7 +3,7 @@ ADR 0006, ADR 0013 D5.4). No Qt: commands run here as from a script."""
 
 import logging
 import os
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal, cast
@@ -42,6 +42,7 @@ from arqstudiocad.core import (
     CadDocument,
     CadError,
     CadHatchLook,
+    CadLayout,
     CadUnits,
     LossyConversionError,
     SaveNotVerifiedError,
@@ -63,6 +64,7 @@ from arqstudiocad.events import (
 )
 from arqstudiocad.hatch_patterns import HatchPattern
 from arqstudiocad.hatch_settings import Filling
+from arqstudiocad.layout_making import ChosenLayouts, GivenPaper, Picture
 from arqstudiocad.pattern_drafts import PatternDraft
 from arqstudiocad.session import Session
 from arqstudiocad.tables import TableDialogState
@@ -116,6 +118,7 @@ class FakeView:
     orbiting: list[bool] = field(default_factory=list)
     zooming: list[bool] = field(default_factory=list)
     visual_style: str = "2dwireframe"
+    whole: bool = False
 
     def set_visual_style(self, style: str) -> None:
         self.visual_style = style
@@ -143,6 +146,27 @@ class FakeView:
     def frame(self) -> tuple[tuple[float, float, float], tuple[float, float], float, float]:
         return ((0.0, 0.0, 1.0), (5.0, 6.0), 40.0, 60.0)
 
+    def show_frame(
+        self, frame: tuple[tuple[float, float, float], tuple[float, float], float, float]
+    ) -> None:
+        self.views.append("frame")
+
+    def seen_point(self, point: tuple[float, float]) -> tuple[float, float]:
+        return point
+
+    def picture(
+        self, corner: tuple[float, float], opposite: tuple[float, float]
+    ) -> tuple[int, int, bytes] | None:
+        return None
+
+    @property
+    def maximized(self) -> bool:
+        return self.whole
+
+    def maximize(self) -> bool:
+        self.whole = True
+        return True
+
     def see_named(self, name: str) -> bool:
         self.views.append(f"named:{name}")
         return True
@@ -158,6 +182,12 @@ class FakeUi:
     overwrite_damaged: Literal["overwrite", "save_as", "cancel"] = "cancel"
     accept_losses: bool = False
     the_view: FakeView | None = None
+    scale_unit_answer: int | Literal["units"] | None = None
+    layout_template: Path | None = None
+    layouts_answer: Callable[[CadDocument, Mapping[int, Picture]], ChosenLayouts | None] = (
+        lambda _source, _pictures: None
+    )
+    page_answer: Callable[[Callable[[GivenPaper], None]], bool] = lambda _show: False
     asked: list[str] = field(default_factory=list)
 
     def choose_open_path(self) -> Path | None:
@@ -290,6 +320,30 @@ class FakeUi:
 
     def edit_text(self, title: str, text: str = "") -> str | None:
         return None
+
+    def choose_layout_template_path(self) -> Path | None:
+        self.asked.append("layout template")
+        return self.layout_template
+
+    def choose_layouts(
+        self, source: CadDocument, pictures: Mapping[int, Picture]
+    ) -> ChosenLayouts | None:
+        self.asked.append("layouts")
+        return self.layouts_answer(source, pictures)
+
+    def set_page(
+        self,
+        document: CadDocument,
+        layout: CadLayout,
+        usual: GivenPaper,
+        show: Callable[[GivenPaper], None],
+    ) -> bool:
+        self.asked.append(f"page of {layout.name}")
+        return self.page_answer(show)
+
+    def ask_scale_unit(self, document: CadDocument) -> int | Literal["units"] | None:
+        self.asked.append("scale unit")
+        return self.scale_unit_answer
 
     def choose_match_settings(self, chosen: frozenset[str]) -> frozenset[str] | None:
         return None
@@ -1002,7 +1056,7 @@ def test_properties_opens_its_panel_with_or_without_a_drawing() -> None:
 
 
 def test_the_opened_count_is_every_entity_listed() -> None:
-    """OPEN says how many entities a drawing holds by counting them, not
+    """OPEN says how many entities a drawing's model holds by counting them, not
     listing them; on every public sample (blocks, dimensions, solids) the
     count is the list's length."""
     corpus = Path(__file__).resolve().parents[2] / "target/corpus"
@@ -1016,6 +1070,7 @@ def test_the_opened_count_is_every_entity_listed() -> None:
             document = app.open_document(path)
         except CadError:
             continue  # refused or damaged on purpose: nothing to count
+        document.bring_to_front(None)  # it counts model space's (ADR 0072 D9)
         assert document.entity_count == len(document.get_entities()), path.name
         checked += 1
     assert checked >= 5, "the public samples were opened"

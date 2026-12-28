@@ -256,6 +256,10 @@ same places.
   and the highlight are the entities' outlines (`CadView.outlines`), as the
   CPU path draws them. Redrawing the retained segments in another width (D3)
   can come when a measurement asks for it.
+  From 2026-12-27, those of more than 200 entities are one item of the
+  overlay, made in the core (`outline_image.rs`): the CPU paints them once
+  into an image, kept until the view, the drawing or the selection changes,
+  and the GPU gets the entities' ids instead of every point.
 - **Ends, not joints.** Without multisampling only the real ends of lines
   and arcs are drawn as extra pixels, not every joint between an arc's
   chords. Those made dense views look heavier than they should.

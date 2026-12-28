@@ -243,12 +243,14 @@ with hatches.
    scale, clipped and with their layers, on the CPU and the GPU. Nothing is
    drawn on a sheet yet. Done (2026-12-27); measured below.
 3. **Working on the sheet:** drawing and editing on the paper, entering a
-   viewport, PAPER and MODEL.
+   viewport, PAPER and MODEL. Done (2026-12-27); how, below.
 4. **Viewports made and changed:** MVIEW, scale, lock, grips, Properties.
+   Done (2026-12-27); how, below.
 5. **Layouts made and changed:** the +, LAYOUT, PAGESETUP, the tabs' menu,
-   and templates.
+   and templates. Done (2026-12-27); how, below.
 6. **Layers in each viewport,** and viewports from an object or a polygon.
-7. **Our title blocks,** in templates of ours.
+   Done (2026-12-27); how, below.
+7. **Our title blocks,** in templates of ours. Done (2026-12-27); how, below.
 
 Left for later:
 
@@ -283,6 +285,182 @@ offscreen, on the CPU, twelve starts of each version in turn: the first frame
 at 636 ms, 633 before (1.00). The reference machine's come later, when the
 maintainer arranges it.
 
+### Delivery 3, how it works
+
+- **The current space is the core's.** It is the paper of the layout in
+  front, or model space: in its tab, or through the viewport entered. What
+  is made goes there, and objects are picked, snapped to and cut by others
+  only there. Which viewport is entered is not saved: a sheet comes back to
+  the front on its paper.
+- **What a viewport freezes is not found through it,** nor what lies outside
+  its edge. A window of selection ends at the edge.
+- **Zooming and panning through a viewport is an edit**, "ZOOM", for it
+  changes the drawing's scale: one undo step while nothing else is done
+  between. Made while a command runs, it is a step of its own before the
+  command's, so cancelling the command leaves the view where it was put. In
+  one locked, the sheet moves, which is no edit.
+- **A viewport off or in perspective is not entered:** nothing of the model
+  is seen in it.
+- **Model's tab alone** has the tiled viewports, the views, the visual
+  styles, the orbit, the grid and the snap to it: their commands say so on a
+  sheet (`-VPORTS`, `-VIEW`, `PLAN`, `VSCURRENT`, `SHADEMODE`, `3DORBIT`,
+  `GRID`, `SNAP`, `ISODRAFT`).
+- **In a viewport that is turned,** or that sees the model from elsewhere
+  than above, points fall on the XY plane and grips, ORTHO and the snaps of
+  the plan wait, as in the 3D views (ADR 0030).
+- **Saving verifies the paper** as it verifies the model: what is drawn on a
+  sheet and is not read back the same stops the save.
+
+Measured as delivery 2 was, each pan through a viewport being an edit of the
+drawing. Medians, in milliseconds.
+
+| | One viewport | One of four |
+|---|---|---|
+| CPU, the sheet panned | 8.6 | 9.4 |
+| CPU, the model panned through it | 8.8 (1.02) | 9.8 (1.04) |
+| DirectX 12, Vulkan and OpenGL, both | 8.3 | 8.3 |
+
+It took 14 and 43 on the card at first: the scene of the model was renewed,
+and sent to the card again, with every change of the sheet. A scene is now
+left as it is when nothing of its space changes, in the Model tab as well.
+
+### Delivery 4, how it works
+
+- **MVIEW** (alias `MV`): two corners, or **F**it (what the printer reaches,
+  its default), **NE**w (a view of the model placed at a scale), **2**, **3**
+  or **4** in a rectangle, in the arrangements of `-VPORTS`; ON, OFF and
+  Lock for those selected. One made by corners shows the whole model at the
+  largest usual scale that fits, about its middle, and is locked. Polygonal,
+  Object and Layer came with delivery 6.
+- **VPSCALE** is ours: `1:75`, `75` (the same) or a factor, `0.02`. The
+  scale is kept as the file keeps it, in the height of the view, so any is
+  possible. **VPMAX** and **VPMIN** are AutoCAD's.
+- **What a scale needs** is how many millimeters a unit is. INSUNITS says
+  it. When it does not, or when a building would come out larger than its
+  sheet at 1:1, what is said once (P3) goes in a record of ours in the
+  drawing's named objects, with the first scale and its undo step. INSUNITS
+  is left as it was, for blocks inserted elsewhere are measured by it.
+- **A corner's grip stretches the frame alone:** what it shows stays where
+  it was on the paper, at its scale. The middle one moves it; the triangle
+  under it opens the scales.
+- **Maximized is the window's, not the drawing's.** Zooming and panning
+  there change nothing in the viewport; it ends when the viewport is left.
+  The model has its tab's background, and its lineweights too.
+- **Moved, scaled and stretched on the paper.** Scaled, one unlocked shows
+  the same larger; one locked shows more of the model, at its scale. MIRROR
+  mirrors its place, not what it shows. It is not rotated yet: ROTATE
+  refuses.
+
+Measured as deliveries 2 and 3 were, nothing worsens: 8.3 ms on the card in
+the three systems; on the CPU 8.8 ms with one viewport and 9.2 with four,
+8.6 and 9.4 through one of them. The reference machine has not measured it.
+
+### Delivery 5, how it works
+
+- **The +** beside the tabs makes a layout at once, called after the others,
+  on the paper of the options, with one viewport of the whole model at the
+  largest usual scale that fits. It runs **LAYOUTNEW**, a command of ours:
+  AutoCAD's + has none.
+- **LAYOUT** (aliases `LO`, `-LAYOUT`): Copy, Delete, New, Rename, Set,
+  Template, SAveas and `?`. Its question starts at Set, as AutoCAD's. Each is
+  one undo step, a layout deleted with all it had included; the tab in front
+  goes back with it.
+- **The tabs** are dragged to another place, renamed by a double click, and
+  have a menu. Model is not dragged and stays the first. A copy is called
+  `Layout1 (2)` and goes beside its layout, as in both programs.
+- **Template** asks for a drawing once in a session, shows its layouts with a
+  picture of each, and brings those chosen: their page, their viewports,
+  which show this drawing's model, and what is drawn on them, with the
+  blocks, layers, linetypes and text styles that this drawing lacks. A block
+  it has by the same name is used as it is here. The kinds of object that are
+  not copied between drawings yet stay behind, and are said by name.
+- **PAGESETUP** changes the paper, which way it lies and its margins while the
+  window is open; Cancel gives it back. The paper keeps its lower left corner
+  when the drawing had it elsewhere than its margins put it. The printer and
+  the plot styles are shown, not chosen: that comes with plotting.
+- **A page is written upright** and turned by its rotation when it lies down,
+  as AutoCAD writes it, in millimeters, or in inches in an imperial drawing.
+  The codec's own copy of a DXF page is dropped when ours changes it.
+
+Measured against delivery 4, taking turns on the development machine: start-up
+is the same (1,003 and 1,007 ms to a window ready, the median of five starts,
+four times each), and so is drawing a sheet (8.3 ms on the card; 8.7 and
+9.3 ms on the CPU with one and four viewports). The reference machine has not
+measured it.
+
+### Delivery 6, how it works
+
+- **MVIEW** gains **O**bject, which clips a new viewport to a closed
+  polyline, circle, ellipse, spline or region of the sheet; **P**olygonal,
+  to an outline of lines and arcs drawn then, as PLINE draws, which Enter
+  closes; and **LA**yer, which gives the layers in some viewports the look
+  they have in the drawing. The ribbon offers the first two under
+  Rectangular.
+- **A clipped viewport and its edge are one thing.** Either one picked
+  selects both, and they are moved, copied, arrayed, scaled, stretched and
+  erased together. The viewport's own rectangle is the box around its edge
+  and follows it when it changes, in the same change, by the engine that
+  makes hatches follow (ADR 0056): the model stays where it was on the
+  paper, and goes with an edge that was only moved. An edge that no longer
+  closes leaves a plain rectangle.
+- **In the file** the viewport names its edge and the edge names the
+  viewport among its reactors, as the drawings AutoCAD made have it.
+- **The Layers palette** has a column more, Frozen in Viewport, while a
+  viewport is entered or selected. A click freezes the layer in all of those
+  chosen, or thaws it when all have it frozen: one undo step.
+- **VPLAYER**: `?`, Freeze, Thaw, Reset (as in a new viewport), Newfrz (new
+  layers, frozen in every viewport) and Vpvisdflt (whether a layer starts
+  frozen in the viewports to come). Names go with commas and take `*` and
+  `?`. Then All, Select, or, with some entered or selected, Current and
+  eXcept current. It asks again until Enter; all of it is one undo step. Its
+  Color, Ltype, LWeight and TRansparency are to come: what a drawing has of
+  them is seen and kept.
+- **Not done:** a clipped pair is not rotated, as no viewport is yet; an
+  existing viewport is not clipped (VPCLIP).
+
+Measured against delivery 5, taking turns on the development machine: nothing
+worsens. A sheet takes 8.3 ms on the card; on the CPU 9.2 and 9.7 ms with one
+and four viewports, against 9.3 and 10.0 before. A window is ready in 988 ms,
+against 1,042 (the median of five starts, three times each), which is within
+what one start differs from the next. The reference machine has not measured
+it.
+
+### Delivery 7, how it works
+
+- **LAYOUT, Template offers ours first**, with their picture: A4, A3, A2, A1
+  and A0 with a title block and a viewport, an A3 without a title block and an
+  A2 without viewports. **Another Drawing** takes the layouts of a drawing, which
+  is then the one offered first, and **Included Sheets** goes back to ours. On
+  the command line, Enter is for ours.
+- **Their viewports show the user's model** as a new layout does: all of it, at
+  the largest usual scale that fits, locked, after asking what a unit is if
+  nobody has said it (P3). Those of a drawing keep what they showed.
+- **A sheet:** the frame 20 mm from the left edge, for filing, and 10 from the
+  others; the marks where it is folded to A4, form A of DIN 824; and a title
+  block of 180 by 42 mm at the right, with the project, the drawing, its
+  scale, who drew it, the date and the number.
+- **The title block is a block** with its lines and the names of its data; the
+  data are texts of the sheet over it, each changed by itself. The scale is one
+  of them, so it is typed. The viewport's frame is on a layer that is not
+  plotted.
+- **One template for each language**, made by `tools/make_sheet_templates.py`,
+  in the public domain (`resources/templates/README.md`). A test compares them
+  with what the script makes.
+- **To confirm:** the folding widths. No public copy of DIN 824 was found; those
+  used fold each sheet to 210 by 297 mm with the filing margin free, which a
+  test checks.
+
+Reading a template takes 2 ms on the development machine, the seven pictures 2
+more, and bringing a sheet 0.3. The reference machine has not measured it.
+
+### Checked in ProgeCAD
+
+Deliveries 3 to 7 were opened, plotted, edited and saved in ProgeCAD 2026
+([report](../../testing/progecad-layouts.md)): no errors, and the same papers,
+scales, locks, frozen layers and edges, there and back. One defect was found, the
+visual style of the viewports, and corrected with delivery 7 (ADR 0057,
+amendments of 2026-12-27).
+
 ## What was decided
 
 | | Question | Decided | The other ways |
@@ -310,8 +488,9 @@ only what each step does is told.
 
 - **Drawings that open today keep opening the same.** Those saved with a
   layout in front will open on it, which is new.
-- **The document's queries gain a space.** Those without one go on meaning
-  model space, so commands move over one group at a time.
+- **The document's queries gain a space.** Those a command makes mean the
+  current space; what counts the drawing (the budget, block tables, the
+  number of entities) goes on meaning model space.
 - **DXF.** The codec keeps a layout's page as read and writes it again word
   for word. When ours changes a page, it has to change that copy too:
   delivery 5 tests it in both formats.

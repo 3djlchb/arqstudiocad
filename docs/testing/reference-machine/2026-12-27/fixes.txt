@@ -1,0 +1,93 @@
+Four corrections found by the measurements of the day, before and after, on
+the reference machine, 2026-12-27
+
+LMDE 7, Linux 6.12.122, Intel Core i7-2600, 16 GB, GeForce GT 730 (NV106) on
+nouveau, Mesa 25.0.7 (OpenGL 4.3), X11 (Cinnamon) at 1920 x 1080 and 60 Hz.
+Desktop idle but for the code editor; no browser; Claude Desktop closed. GPU
+care rules: the traps counted after every run, the monitor kept on, no
+screen grabs. Traps: 0 throughout.
+
+Why: the reports of this folder found saving a DWG slower than in November
+(viewport.txt), the cursor heavy over a large selection
+(selection-and-points.txt), a hatch slow to select (hatches.txt) and a
+slower start-up (startup.txt). Each has now its correction.
+
+Builds, each with `uv sync`: 5defd126, before them, and the same with the
+four. Three rounds, the order turned round in the second; ms, medians of
+the rounds' medians.
+
+1. Saving a DWG (docs/testing/dwg-write-handles.md): the drawing of 100,000
+   lines, 15 saves a round, the first left out.
+
+                                       before    after   ratio
+     Document.save                      564.7    492.6    0.87
+     the codec's writing alone          112.1     91.6    0.82
+
+   Rounds' ratios: 0.85, 0.88, 0.86. The files are of the same size, and the
+   codec's own 80 of its check the same byte for byte.
+
+2. Large selections: 20,000 objects of a drawing of 100,000 lines, on 700
+   layers and colors, in the main window. The outlines of more than 200
+   objects are one item, made in the core and kept, instead of a stroke of
+   Python each at every move.
+
+                                            CPU                  GPU
+                                     before    after      before    after
+     selecting, the drawing painted   795.4    149.1       309.4    155.0
+     a move of the cursor             267.7      7.9        69.5     14.5
+     a step of panning                268.1     17.8        63.8     16.2
+     the same with 1,000 selected:
+       a move of the cursor            22.4      8.5        12.0     10.2
+     selecting all 100,000           3818.8    621.9      1418.4    711.8
+
+   On the GPU 16.6 is one refresh of the screen.
+
+3. Properties keeps the rows of the last 8 kinds of object selected, with
+   their lists. The first of each kind makes them, as before.
+
+                                            CPU                  GPU
+                                     before    after      before    after
+     a polyline, the first             98.2     85.3        92.3     94.1
+     a polyline, the next ones         53.5     19.6        50.0     33.4
+     a hatch, the first               201.9    201.9       204.7    201.0
+     a hatch, the next ones           112.7     43.9       115.1     51.0
+     1,600 hatches, the next times    451.9     62.3       182.3     71.9
+     a change of a hatch's angle       42.8     42.3        46.8     47.0
+
+   1,600 hatches gain by point 2 too.
+
+4. Start-up (tools/startup_marks.py, 5 starts a round, STARTUP 0, ten recent
+   drawings), Automatic, so on the GPU.
+
+                                       before    after   ratio
+     window shown (a)                   805.8    714.9    0.89
+     start page done (s)                862.8    791.3    0.92
+     window responds (r)                914.8    828.6    0.91
+     renderer chosen (b)               1135.5   1050.3    0.92
+     back from Start, first frame       105.2     98.0    0.93
+
+   Rounds of a: before 879.8 / 805.8 / 787.0; after 719.8 / 714.9 / 714.2.
+   The first round before was disturbed; without it the ratio is 0.90.
+
+   startup.txt blamed the Table Editor tab and its formula bar, and that was
+   wrong. Making the bar with the first cell selected was tried and measured
+   the same way: 848.8 -> 851.6 (s), nothing. Its field cost 26 ms for being
+   the first of its class: the next one made pays it then. That is not part
+   of these corrections.
+
+   The cause: the panels' auto-hide listens to every event of the
+   application, in Python, and was put on as the window was made. 8,465
+   events went by it before the window was seen, about 8 microseconds each.
+   It is put on now once the window is shown. The folder of the icons, asked
+   for 420 times then, is found once.
+
+   It still hears every event from then on. What that costs while drawing
+   was not measured.
+
+EXPLODE of a parquet seemed slower in the series of point 3 (1.1 -> 2.4 ms).
+Alone in the same window, 60 times in each build, it takes 1.04 in both: the
+processor was coming back from rest.
+
+GPU tests on the card (tools/gpu_tests_on_the_card.sh, OpenGL): 25 of Rust
+and 19 of Python, one at a time, all pass; the new one compares many
+outlines on the GPU with the CPU's.

@@ -155,6 +155,11 @@ def selection_properties(
     is the one a block's new cost will use, as chosen before it is typed;
     ``spline_point`` the fit point or vertex of one spline shown;
     ``patterns``, those a hatch can have, each with its group."""
+    if len(entity_ids) > 1 and document.front_layout is not None:
+        # A viewport clipped to an object is one thing with it (ADR 0072 D4).
+        chosen = set(entity_ids)
+        edges = {e for viewport, e in document.clipped_viewports() if viewport in chosen}
+        entity_ids = [each for each in entity_ids if each not in edges]
     entities = document.get_entities(entity_ids)
     if not entities:
         return tr("Drawing"), drawing_properties(document)
@@ -246,6 +251,14 @@ def selection_properties(
     sections.extend(dimension_sections(document, entities))
     if tables:
         sections.append(table_section(document, entity_ids))
+    if kinds == {"VIEWPORT"}:
+        # Not at start-up: it comes with the first viewport selected.
+        from arqstudiocad.ui.viewport_properties import viewport_sections, viewports_of
+
+        viewports = viewports_of(document, entity_ids)
+        if viewports is not None:
+            sections.extend(viewport_sections(document, viewports))
+            return caption, sections
     if hatches is not None:
         sections.append(hatches[0])
     block = selected_block(document, entities)
@@ -667,6 +680,7 @@ def _kind_name(kind: str) -> str:
         "DIMENSION_ALIGNED": tr("Aligned dimension"),
         "ACAD_TABLE": tr("Table"),
         "HATCH": tr("Hatch"),
+        "VIEWPORT": tr("Viewport"),
     }
     return names.get(kind, kind)
 
@@ -909,6 +923,7 @@ class PropertiesPanel(QDockWidget):
             events.document_changed,
             events.document_saved,
             events.selection_changed,
+            events.viewports_changed,
         ):
             signal.connect(self.refresh)
         self.grid.property_edited.connect(self._edit_property)
@@ -926,6 +941,8 @@ class PropertiesPanel(QDockWidget):
         self.hatches: Callable[[CadDocument, tuple[int, ...]], HatchEditing] = self._own_hatches
         self.patterns: Callable[[], list[tuple[str, HatchPattern]]] = lambda: []
         self.manage: Callable[[], Filling | None] = lambda: None
+        #: Gives the viewports selected a scale, 50 for 1:50.
+        self.scale_to: Callable[[float], None] = lambda reduction: None
         self.retranslate()
 
     def follow_cells(self, tools: TableTools) -> None:
@@ -974,7 +991,12 @@ class PropertiesPanel(QDockWidget):
                 )
                 self.grid.show_sections(caption, sections)
             else:
-                self.grid.show_sections(tr("Drawing"), drawing_properties(document))
+                sections = drawing_properties(document)
+                if document.front_layout is not None:
+                    from arqstudiocad.ui.viewport_properties import sheet_section
+
+                    sections = [sheet_section(document), *sections]
+                self.grid.show_sections(tr("Drawing"), sections)
 
     def _edit_property(self, key: str, value: object) -> None:
         document = self._session.active
@@ -1041,6 +1063,21 @@ class PropertiesPanel(QDockWidget):
                 self._edit_block_data(document, ids, key, value)
             elif key.startswith("hatch."):
                 self._edit_hatches(document, ids, key, value)
+            elif key == "sheet.name":
+                sheet, name = document.front_layout, str(value).strip()
+                if sheet is not None:
+                    self._session.edit(document, lambda doc: doc.rename_layout(sheet, name))
+            elif key.startswith("viewport."):
+                from arqstudiocad.ui.viewport_properties import edit_viewports, viewports_of
+
+                viewports = viewports_of(document, ids)
+                if viewports is not None:
+                    refused = edit_viewports(
+                        self._session, document, viewports, key, value, self.scale_to
+                    )
+                    if refused is not None:
+                        self._session.bus.publish(CommandMessage(refused))
+                        self.refresh()
             elif key.startswith("dimension."):
                 edit_dimension(self._session, document, ids, key, value)
         except (CadError, ValueError, OverflowError) as error:

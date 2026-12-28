@@ -104,6 +104,10 @@ pub use arq_document::{
     PolylineStyle, RunPart, SecondMoments, Shaded, Shape, SolidMeasures, SpaceConic, SpaceItem,
     SpacePath, TextData, Transparency, TransparencySetting, Unmeasured, join_run,
 };
+pub use arq_document::{
+    Brought, LayerLook, LayerLooks, Layout, LayoutId, LayoutViewport, NewViewport, PAPERS, Page,
+    PageSetup, Paper, Sight, Space, UsualScale, ViewportChange, ViewportEdge, paper_of,
+};
 pub use arq_document::{Calculation, KnownBlock, table_functions};
 pub use arq_document::{
     CellBorders, CellBox, CellClip, CellFormat, CellFunction, CellHold, CellList, CellLocks,
@@ -126,9 +130,6 @@ pub use arq_document::{DimensionStyleSettings, SamplePart};
 pub use arq_document::{
     DrawingPattern, PatternDefinition, PatternFile, PatternProblem, PatternProblemKind,
     parse_pattern_file, pattern_file_text,
-};
-pub use arq_document::{
-    LayerLook, LayerLooks, Layout, LayoutId, LayoutViewport, Page, Sight, Space,
 };
 pub use arq_document::{ListValue, ValueChange, ValueList};
 pub use arq_document::{Thumbnail, ThumbnailFormat};

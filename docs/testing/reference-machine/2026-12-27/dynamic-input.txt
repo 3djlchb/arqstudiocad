@@ -1,0 +1,43 @@
+Dynamic Input whole (#495, #497) on the reference machine, 2026-12-27
+
+LMDE 7, Linux 6.12.122, Intel Core i7-2600, 16 GB, GeForce GT 730 (NV106) on
+nouveau, Mesa 25.0.7 (OpenGL 4.3), X11 (Cinnamon) at 1920 x 1080 and 60 Hz.
+Desktop idle but for the code editor; no browser; Claude Desktop closed. GPU
+care rules: the traps counted after every run, the monitor kept on, no
+screen grabs. Traps: 0 throughout.
+
+Why: ADR 0062's deliveries 2 (the fields on the rubber band) and 3 (the
+prompt beside the cursor) left this machine pending, as the overlay is
+painted at every move. Delivery 1: 2026-12-22/dynamic-input-pointer.txt.
+
+Build: main 0cf82f48, with the parts turned on one after another:
+  off        DYNMODE 0
+  pointer    DYNMODE 1, DYNPROMPT 0   delivery 1
+  dimension  DYNMODE 3, DYNPROMPT 0   and 2
+  all        DYNMODE 3, DYNPROMPT 1   and 3: what a user has at first
+
+How: dyn2_frames.py, the harness of 2026-12-22 with those four. The main
+window on 100,000 lines, LINE's first point given, the cursor moved 60
+times while the next one is asked; each move and its painting alone ("per
+call"), then all with the event loop running ("throughput"). Viewport of
+1060 x 347. Three rounds, the order turned round in the second. ms a move,
+medians of the rounds:
+
+                          off     pointer   dimension     all
+    GPU, per call        16.65     16.65      16.64      16.65
+         p95             16.76     16.79      16.76      16.74
+         throughput      16.63     16.72      16.63      16.78
+    CPU, per call         4.71      4.75       5.08       5.14
+         p95              7.86      5.72       9.11       6.28
+         throughput       6.47      6.66       7.17       7.02
+
+  On the GPU every move is one frame of the display, with all of it or none.
+  On the CPU all of it adds 0.4 ms a move alone (1.09) and 0.6 with the
+  event loop (1.09); the development machine had 1.12 to 1.17. The rounds of
+  "off" go from 6.33 to 7.32, so much of that is within their spread.
+
+Conclusion: Dynamic Input holds the floor. No change asked.
+
+Scripts, in floor-measure/scripts (SHA-256):
+  dyn2_frames.py  1ae37459e2768c199959ba6206b2b86aedbfc7911ad8b68009123a50ab967611
+  dyn2_series.sh  09067c9a8d910037a74d6ef6f992ab6228f60908a1e4cff0d70589c1e24435c2

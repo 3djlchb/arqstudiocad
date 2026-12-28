@@ -10,7 +10,8 @@
 use std::path::Path;
 
 use arq_document::{
-    Change, ChangeSet, Document, GridSnap, LayoutId, Space, TiledViewport, ViewportLayout,
+    Brought, Change, ChangeSet, Document, EntityId, GridSnap, LayerId, LayoutId, NewViewport,
+    PageSetup, Space, TiledViewport, ViewportChange, ViewportLayout,
 };
 
 use crate::error::{CadError, CadResult};
@@ -23,6 +24,9 @@ struct Step {
     name: String,
     changes: Vec<Change>,
     summary: ChangeSet,
+    /// The viewport of a sheet it only zoomed or panned in, if that is all
+    /// it did: the next time joins it.
+    sees: Option<EntityId>,
 }
 
 /// The step being built by an open group.
@@ -35,7 +39,10 @@ struct Group {
 /// One open drawing: the document plus its history.
 pub struct CadDocument {
     doc: Document,
-    pub(crate) spatial_index: SpatialIndex,
+    /// Where the entities of model space are.
+    spatial_index: SpatialIndex,
+    /// Where those of the sheet in front are, when one is.
+    paper_index: Option<SpatialIndex>,
     undo: Vec<Step>,
     redo: Vec<Step>,
     group: Option<Group>,
@@ -69,10 +76,11 @@ impl CadDocument {
 
     /// Wraps a loaded document, with an empty history.
     pub fn from_document(doc: Document) -> Self {
-        let spatial_index = SpatialIndex::from_document(&doc);
-        Self {
+        let spatial_index = SpatialIndex::from_document(&doc, Space::Model);
+        let mut cad = Self {
             doc,
             spatial_index,
+            paper_index: None,
             undo: Vec::new(),
             redo: Vec::new(),
             group: None,
@@ -81,7 +89,36 @@ impl CadDocument {
             lineweight_display: None,
             views: 0,
             saved_views: 0,
+        };
+        cad.index_sheet();
+        cad
+    }
+
+    /// Where the entities of the current space are.
+    pub(crate) fn index(&self) -> &SpatialIndex {
+        match (&self.paper_index, self.doc.current_space()) {
+            (Some(paper), space @ Space::Layout(_)) if paper.space() == space => paper,
+            _ => &self.spatial_index,
         }
+    }
+
+    /// Indexes the sheet in front, when it is another than the one that is.
+    fn index_sheet(&mut self) {
+        let front = self.doc.space_in_front();
+        if self.paper_index.as_ref().map(SpatialIndex::space) == Some(front) {
+            return;
+        }
+        self.paper_index =
+            (front != Space::Model).then(|| SpatialIndex::from_document(&self.doc, front));
+    }
+
+    /// Brings the indexes up to date after `change`.
+    fn index_change(&mut self, change: &ChangeSet) {
+        self.spatial_index.apply_change(&self.doc, change);
+        if let Some(paper) = &mut self.paper_index {
+            paper.apply_change(&self.doc, change);
+        }
+        self.index_sheet();
     }
 
     /// How the formulas of its tables say what is true, and what time it is
@@ -215,6 +252,7 @@ impl CadDocument {
     pub fn bring_to_front(&mut self, space: Space) -> CadResult<()> {
         let before = self.doc.space_in_front();
         self.doc.bring_to_front(space)?;
+        self.index_sheet();
         self.seen(space != before);
         Ok(())
     }
@@ -233,6 +271,197 @@ impl CadDocument {
         self.doc.keep_sheet_view(id, center, width, height)?;
         self.seen(self.doc.sheet_view(id) != before);
         Ok(())
+    }
+
+    /// Enters a viewport of the sheet in front, or goes back to its paper
+    /// (ADR 0072 D4; see `Document::enter_viewport`). Not an edit.
+    pub fn enter_viewport(&mut self, id: Option<EntityId>) -> CadResult<()> {
+        Ok(self.doc.enter_viewport(id)?)
+    }
+
+    /// Has a viewport of a layout show another part of the model, or at
+    /// another scale, by zooming or panning in it (see
+    /// `Document::set_viewport_view`). It changes what is plotted, so it is
+    /// an edit; one after another are one undo step, as AutoCAD joins them.
+    ///
+    /// Seen while a command's group is open, it is a step of its own before
+    /// the group's: cancelling the command leaves it.
+    pub fn see_through(
+        &mut self,
+        id: EntityId,
+        center: (f64, f64),
+        height: f64,
+    ) -> CadResult<ChangeSet> {
+        self.doc.begin_change()?;
+        if let Err(e) = self.doc.set_viewport_view(id, center, height) {
+            self.doc.rollback_change()?;
+            return Err(e.into());
+        }
+        let change = self.doc.commit_change()?;
+        let summary = change.summary().clone();
+        if summary.is_empty() {
+            return Ok(summary);
+        }
+        self.index_change(&summary);
+        let serial = self.take_serial();
+        let joins = self.redo.is_empty();
+        self.redo.clear();
+        match self.undo.last_mut() {
+            Some(step) if joins && step.sees == Some(id) => {
+                step.serial = serial;
+                step.summary = step.summary.then(&summary);
+                step.changes.push(change);
+            }
+            _ => self.undo.push(Step {
+                serial,
+                name: "ZOOM".to_owned(),
+                changes: vec![change],
+                summary: summary.clone(),
+                sees: Some(id),
+            }),
+        }
+        Ok(summary)
+    }
+
+    /// Puts viewports on the paper of the layout in front (ADR 0072 D4), one
+    /// undo step for all; returns their ids.
+    pub fn add_viewports(&mut self, new: &[NewViewport]) -> CadResult<(Vec<EntityId>, ChangeSet)> {
+        self.transact("MVIEW", |doc| {
+            let made = new.iter().map(|one| doc.add_viewport(one));
+            Ok(made.collect::<Result<_, _>>()?)
+        })
+    }
+
+    /// Changes viewports of a layout (`Document::change_viewport`), one undo
+    /// step for all.
+    pub fn change_viewports(
+        &mut self,
+        ids: &[EntityId],
+        change: &ViewportChange,
+    ) -> CadResult<ChangeSet> {
+        self.edit_entities("MVIEW", ids, |doc, viewport| {
+            Ok(doc.change_viewport(viewport.id(), change)?)
+        })
+    }
+
+    /// Freezes or thaws layers in viewports, or leaves them there as in a
+    /// new one (`Document::freeze_layers_in`): VPLAYER, one undo step.
+    pub fn freeze_layers_in(
+        &mut self,
+        viewports: &[EntityId],
+        layers: &[LayerId],
+        frozen: Option<bool>,
+    ) -> CadResult<ChangeSet> {
+        let ((), summary) = self.transact("VPLAYER", |doc| {
+            Ok(doc.freeze_layers_in(viewports, layers, frozen)?)
+        })?;
+        Ok(summary)
+    }
+
+    /// Whether layers are frozen in the viewports made from now on
+    /// (`Document::set_layer_frozen_in_new_viewports`): one undo step.
+    pub fn freeze_layers_in_new_viewports(
+        &mut self,
+        layers: &[LayerId],
+        frozen: bool,
+    ) -> CadResult<ChangeSet> {
+        let ((), summary) = self.transact("VPLAYER", |doc| {
+            for id in layers {
+                doc.set_layer_frozen_in_new_viewports(*id, frozen)?;
+            }
+            Ok(())
+        })?;
+        Ok(summary)
+    }
+
+    /// Makes layers frozen in every viewport, those there are and those to
+    /// come (VPLAYER's Newfrz): one undo step.
+    pub fn create_frozen_layers(
+        &mut self,
+        names: &[String],
+    ) -> CadResult<(Vec<LayerId>, ChangeSet)> {
+        self.transact("VPLAYER", |doc| {
+            let mut made = Vec::with_capacity(names.len());
+            for name in names {
+                let id = doc.create_layer(name)?;
+                doc.set_layer_frozen_in_new_viewports(id, true)?;
+                made.push(id);
+            }
+            let layouts = doc.layouts().into_iter();
+            let viewports: Vec<EntityId> = layouts
+                .filter_map(|layout| doc.layout_viewports(layout.id))
+                .flatten()
+                .map(|viewport| viewport.id)
+                .collect();
+            doc.freeze_layers_in(&viewports, &made, Some(true))?;
+            Ok(made)
+        })
+    }
+
+    /// Drops what viewports give the layers of their own
+    /// (`Document::drop_layer_looks`): one undo step.
+    pub fn drop_layer_looks(&mut self, viewports: &[EntityId]) -> CadResult<ChangeSet> {
+        let ((), summary) = self.transact("MVIEW", |doc| Ok(doc.drop_layer_looks(viewports)?))?;
+        Ok(summary)
+    }
+
+    /// Adds a layout after the others (`Document::add_layout`), one undo
+    /// step; returns its id.
+    pub fn add_layout(
+        &mut self,
+        name: &str,
+        page: Option<PageSetup>,
+    ) -> CadResult<(LayoutId, ChangeSet)> {
+        self.transact("LAYOUT", |doc| Ok(doc.add_layout(name, page)?))
+    }
+
+    /// Copies the layout `id` (`Document::copy_layout`), one undo step.
+    pub fn copy_layout(&mut self, id: LayoutId, name: &str) -> CadResult<(Brought, ChangeSet)> {
+        self.transact("LAYOUT", |doc| Ok(doc.copy_layout(id, name)?))
+    }
+
+    /// Brings a layout of another drawing (`Document::bring_layout`), one
+    /// undo step.
+    pub fn bring_layout(
+        &mut self,
+        source: &Document,
+        id: LayoutId,
+        name: &str,
+    ) -> CadResult<(Brought, ChangeSet)> {
+        self.transact("LAYOUT", |doc| Ok(doc.bring_layout(source, id, name)?))
+    }
+
+    /// Deletes the layout `id` and what is on it (`Document::delete_layout`),
+    /// one undo step.
+    pub fn delete_layout(&mut self, id: LayoutId) -> CadResult<ChangeSet> {
+        let ((), summary) = self.transact("LAYOUT", |doc| Ok(doc.delete_layout(id)?))?;
+        Ok(summary)
+    }
+
+    /// Renames the layout `id` (`Document::rename_layout`), one undo step.
+    pub fn rename_layout(&mut self, id: LayoutId, name: &str) -> CadResult<ChangeSet> {
+        let ((), summary) = self.transact("LAYOUT", |doc| Ok(doc.rename_layout(id, name)?))?;
+        Ok(summary)
+    }
+
+    /// Puts the layout `id` elsewhere among the tabs
+    /// (`Document::move_layout`), one undo step.
+    pub fn move_layout(&mut self, id: LayoutId, position: usize) -> CadResult<ChangeSet> {
+        let ((), summary) = self.transact("LAYOUT", |doc| Ok(doc.move_layout(id, position)?))?;
+        Ok(summary)
+    }
+
+    /// Gives the layout `id` a page (`Document::set_page`), one undo step.
+    pub fn set_page(&mut self, id: LayoutId, page: PageSetup) -> CadResult<ChangeSet> {
+        let ((), summary) = self.transact("PAGESETUP", |doc| Ok(doc.set_page(id, page)?))?;
+        Ok(summary)
+    }
+
+    /// Keeps in the drawing what a model unit is for the scales of its
+    /// viewports (`Document::set_scale_unit`): one undo step.
+    pub fn set_scale_unit(&mut self, unit: Option<i16>) -> CadResult<ChangeSet> {
+        let ((), summary) = self.transact("MVIEW", |doc| Ok(doc.set_scale_unit(unit)?))?;
+        Ok(summary)
     }
 
     /// Makes `viewport` the current one (ADR 0052 D4). Not an edit.
@@ -305,7 +534,7 @@ impl CadDocument {
         let change = self.doc.commit_change()?;
         check_model(&self.doc);
         let summary = change.summary().clone();
-        self.spatial_index.apply_change(&self.doc, &summary);
+        self.index_change(&summary);
         if summary.is_empty() {
             return Ok((value, summary));
         }
@@ -322,6 +551,7 @@ impl CadDocument {
                     name: name.to_owned(),
                     changes: vec![change],
                     summary: summary.clone(),
+                    sees: None,
                 });
             }
         }
@@ -341,6 +571,7 @@ impl CadDocument {
                         name: name.to_owned(),
                         changes: Vec::new(),
                         summary: ChangeSet::default(),
+                        sees: None,
                     },
                     depth: 0,
                 });
@@ -390,7 +621,7 @@ impl CadDocument {
         }
         self.keep_view_again()?;
         let summary = group.step.summary.inverted();
-        self.spatial_index.apply_change(&self.doc, &summary);
+        self.index_change(&summary);
         Ok(summary)
     }
 
@@ -407,7 +638,7 @@ impl CadDocument {
         self.keep_view_again()?;
         check_model(&self.doc);
         let summary = step.summary.inverted();
-        self.spatial_index.apply_change(&self.doc, &summary);
+        self.index_change(&summary);
         self.redo.push(step);
         Ok(summary)
     }
@@ -425,7 +656,7 @@ impl CadDocument {
         self.keep_view_again()?;
         check_model(&self.doc);
         let summary = step.summary.clone();
-        self.spatial_index.apply_change(&self.doc, &summary);
+        self.index_change(&summary);
         self.undo.push(step);
         Ok(summary)
     }
@@ -543,3 +774,7 @@ fn check_model(doc: &Document) {
 #[cfg(test)]
 #[path = "history_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "viewport_layers_tests.rs"]
+mod viewport_layers_tests;

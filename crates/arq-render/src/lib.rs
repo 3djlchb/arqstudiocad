@@ -33,6 +33,7 @@ mod linetype;
 mod lineweights;
 mod markers;
 mod outline;
+mod outline_image;
 mod overlay;
 mod parts;
 mod patterns;
@@ -66,6 +67,7 @@ pub use lineweights::LineweightDisplay;
 pub use outline::{
     ArrayOutline, Polyline, outline, path_outline, rectangular_array_outline, shapes_outline,
 };
+pub use outline_image::outline_image;
 pub use overlay::{Overlay, OverlayItem, OverlayLabel};
 pub use raster::{Image, Style, preview, render, render_hatch, render_over};
 pub use scene::Scene;

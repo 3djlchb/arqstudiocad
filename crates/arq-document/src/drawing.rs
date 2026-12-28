@@ -487,11 +487,10 @@ impl Document {
         out
     }
 
-    /// What to draw for every entity in model space, in drawing order.
+    /// What to draw for every entity in the current space, in drawing order.
     pub fn drawing_all(&self) -> Vec<(EntityId, Vec<DrawItem>)> {
         let painter = Painter::new(self);
-        self.cad()
-            .model_space_entities()
+        self.entities_in(self.current_space())
             .map(|e| {
                 let mut out = Vec::new();
                 painter.emit(e, &Context::top(), &mut out);
@@ -607,8 +606,9 @@ impl Context {
 }
 
 impl<'a> Painter<'a> {
+    /// One that sees the layers as the current space does.
     fn new(doc: &'a Document) -> Self {
-        Self::seeing(doc, &LayerLooks::default())
+        Self::seeing(doc, &doc.current_looks())
     }
 
     /// A painter to which the layers look as `looks` says.

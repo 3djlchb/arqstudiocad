@@ -19,6 +19,7 @@ use crate::entity::{Entity, EntityId, PlanGeometry, PolylineStyle};
 use crate::error::{DocumentError, DocumentResult};
 use crate::hatch_follow::{copied_objects, unfollow};
 use crate::layers::LayerId;
+use crate::layouts::Space;
 use crate::lineweights::LineweightSetting;
 use crate::ocs::{PlanNormal, plan_normal};
 use crate::translate::{
@@ -27,6 +28,7 @@ use crate::translate::{
     write_plan,
 };
 use crate::transparency::TransparencySetting;
+use crate::viewports::Stretched;
 
 /// A lightweight polyline seen in the world's plan: its vertices there,
 /// their bulges turned the world's way, and what writes them back.
@@ -50,6 +52,8 @@ enum StretchPlan {
     },
     /// A dimension, its points inside moved (ADR 0059 D5).
     Dimension(Box<EntityType>),
+    /// A layout's viewport, by its new frame (ADR 0072 D4).
+    Viewport(Bounds2),
 }
 
 impl Document {
@@ -79,6 +83,13 @@ impl Document {
             StretchPlan::Curve(plan) => self.set_plan_geometry(id, plan),
             StretchPlan::Fit(fit, z) => self.set_fit_spline(id, &fit, z),
             StretchPlan::Dimension(dimension) => self.put_dimension(id, *dimension),
+            StretchPlan::Viewport(frame) => {
+                let change = crate::viewports::ViewportChange {
+                    frame: Some(frame),
+                    ..Default::default()
+                };
+                self.change_viewport(id, &change)
+            }
             StretchPlan::Polyline { targets, .. } => {
                 for (index, point) in targets {
                     self.set_polyline_vertex(id, index, point)?;
@@ -108,6 +119,7 @@ impl Document {
             StretchPlan::Curve(plan) => Ok(vec![curve(plan.geometry())]),
             StretchPlan::Fit(fit, _) => Ok(vec![Shape::Spline(std::sync::Arc::new(fit.spline()?))]),
             StretchPlan::Dimension(dimension) => Ok(self.dimension_entity_shapes(&dimension)),
+            StretchPlan::Viewport(frame) => crate::viewports::sides_of(frame),
             StretchPlan::Polyline { path, .. } => {
                 let count = if path.closed {
                     path.vertices.len()
@@ -331,6 +343,26 @@ impl Document {
         Ok(())
     }
 
+    fn stretch_viewport(
+        &self,
+        id: EntityId,
+        areas: &[CrossingArea],
+        offset: arq_geometry::Vector2,
+    ) -> DocumentResult<StretchPlan> {
+        if self.window_of(id)?.clip_boundary_handle != Handle::NULL {
+            // Its edge is stretched, and it follows.
+            return Ok(StretchPlan::Unchanged);
+        }
+        if areas.is_empty() {
+            return Ok(StretchPlan::Move);
+        }
+        Ok(match self.stretched_viewport(id, areas, offset)? {
+            Stretched::Not => StretchPlan::Unchanged,
+            Stretched::Whole => StretchPlan::Move,
+            Stretched::To(frame) => StretchPlan::Viewport(frame),
+        })
+    }
+
     fn stretch_plan(
         &self,
         id: EntityId,
@@ -348,6 +380,9 @@ impl Document {
         }
         let tol = Tolerance::default();
         let inside = |point| areas.iter().any(|area| area.contains(point, tol));
+        if e.kind() == "VIEWPORT" {
+            return self.stretch_viewport(id, areas, offset);
+        }
         if areas.is_empty() {
             return Ok(StretchPlan::Move);
         }
@@ -594,7 +629,7 @@ impl Document {
             common.reactors.clear();
             common.xdictionary_handle = None;
             common.graphic_data = None;
-            let handle = self.cad_mut().add_entity(part)?;
+            let handle = self.place(part)?;
             ids.push(handle.value());
             self.sync_entity(handle.value());
             if let Some(origin) = origin {
@@ -1243,8 +1278,12 @@ impl Document {
 
     /// Snapshots of every entity in model space, in drawing order.
     pub fn entities(&self) -> Vec<Entity> {
-        self.cad()
-            .model_space_entities()
+        self.entities_of(Space::Model)
+    }
+
+    /// Snapshots of every entity in `space`, in drawing order.
+    pub fn entities_of(&self, space: Space) -> Vec<Entity> {
+        self.entities_in(space)
             .map(|e| {
                 let id = e.as_entity().handle().value();
                 self.owned_view(id)
@@ -1257,7 +1296,7 @@ impl Document {
     /// a viewport needs to draw it in its linetype and lineweight, read
     /// without building its [`Entity`], whose box a block reference's
     /// contents must be drawn to know.
-    pub fn styles_in(&self, space: crate::Space) -> impl Iterator<Item = EntityStyle<'_>> + '_ {
+    pub fn styles_in(&self, space: Space) -> impl Iterator<Item = EntityStyle<'_>> + '_ {
         self.entities_in(space).map(entity_style)
     }
 
@@ -1297,16 +1336,16 @@ impl Document {
         }
     }
 
-    /// The plan bounds of every model-space entity that has them, in drawing
+    /// The plan bounds of every entity of `space` that has them, in drawing
     /// order: a cheap pass for spatial queries (no layer names copied).
-    pub fn entity_bounds(&self) -> impl Iterator<Item = (EntityId, Bounds2)> + '_ {
-        self.cad().model_space_entities().filter_map(|e| {
+    pub fn entity_bounds(&self, space: Space) -> impl Iterator<Item = (EntityId, Bounds2)> + '_ {
+        self.entities_in(space).filter_map(|e| {
             let bounds = self.block_extent(e).or_else(|| bounds_of(e))?;
             Some((e.as_entity().handle().value(), bounds))
         })
     }
 
-    /// Adds plan geometry to model space on `layer`; returns its id.
+    /// Adds plan geometry to the current space on `layer`; returns its id.
     pub fn add_entity(&mut self, plan: PlanGeometry, layer: LayerId) -> DocumentResult<EntityId> {
         let name = self
             .layer_uncounted(layer)
@@ -1314,7 +1353,7 @@ impl Document {
             .name()
             .to_owned();
         let drawn = self.drawn(new_entity(plan, &name));
-        let h = self.cad_mut().add_entity(drawn)?;
+        let h = self.place(drawn)?;
         self.sync_entity(h.value());
         Ok(h.value())
     }
@@ -1364,6 +1403,9 @@ impl Document {
         if matches!(raw, EntityType::Table(_)) {
             return self.transform_table(id, t);
         }
+        if matches!(raw, EntityType::Viewport(_)) {
+            return self.transform_viewport(id, t);
+        }
         let spline = matches!(raw, EntityType::Spline(_));
         let dimension = matches!(raw, EntityType::Dimension(_));
         if dimension {
@@ -1410,7 +1452,7 @@ impl Document {
         }
     }
 
-    /// Adds a copy of a transformable entity to model space, with the same
+    /// Adds a copy of a transformable entity to the current space, with the same
     /// layer, color and other properties, where the original is; returns
     /// its id. A block's attributes get handles of their own; links the
     /// copy cannot share (reactors, an extension dictionary, cached proxy
@@ -1430,6 +1472,11 @@ impl Document {
             Some(EntityType::Table(_)) => {
                 self.own_table_copy(copy)?;
                 self.copy_block_table(id, copy);
+            }
+            Some(EntityType::Viewport(_)) => {
+                if let crate::layouts::Space::Layout(layout) = self.current_space() {
+                    self.enlist_viewport(copy, layout);
+                }
             }
             _ => {}
         }
@@ -1451,6 +1498,12 @@ impl Document {
             Some(EntityType::Table(t)) => crate::table_formulas::fields_of(self.cad(), t),
             _ => Vec::new(),
         };
+        if matches!(
+            self.cad().get_entity(handle(id)),
+            Some(EntityType::Viewport(_))
+        ) {
+            self.strike_viewport(id);
+        }
         self.cad_mut()
             .remove_entity_arc(handle(id))
             .ok_or(DocumentError::EntityNotFound(id))?;
@@ -1514,7 +1567,7 @@ impl Document {
         polyline.constant_width = style.width;
         polyline.common.layer = self.current_layer_uncounted().name().to_owned();
         let drawn = self.drawn(EntityType::LwPolyline(polyline));
-        let h = self.cad_mut().add_entity(drawn)?;
+        let h = self.place(drawn)?;
         self.sync_entity(h.value());
         Ok(h.value())
     }
@@ -1546,7 +1599,7 @@ impl Document {
         let text = new_text(content, anchor, height, rotation, &layer, &style);
         // The style's width factor and oblique angle, copied in (ADR 0061 D4).
         let drawn = self.drawn(self.styled_text(text));
-        let h = self.cad_mut().add_entity(drawn)?;
+        let h = self.place(drawn)?;
         self.sync_entity(h.value());
         Ok(h.value())
     }
@@ -1570,7 +1623,7 @@ impl Document {
         crate::drawing::write_plan_ellipse(&mut el, ellipse);
         el.common.layer = self.current_layer_uncounted().name().to_owned();
         let drawn = self.drawn(EntityType::Ellipse(el));
-        let h = self.cad_mut().add_entity(drawn)?;
+        let h = self.place(drawn)?;
         self.sync_entity(h.value());
         Ok(h.value())
     }
@@ -1609,7 +1662,7 @@ impl Document {
     ) -> DocumentResult<EntityId> {
         sp.common.layer = self.current_layer_uncounted().name().to_owned();
         let drawn = self.drawn(EntityType::Spline(sp));
-        let h = self.cad_mut().add_entity(drawn)?;
+        let h = self.place(drawn)?;
         self.sync_entity(h.value());
         Ok(h.value())
     }
@@ -1647,7 +1700,7 @@ impl Document {
             content, anchor, height, rotation, width, attachment, &layer, &style,
         );
         let drawn = self.drawn(text);
-        let h = self.cad_mut().add_entity(drawn)?;
+        let h = self.place(drawn)?;
         self.sync_entity(h.value());
         Ok(h.value())
     }

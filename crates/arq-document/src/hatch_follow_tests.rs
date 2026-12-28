@@ -608,7 +608,7 @@ fn what_cannot_be_followed_is_kept_as_it_was_read() {
         change(&mut hatch, &ids);
         *doc.cad_mut().get_entity_mut(handle(id)).unwrap() = EntityType::Hatch(Box::new(hatch));
         doc.sync_entity(id);
-        doc.derive_hatch_links(vec![handle(id)]);
+        doc.derive_followers(vec![handle(id)]);
         (doc, ids, id)
     };
     let kept = |change: &dyn Fn(&mut Hatch, &[EntityId])| {

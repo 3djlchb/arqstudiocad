@@ -159,7 +159,7 @@ impl Document {
         }
         let mut made = Vec::with_capacity(hatches.len());
         for hatch in hatches {
-            let id = self.cad_mut().add_entity(hatch)?.value();
+            let id = self.place(hatch)?.value();
             self.sync_entity(id);
             made.push(id);
         }

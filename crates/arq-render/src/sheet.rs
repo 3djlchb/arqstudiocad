@@ -84,6 +84,54 @@ impl SheetWindow {
         Camera::at(center, scale, width, height).within(tall.round().clamp(1.0, 1e9) as u32)
     }
 
+    /// What it has to keep (its center and how much it shows high) for its
+    /// camera to be `eye` when the sheet is seen through `sheet`: `eye` is
+    /// its own, zoomed or panned.
+    pub fn view_as(&self, sheet: &Camera, eye: &Camera) -> ((f64, f64), f64) {
+        let (x, y) = sheet.to_screen(self.viewport.center.0, self.viewport.center.1);
+        self.view_showing(eye.to_world(x, y), eye.scale() / sheet.scale())
+    }
+
+    /// The same for the point `middle` of its view's plane to be at its
+    /// middle, `factor` units of the sheet a model unit.
+    fn view_showing(&self, middle: (f64, f64), factor: f64) -> ((f64, f64), f64) {
+        let kept = self.viewport.view.center;
+        let center = (
+            kept.0 + middle.0 - self.middle.0,
+            kept.1 + middle.1 - self.middle.1,
+        );
+        (center, self.viewport.height / factor)
+    }
+
+    /// The same for it to show all of `bounds`, with a small margin.
+    pub fn view_of_all(&self, sheet: &Camera, bounds: Bounds2) -> ((f64, f64), f64) {
+        let pixels = |length: f64| (length * sheet.scale()).round().clamp(1.0, 1e6) as u32;
+        let mut whole = Camera::new(pixels(self.place.width()), pixels(self.place.height()));
+        whole.fit(bounds);
+        self.view_showing(whole.center(), whole.scale() / sheet.scale())
+    }
+
+    /// Its edge in pixels when the sheet is seen through `sheet`, as closed
+    /// paths: its rectangle, or the shape it is clipped to.
+    pub fn edge(&self, sheet: &Camera) -> Vec<Vec<(f64, f64)>> {
+        let at = |p: &Point2| sheet.to_screen(p.x(), p.y());
+        match &self.shape {
+            Some(shape) => {
+                let filled = shape.filled(0.25 / sheet.scale());
+                let closed = |ring: &Vec<Point2>| ring.iter().chain(ring.first()).map(at).collect();
+                filled.outlines.iter().map(closed).collect()
+            }
+            None => {
+                let (min, max) = (self.place.min(), self.place.max());
+                let [(l, t), (r, b)] = [
+                    sheet.to_screen(min.x(), max.y()),
+                    sheet.to_screen(max.x(), min.y()),
+                ];
+                vec![vec![(l, t), (r, t), (r, b), (l, b), (l, t)]]
+            }
+        }
+    }
+
     /// Whether the point of the sheet is inside it, its edge included.
     pub fn holds(&self, at: Point2) -> bool {
         match &self.shape {

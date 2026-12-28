@@ -54,6 +54,7 @@ from arqstudiocad.ui.linetype_manager_dialog import current_text
 from arqstudiocad.ui.linetype_preview import linetype_preview
 from arqstudiocad.ui.list_samples import LINE_SAMPLE, layer_sample, lineweight_sample
 from arqstudiocad.ui.number_format import format_number
+from arqstudiocad.ui.page_dialog import BUTTONS as PAGE_BUTTONS
 from arqstudiocad.ui.subtotals_dialog import function_titles
 from arqstudiocad.ui.table_format import number_formats
 from arqstudiocad.ui.table_properties import alignment_name
@@ -292,6 +293,7 @@ def predefined_lists() -> tuple[ListGroup, ...]:
             one("boundary.object_type", tr("Object type"), FIXED, _boundaries),
             one("boundary.set", tr("Boundary set"), FIXED, _boundary_sets),
         ),
+        of(tr("Page Setup"), one("page.papers", tr("Other papers"), FIXED, _other_papers)),
         of(
             tr("Drafting Settings"),
             one("drafting.increment", tr("Increment angle"), FIXED, _increments),
@@ -563,6 +565,12 @@ _font_modes = _these(lambda: [tr("Automatic, by the monitor"), tr("Chosen by me"
 _cursors = _these(lambda: [tr("Crosshair"), tr("Arrow"), tr("Small cross")])
 _widths = _these(lambda: [f"{mm:.2f} mm" for mm in LINEWEIGHTS_MM])
 _papers = _these(lambda: list(PAPERS))
+_other_papers = _these(
+    lambda: [
+        *(name for name, _ in CadDocument.papers() if name not in PAGE_BUTTONS),
+        tr("Custom"),
+    ]
+)
 _right_clicks = _these(lambda: [tr("Show the context menu"), tr("Repeat the last command")])
 _in_command = _these(
     lambda: [

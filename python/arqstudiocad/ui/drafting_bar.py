@@ -6,7 +6,7 @@ and ORTHO (F8), shown and changed as the
 session's :class:`~arqstudiocad.drafting.Drafting` says; the active
 drawing's Show/Hide Lineweight (ADR 0047 D1); and Show/Hide Transparency,
 the user's (ADR 0048 D1); and the active drawing's grid (F7, milestone
-02.18). Each shows its
+02.18). And PAPER or MODEL, the space worked in (ADR 0072 D4). Each shows its
 icon where the theme has one, and while on, the panels' selection focus,
 as the ribbon's toggles (maintainer, 2026-10-25)."""
 
@@ -14,7 +14,7 @@ import math
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QAction, QIcon, QKeySequence
 from PySide6.QtWidgets import QHBoxLayout, QMenu, QToolButton, QWidget
 
@@ -561,6 +561,56 @@ class LineweightSwitch(QWidget):
         document = self._session.active
         if document is not None:
             self._session.set_lineweight_display(document, on)
+
+
+class SpaceSwitch(QWidget):
+    """PAPER or MODEL (ADR 0072 D4), the status bar's word for the space
+    worked in: the paper of the layout in front, or the model, in its tab or
+    through a viewport entered. A click changes it. Disabled for a drawing
+    without layouts, as a block's in the block editor."""
+
+    clicked = Signal()
+
+    def __init__(
+        self, session: "Session", events: QtEventBridge, parent: QWidget | None = None
+    ) -> None:
+        super().__init__(parent)
+        self.setObjectName("space_switch")
+        self._session = session
+        self.button = QToolButton()
+        self.button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
+        self.button.setAutoRaise(True)
+        self.button.clicked.connect(self.clicked)
+        explain(self.button, "status:SPACE", Side.ABOVE)
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self.button)
+        for signal in (
+            events.active_document_changed,
+            events.viewports_changed,
+            events.document_changed,
+            events.document_closed,
+        ):
+            signal.connect(lambda _event: self.show_active())
+        self.show_active()
+
+    def retranslate(self) -> None:
+        self.show_active()
+
+    @property
+    def on_paper(self) -> bool:
+        """Whether the active drawing is worked on the paper of a layout."""
+        document = self._session.active
+        return document is not None and document.is_open and document.current_layout is not None
+
+    def show_active(self) -> None:
+        document = self._session.active
+        self.button.setText(tr("PAPER") if self.on_paper else tr("MODEL"))
+        self.button.setEnabled(
+            document is not None
+            and document.is_open
+            and self._session.block_editor_of(document) is None
+        )
 
 
 class TransparencySwitch(QWidget):

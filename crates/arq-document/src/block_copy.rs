@@ -65,6 +65,23 @@ fn copyable(e: &EntityType) -> bool {
     )
 }
 
+/// Whether `e` has something of its own drawing that a copy does not carry:
+/// a material, a plot style, a visual style or a color book.
+fn linked(e: &EntityType) -> bool {
+    let c = e.common();
+    [
+        c.material_handle,
+        c.plotstyle_handle,
+        c.color_book_handle,
+        c.full_visual_style_handle,
+        c.face_visual_style_handle,
+        c.edge_visual_style_handle,
+    ]
+    .into_iter()
+    .flatten()
+    .any(|h| !h.is_null())
+}
+
 impl Document {
     /// The blocks copying block `name` from `source` would bring whose
     /// names this drawing already uses for other contents, `name` first if
@@ -306,6 +323,76 @@ impl Document {
         Ok(result)
     }
 
+    /// Adds copies of `objects`, of `source`, to the block record `owner`,
+    /// with the blocks, layers, linetypes and text styles they use that this
+    /// drawing lacks; a block it has by that name is used as it is here.
+    /// Returns where each went and, by kind, how many could not be brought:
+    /// those a copy would not carry whole.
+    pub(crate) fn bring_objects(
+        &mut self,
+        source: &Document,
+        objects: Vec<EntityType>,
+        owner: Handle,
+    ) -> DocumentResult<(HashMap<Handle, Handle>, BTreeMap<String, usize>)> {
+        self.touch_structure();
+        let mut moved: HashMap<Handle, Handle> = HashMap::new();
+        let mut left_out: BTreeMap<String, usize> = BTreeMap::new();
+        let mut names: HashMap<String, String> = HashMap::new();
+        for mut object in objects {
+            let kind = object.as_entity().entity_type();
+            match self.make_room(source, &object, &mut names) {
+                Ok(()) => {}
+                Err(
+                    DocumentError::UnsupportedOperation(_) | DocumentError::InvalidBlockName(_),
+                ) => {
+                    *left_out.entry(kind.to_owned()).or_insert(0) += 1;
+                    continue;
+                }
+                Err(error) => return Err(error),
+            }
+            let from = object.common().handle;
+            detach(&mut object, &names);
+            if let EntityType::Insert(insert) = &mut object {
+                for attribute in &mut insert.attributes {
+                    attribute.attdef_handle = Handle::NULL;
+                }
+            }
+            moved.insert(from, Handle::new(self.add_copy(object, owner)?));
+        }
+        self.associate_brought(source, &moved);
+        Ok((moved, left_out))
+    }
+
+    /// Brings what `object`, of `source`, needs to be here: its block, and
+    /// its layer, linetype and text styles. An error when it cannot be
+    /// brought whole.
+    fn make_room(
+        &mut self,
+        source: &Document,
+        object: &EntityType,
+        names: &mut HashMap<String, String>,
+    ) -> DocumentResult<()> {
+        let refuse = |why: &str| Err(DocumentError::UnsupportedOperation(why.to_owned()));
+        if !copyable(object) && !matches!(object, EntityType::Viewport(_)) {
+            return refuse("a kind of object that is not copied between drawings yet");
+        }
+        if linked(object) {
+            return refuse("a material, plot style, visual style or color book of its own");
+        }
+        if let EntityType::Insert(insert) = object
+            && !names.contains_key(&insert.block_name.to_uppercase())
+        {
+            let clashes = self.block_clashes(source, &insert.block_name)?;
+            let choices = clashes
+                .into_iter()
+                .map(|name| (name, ClashChoice::UseDrawing))
+                .collect();
+            let here = self.copy_block(source, &insert.block_name, &choices)?;
+            names.insert(insert.block_name.to_uppercase(), here);
+        }
+        self.add_missing_symbols(source, std::slice::from_ref(object))
+    }
+
     /// Block `name` as this drawing spells it, if INSERT can place it.
     fn insertable(&self, name: &str) -> DocumentResult<String> {
         self.block_names()
@@ -379,19 +466,7 @@ impl Document {
             if !copyable(e) {
                 return refuse(format!("a {}", e.as_entity().entity_type()));
             }
-            let c = e.common();
-            let linked = [
-                c.material_handle,
-                c.plotstyle_handle,
-                c.color_book_handle,
-                c.full_visual_style_handle,
-                c.face_visual_style_handle,
-                c.edge_visual_style_handle,
-            ]
-            .into_iter()
-            .flatten()
-            .any(|h| !h.is_null());
-            if linked {
+            if linked(e) {
                 return refuse(format!(
                     "a {} with a material, plot style, visual style or color book",
                     e.as_entity().entity_type()

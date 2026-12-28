@@ -19,7 +19,7 @@ language may add names of its own (``LINEA``), found after the English ones
 
 import logging
 import math
-from collections.abc import Callable, Generator, Iterable, Sequence
+from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, Protocol
@@ -31,6 +31,7 @@ from arqstudiocad.core import (
     CadChangeSet,
     CadDocument,
     CadError,
+    CadLayout,
     CadUnits,
 )
 from arqstudiocad.currencies import CurrencyRegister
@@ -52,6 +53,7 @@ from arqstudiocad.i18n import (
     localized_commands,
     tr,
 )
+from arqstudiocad.layout_making import DEFAULT_PAPER, ChosenLayouts, GivenPaper, Picture
 from arqstudiocad.points import (
     SPATIAL_SNAPS,
     PointSyntaxError,
@@ -200,6 +202,9 @@ class Prompt:
     #: A distance, angle or measured number prompt's default, as sent on
     #: Enter: exact, whatever its shown text rounds (``default``).
     value: float | None = None
+    #: More answers, listed only in the menu of a right click: the scales
+    #: a view may be placed at (ADR 0072 D4).
+    menu: tuple[Option, ...] = ()
     #: A number prompt's: what its number measures, which it is shown and
     #: typed in: a plain number (a count, a scale, an area), a length (a
     #: fillet radius, a spacing), an angle's size (a chamfer angle) or a
@@ -333,6 +338,36 @@ class ViewControl(Protocol):
         """What is shown, as a named view keeps it (ADR 0051): the
         direction it is seen from, the middle on the view's plane, and
         the height and width shown."""
+        ...
+
+    def show_frame(
+        self, frame: tuple[tuple[float, float, float], tuple[float, float], float, float]
+    ) -> None:
+        """Shows again what :meth:`frame` said, seen from where it is."""
+        ...
+
+    def seen_point(self, point: tuple[float, float]) -> tuple[float, float]:
+        """Where a point of the XY plane is on the view's plane, as its
+        middle is said."""
+        ...
+
+    def picture(
+        self, corner: tuple[float, float], opposite: tuple[float, float]
+    ) -> tuple[int, int, bytes] | None:
+        """What is drawn in a rectangle of the XY plane, as on paper: its
+        width and height in pixels, and them, RGBA; None when it is out of
+        sight."""
+        ...
+
+    @property
+    def maximized(self) -> bool:
+        """Whether a viewport of the layout takes the whole view (VPMAX, ADR
+        0072 D4)."""
+        ...
+
+    def maximize(self) -> bool:
+        """Has the viewport entered take the whole view, until it is left;
+        whether one takes it."""
         ...
 
     def see_named(self, name: str) -> bool:
@@ -575,6 +610,36 @@ class UiServices(Protocol):
         palette's Clear block data)."""
         ...
 
+    def choose_layout_template_path(self) -> Path | None:
+        """A drawing whose layouts may be brought to another (ADR 0072
+        D6); None if it was cancelled."""
+        ...
+
+    def choose_layouts(
+        self, source: CadDocument, pictures: Mapping[int, Picture]
+    ) -> ChosenLayouts | None:
+        """The layouts to bring from ``source``, by the pictures given of
+        each, or whose are wanted instead; None if it was cancelled."""
+        ...
+
+    def set_page(
+        self,
+        document: CadDocument,
+        layout: CadLayout,
+        usual: GivenPaper,
+        show: Callable[[GivenPaper], None],
+    ) -> bool:
+        """Shows the page of ``layout``, or ``usual`` when it has none, to
+        change it (ADR 0072 D6): ``show`` is told each one chosen; whether
+        it was accepted."""
+        ...
+
+    def ask_scale_unit(self, document: CadDocument) -> int | Literal["units"] | None:
+        """What a unit of the model is, for the scales of its layouts alone
+        (ADR 0072 D5), as INSUNITS numbers it; ``"units"`` to correct the
+        drawing's units instead; None without an answer."""
+        ...
+
     def choose_block(self, names: Sequence[str], title: str) -> str | None:
         """One of the drawing's blocks, chosen in a window called ``title``
         (INSERT, BEDIT, ADR 0023); None if it was cancelled."""
@@ -680,18 +745,13 @@ class UiServices(Protocol):
         ...
 
 
-#: The commands that do not draw nor see the model: the ones that work while
-#: a layout's sheet is in front, until drawing on the paper is built (ADR
-#: 0072, delivery 3).
-SHEET_COMMANDS = frozenset(
+#: The commands that change how model space's tab shows the model, which a
+#: layout's sheet does not do, on the paper or in a viewport (ADR 0072): its
+#: tiled viewports, its views and visual styles, its grid and its snap.
+MODEL_TAB_COMMANDS = frozenset(
     {
-        *("NEW", "QNEW", "OPEN", "SAVE", "QSAVE", "SAVEAS", "CLOSE", "UNDO", "U", "REDO"),
-        *("ZOOM", "PAN", "RTZOOM", "LWDISPLAY", "TRANSPARENCYDISPLAY"),
-        *("NAVVCUBE", "NAVBAR", "VPCONTROL", "UCSICON", "LAYER", "LINETYPE", "STYLE"),
-        *("DIMSTYLE", "TABLESTYLE", "BLOCKSPALETTE", "PROPERTIES", "LISTS"),
-        *("PALETTES", "CUSTOMIZE", "OPTIONS", "DSETTINGS", "RIBBONTABS", "CUI"),
-        *("ALIASEDIT", "TOOLBAR", "MENUBAR", "STARTPAGE", "UNITS", "PURGE"),
-        *("HATCHPATTERNS",),
+        *("-VPORTS", "-VIEW", "PLAN", "3DORBIT", "VSCURRENT", "SHADEMODE"),
+        *("GRID", "SNAP", "ISODRAFT"),
     }
 )
 
@@ -719,6 +779,9 @@ class CommandContext:
     drawing_shown: Callable[[], bool] = lambda: True
     #: Whether a layout's sheet is in front (ADR 0072).
     on_sheet: Callable[[], bool] = lambda: False
+    #: The paper of a new layout, and of those without one: the user's
+    #: (ADR 0072 D6).
+    layout_paper: Callable[[], GivenPaper] = lambda: DEFAULT_PAPER
 
     def message(self, text: str) -> None:
         """A line for the command window's history."""
@@ -761,13 +824,15 @@ class CommandContext:
         spatial: bool = False,
         outline: Literal["window", "crossing", "fence"] = "crossing",
         viewport: bool = False,
+        menu: Sequence[Option] = (),
     ) -> Prompt:
         """A prompt for a point (ADR 0016 D6); yield it to get ``(x, y)``,
         or the key of one of ``options``, or ``None`` for Enter if it is
         ``optional``. ``base`` is the last point; ``drag`` follows the
         cursor from it. ``spatial`` requests read-only XYZ input for ID,
         without enabling 3D editing in other commands. ``viewport`` picks
-        a tiled viewport: the command reads the current one after it."""
+        a tiled viewport: the command reads the current one after it.
+        ``menu`` are more answers, listed only in a right click's menu."""
         return Prompt(
             message,
             "point",
@@ -780,6 +845,7 @@ class CommandContext:
             spatial=spatial,
             outline=outline,
             viewport=viewport,
+            menu=tuple(menu),
         )
 
     def distance(
@@ -1143,11 +1209,9 @@ class CommandRunner:
             return
         if self._command is not None:
             self.cancel()
-        if command.name not in SHEET_COMMANDS and self.context.on_sheet():
+        if command.name in MODEL_TAB_COMMANDS and self.context.on_sheet():
             name = command_display_name(command.name)
-            self.context.message(
-                tr("{command} works in model space for now: choose the Model tab.", command=name)
-            )
+            self.context.message(tr("{command} works in the Model tab only.", command=name))
             return
         self._command = command
         if command.repeat:
@@ -1313,7 +1377,7 @@ class CommandRunner:
             drafting.override = None
             self._advance(lambda script: script.send(None))
             return
-        key = _option_key(prompt.options, typed) if typed else None
+        key = _option_key((*prompt.options, *prompt.menu), typed) if typed else None
         if key is not None:
             drafting.override = None
             self._advance(lambda script: script.send(key))

@@ -437,10 +437,18 @@ class AutoHide(QObject):
         self._roll_timer.setInterval(LEAVE_DELAY_MS)
         self._roll_timer.timeout.connect(self._check_rolling)
         app = QApplication.instance()
-        if app is not None:
-            app.installEventFilter(self)
         if isinstance(app, QApplication):
             app.focusChanged.connect(self._focus_changed)
+        self._watching = False
+
+    def watch(self) -> None:
+        """Hears of the application's events from now on: once the window is
+        made and shown. Python hearing of each of the thousands of events of
+        that took a tenth of the start-up, and none is the user's."""
+        app = QApplication.instance()
+        if app is not None and not self._watching:
+            self._watching = True
+            app.installEventFilter(self)
 
     def _title(self, dock: QDockWidget) -> None:
         """``dock``'s title bar: its fold, name, mode, pin and close."""

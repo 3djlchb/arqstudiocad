@@ -2,7 +2,8 @@
 
 The selection, the highlight, the grips, rubber bands, snap markers, the
 drop frame, the window, world axes and the crosshair are an :class:`Overlay`: strokes,
-fills and labels in logical pixels, in the order they are painted. The
+fills and labels in logical pixels, in the order they are painted; the
+outlines of many entities are one item, which the core makes. The
 controls in the viewport's corners (ADR 0050 D5) add filled convex
 polygons and pictures: an image Qt painted (a slanted name, an icon) on
 the parallelogram an affine map gives. The CPU
@@ -13,6 +14,7 @@ the GPU path hands it to the view, which draws it with wgpu
 
 import math
 from array import array
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from itertools import chain
 from typing import Any
@@ -86,6 +88,24 @@ class Picture:
     down: XY
 
 
+#: An affine map as ``QTransform`` has it: m11, m12, m21, m22, dx, dy.
+type AffineMap = tuple[float, float, float, float, float, float]
+
+
+@dataclass(frozen=True, eq=False)
+class Outlines:
+    """The outlines of many entities, too many to be a :class:`Stroke` each:
+    the core makes them. The GPU path only names the entities; the CPU path
+    lays ``image()`` over the drawing, the whole view's, painted by the core.
+    ``moved`` moves them in physical pixels, when they are being dragged."""
+
+    entity_ids: tuple[int, ...]
+    color: RGBA
+    width: float
+    moved: AffineMap | None
+    image: Callable[[], QImage]
+
+
 @dataclass(frozen=True)
 class Label:
     """A text whose baseline starts at ``at``, as ``QPainter.drawText``,
@@ -113,7 +133,7 @@ def sized_font(font: QFont, size: int) -> QFont:
 class Overlay:
     """Strokes and fills in the order they are painted; labels over them."""
 
-    items: list[Stroke | Fill | Polygon | Picture] = field(default_factory=list)
+    items: list[Stroke | Fill | Polygon | Picture | Outlines] = field(default_factory=list)
     labels: list[Label] = field(default_factory=list)
 
 
@@ -345,6 +365,9 @@ def paint(painter: QPainter, overlay: Overlay) -> None:
                 painter.restore()
             style = None
             continue
+        if isinstance(item, Outlines):
+            painter.drawImage(0, 0, item.image())
+            continue
         if len(item.points) < 2:
             continue
         # The painter's state changes only with the style: strokes come in
@@ -383,6 +406,8 @@ def to_core(
             items.append(("fill", item.min, item.max, item.color))
         elif isinstance(item, Polygon):
             items.append(("polygon", list(item.points), item.color))
+        elif isinstance(item, Outlines):
+            items.append(("outlines", item.entity_ids, item.color, item.width, item.moved))
         elif isinstance(item, Picture):
             image = item.image.convertToFormat(QImage.Format.Format_RGBA8888_Premultiplied)
             if image.width() > 0 and image.height() > 0:

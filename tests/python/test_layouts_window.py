@@ -1,6 +1,5 @@
 """The layouts in the window (ADR 0072, delivery 2): the strip of tabs at the
-foot of a drawing, the sheet of the one in front, and what may be done on it
-until drawing on the paper is built."""
+foot of a drawing and the sheet of the one in front."""
 
 from dataclasses import replace
 from pathlib import Path
@@ -13,6 +12,7 @@ from PySide6.QtWidgets import QApplication
 from pytestqt.qtbot import QtBot
 from ui_fakes import QuietUi
 
+from arqstudiocad.commands import MODEL_TAB_COMMANDS
 from arqstudiocad.core import CadApplication, CadDocument
 from arqstudiocad.events import CommandMessage
 from arqstudiocad.i18n import current_language, set_language
@@ -110,35 +110,43 @@ def test_the_keys_go_from_tab_to_tab(qtbot: QtBot, tmp_path: Path) -> None:
 
 
 def test_the_button_lists_them_all(qtbot: QtBot, tmp_path: Path) -> None:
-    _, document, space, tabs = opened(qtbot, tmp_path)
+    window, document, space, tabs = opened(qtbot, tmp_path)
     tabs.list_button.click()
     assert tabs.menu is not None
-    actions = tabs.menu.actions()
+    actions = tabs.menu.actions()[:2]
     assert [action.text() for action in actions] == ["Model", "Layout1"]
+    more = [window.command_actions[name] for name in ("LAYOUTNEW", "LAYOUT T")]
+    assert tabs.menu.actions()[3:] == more
     assert [action.isChecked() for action in actions] == [True, False]
     actions[1].trigger()
     assert space.front == document.layouts[0].id
     tabs.menu.close()
 
 
-def test_a_command_running_ends_and_the_models_wait_for_it(qtbot: QtBot, tmp_path: Path) -> None:
-    window, document, _, tabs = opened(qtbot, tmp_path)
+def test_a_command_running_ends_with_its_tab(qtbot: QtBot, tmp_path: Path) -> None:
+    window, _, _, tabs = opened(qtbot, tmp_path)
     window.runner.execute("LINE")
     assert window.runner.active == "LINE"
     tabs.bar.setCurrentIndex(1)
     assert window.runner.active is None
+
+
+def test_only_the_model_tabs_commands_are_refused(qtbot: QtBot, tmp_path: Path) -> None:
+    window, document, _, tabs = opened(qtbot, tmp_path, front=True)
     lines = said(window)
-    before = document.entity_count
-    window.runner.execute("LINE")
-    assert window.runner.active is None and "LINE" in lines[-1]
-    assert document.entity_count == before
-    for allowed in ("ZOOM", "PAN"):
-        window.runner.execute(allowed)
-        assert window.runner.active == allowed
-        window.runner.cancel()
+    viewport = document.layout_viewports(document.layouts[0].id)[0].id
+    for entered in (None, viewport):
+        window.session.enter_viewport(document, entered)
+        for refused in sorted(MODEL_TAB_COMMANDS):
+            window.runner.execute(refused)
+            assert window.runner.active is None and refused in lines[-1], refused
+        for allowed in ("LINE", "ZOOM", "PAN"):
+            window.runner.execute(allowed)
+            assert window.runner.active == allowed
+            window.runner.cancel()
     tabs.bar.setCurrentIndex(0)
-    window.runner.execute("LINE")
-    assert window.runner.active == "LINE"
+    window.runner.execute("PLAN")
+    assert "Model tab" not in lines[-1]
 
 
 def test_a_sheet_has_no_cube_nor_views(qtbot: QtBot, tmp_path: Path) -> None:
@@ -164,8 +172,7 @@ def test_a_sheet_behind_follows_when_it_comes_back(qtbot: QtBot, tmp_path: Path)
     assert found.view.render() == before, "not while behind"
     tabs.bar.setCurrentIndex(1)
     assert found.view.render() != before
-    window.session.edit(document, lambda d: d.add_circle((4.0, 3.0), 3.0)[1])
-    assert document.entity_count == 3
+    assert document.entity_count == 2
 
 
 def test_a_viewport_in_perspective_says_so(qtbot: QtBot, tmp_path: Path) -> None:

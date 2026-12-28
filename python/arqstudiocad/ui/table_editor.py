@@ -611,7 +611,8 @@ class TableCells:
         """The table and cell under ``position``, seen from above or, in
         another view, of a table on the XY plane."""
         ratio = self._widget.devicePixelRatioF()
-        point = self._view.plane_point(position.x() * ratio, position.y() * ratio)
+        x, y = position.x() * ratio, position.y() * ratio
+        point = self._view.plane_point(x, y) if self._view.shows_at(x, y) else None
         found = None if point is None else self._document.table_cell_at(point)
         if found is None:
             return None

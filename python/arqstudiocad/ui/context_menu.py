@@ -127,6 +127,13 @@ def command_menu(
             font.setBold(True)
             item.setFont(font)
         item.triggered.connect(lambda _checked=False, key=option.key: choose(key))
+    if prompt.menu:
+        # More answers than the command line lists: the usual scales.
+        menu.addSeparator()
+    for option in prompt.menu:
+        item = menu.addAction(option.label.replace("&", "&&"))
+        item.setObjectName(f"option:{option.key}")
+        item.triggered.connect(lambda _checked=False, key=option.key: choose(key))
     if snaps is not None:
         menu.addSeparator()
         snaps.setTitle(tr("&Snap Overrides"))

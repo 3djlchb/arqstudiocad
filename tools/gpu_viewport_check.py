@@ -15,7 +15,8 @@ CPU, it opens a real viewport in a window of its own and:
   current one and all four drawing again, as after an edit, and how much
   memory the three more take;
 - shows it on a sheet (ADR 0072) in one viewport and in four, panned, against
-  model space at its extents;
+  model space at its extents; then enters a viewport and pans the model
+  through it, each move an edit of the drawing;
 - draws a small scene with every overlay (selection, highlight, grips, a
   window, a dropped block's note, the crosshair) and saves its pixels as
   shown on screen;
@@ -305,7 +306,8 @@ def four_tiled(app: Any, document: Any) -> dict[str, Any]:
 
 def on_sheets(app: Any, cad: Any, document: Any) -> dict[str, tuple[float, float]]:
     """Panning ``document`` seen whole in model space, on a sheet with one
-    viewport and on another with four that see it alike."""
+    viewport and on another with four that see it alike, and through a
+    viewport entered of each."""
     from PySide6.QtCore import Qt
 
     from arqstudiocad.ui.viewport import Viewport
@@ -329,23 +331,33 @@ def on_sheets(app: Any, cad: Any, document: Any) -> dict[str, tuple[float, float
         viewport.raise_()
         viewport.zoom_extents()
         settle(app, 0.5)
-        times: list[float] = []
-        for i in range(40):
-            viewport.view.pan(7.0 if i % 20 < 10 else -7.0, 3.0 if i % 2 else -3.0)
-            viewport._redraw()
-            start = time.perf_counter()
-            viewport.repaint()
-            times.append((time.perf_counter() - start) * 1e3)
-        times = sorted(times[3:])
         name = {0: "model space, whole", 1: "a sheet, one viewport"}.get(
             count, "a sheet, four viewports"
         )
-        p95 = times[int(len(times) * 0.95) - 1]
-        found[name] = (round(statistics.median(times), 1), round(p95, 1))
+        found[name] = panned(viewport)
+        if layout is not None:
+            shown.bring_to_front(layout)
+            shown.enter_viewport(shown.layout_viewports(layout)[0].id)
+            viewport.follow_space()
+            found[f"{name}, one entered"] = panned(viewport)
         viewport.deleteLater()
         settle(app, 0.2)
         shown.close()
     return found
+
+
+def panned(viewport: Any) -> tuple[float, float]:
+    """How long a pan and the frame after it take: the median and the 95th
+    percentile, in milliseconds."""
+    times: list[float] = []
+    for i in range(40):
+        start = time.perf_counter()
+        viewport._pan_pixels(7.0 if i % 20 < 10 else -7.0, 3.0 if i % 2 else -3.0)
+        viewport.repaint()
+        times.append((time.perf_counter() - start) * 1e3)
+    times = sorted(times[3:])
+    p95 = times[int(len(times) * 0.95) - 1]
+    return round(statistics.median(times), 1), round(p95, 1)
 
 
 def with_windows(dxf: str, count: int, middle: list[float], height: float) -> str:
