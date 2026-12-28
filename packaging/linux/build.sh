@@ -95,7 +95,7 @@ Priority: optional
 Depends: libc6 (>= $GLIBC_MIN), libgl1, libegl1, libfontconfig1, libxkbcommon0, libxkbcommon-x11-0, libxcb-cursor0, libdbus-1-3
 Description: Open-source 2D/3D CAD for architecture and engineering
  $APP_NAME is an open-source CAD application with DWG as its native format
- and DXF as an open alternative. Pre-alpha: it cannot draw yet.
+ and DXF as an open alternative. Pre-alpha: not for production work yet.
 EOF
 dpkg-deb --root-owner-group --build "$DEBROOT" "$OUT/${PKG}_${VERSION}_${DEB_ARCH}.deb" >/dev/null
 
