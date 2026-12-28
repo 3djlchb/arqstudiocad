@@ -476,7 +476,8 @@ fn trace_from(first: Pass, scene: &Scene, camera: &Camera, style: Style, sink: &
         height: f64::from(height),
         // Transparency shown, and something to show it on: otherwise every
         // color opaque, the very trace drawn without it.
-        translucent: style.transparency && scene.translucent(),
+        translucent: scene.translucent(style.transparency),
+        transparency: style.transparency,
         run: 0,
         inked: None,
     };
@@ -730,8 +731,10 @@ struct Tracer<'a, S: Sink> {
     width: f64,
     height: f64,
     /// Whether colors are drawn at their opacity: transparency shown and
-    /// some entity translucent.
+    /// some entity translucent, or some dimmed.
     translucent: bool,
+    /// Whether transparency is shown: what is dimmed is, either way.
+    transparency: bool,
     /// The entity's run; 0 is never one.
     run: u32,
     /// The color last inked, and its ink: entities drawn alike in a row
@@ -802,7 +805,7 @@ impl<S: Sink> Tracer<'_, S> {
     fn set_translucent_color(&mut self, color: Color, dashed: bool, transparency: Transparency) {
         self.legacy_dashed = dashed;
         let [r, g, b] = self.ink(color);
-        let opacity = alpha(transparency);
+        let opacity = alpha(transparency.seen(self.transparency));
         let run = if opacity == 255 { 0 } else { self.run };
         let current = ([r, g, b, opacity], dashed, run);
         if self.current != Some(current) {
@@ -850,7 +853,8 @@ impl<S: Sink> Tracer<'_, S> {
                     }
                     let line = item.linetype.as_deref();
                     let opacity = if self.translucent {
-                        alpha(line.map_or(entry.style.transparency, |l| l.transparency))
+                        let own = line.map_or(entry.style.transparency, |l| l.transparency);
+                        alpha(own.seen(self.transparency))
                     } else {
                         255
                     };
@@ -1035,11 +1039,7 @@ impl<S: Sink> Tracer<'_, S> {
             }
             // Solid, as a point's cross (ADR 0066 D1).
             Shape::Marker(ref m) => {
-                for line in crate::markers::screen_lines(m, camera) {
-                    for w in line.windows(2) {
-                        self.segment(w[0], w[1]);
-                    }
-                }
+                crate::markers::screen_segments(m, camera, |_, a, b| self.segment(a, b));
             }
             // A text's letters come as lines; its box only picks it.
             Shape::Text(_) => {}
@@ -1518,6 +1518,11 @@ pub(crate) fn clip(
         return None;
     }
     let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let inside = |p: (f64, f64)| x0 <= p.0 && p.0 <= x1 && y0 <= p.1 && p.1 <= y1;
+    if inside(a) && inside(b) {
+        // The whole of it, as the arithmetic below gives it to the last bit.
+        return Some((a, (a.0 + dx, a.1 + dy)));
+    }
     let (mut t0, mut t1) = (0.0_f64, 1.0_f64);
     for (p, q) in [
         (-dx, a.0 - x0),

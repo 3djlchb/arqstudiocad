@@ -17,7 +17,7 @@ use arq_kernel::{Body, ProfilePiece};
 
 use crate::boundary::BoundaryKind;
 use crate::document::Document;
-use crate::drawing::{Shape, boundary_parts};
+use crate::drawing::{Shape, boundary_parts, path_parts};
 use crate::entity::{EntityId, PolylineStyle};
 use crate::error::{DocumentError, DocumentResult};
 use crate::hatch_areas::{
@@ -304,11 +304,24 @@ impl Document {
     /// The only loop `path`, one of `hatch`, has.
     pub(crate) fn loop_of_path(&self, path: &BoundaryPath, hatch: &Hatch) -> Option<AreaLoop> {
         let normal = normal_of(hatch)?;
-        let mut alone = hatch.clone();
-        alone.paths = vec![path.clone()];
-        let parts = boundary_parts(&alone, normal).into_iter().next()?;
-        let read = loops_in(path, &self.curves(&parts), normal);
-        <[_; 1]>::try_from(read).ok().map(|[one]| one)
+        <[_; 1]>::try_from(self.loops_of_path(path, hatch, normal))
+            .ok()
+            .map(|[one]| one)
+    }
+
+    /// The loops of `path`, one of `hatch`. A polyline has its own in its
+    /// vertices: only what other edges draw is needed.
+    fn loops_of_path(
+        &self,
+        path: &BoundaryPath,
+        hatch: &Hatch,
+        normal: PlanNormal,
+    ) -> Vec<AreaLoop> {
+        let curves = match path.edges.as_slice() {
+            [BoundaryEdge::Polyline(_)] => Vec::new(),
+            _ => self.curves(&path_parts(path, hatch, normal)),
+        };
+        loops_in(path, &curves, normal)
     }
 
     /// Gives `hatch` a point in each of the areas it fills, those it had
@@ -328,8 +341,8 @@ impl Document {
         let normal = normal_of(hatch)?;
         let height = height_of(hatch, normal);
         let (mut loops, mut texts) = (Vec::new(), Vec::new());
-        for (path, parts) in hatch.paths.iter().zip(boundary_parts(hatch, normal)) {
-            let mut read = loops_in(path, &self.curves(&parts), normal);
+        for path in &hatch.paths {
+            let mut read = self.loops_of_path(path, hatch, normal);
             if let [one] = read.as_mut_slice() {
                 one.kept = Some(Shared::new(path.clone()));
             }

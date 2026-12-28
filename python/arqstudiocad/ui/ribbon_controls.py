@@ -79,8 +79,7 @@ from arqstudiocad.ui.command_icons import SMALL_ICON, command_icon
 from arqstudiocad.ui.event_bridge import QtEventBridge
 from arqstudiocad.ui.interface_font import section
 from arqstudiocad.ui.layers_panel import LINEWEIGHTS, lineweight_label, quick_color_choices, swatch
-from arqstudiocad.ui.linetype_manager_dialog import current_text
-from arqstudiocad.ui.linetype_preview import linetype_preview
+from arqstudiocad.ui.linetype_preview import current_text, linetype_preview
 from arqstudiocad.ui.list_samples import (
     LAYER_SAMPLE,
     LINE_SAMPLE,

@@ -375,6 +375,170 @@ What each delivery settled as it was made.
 - **Start-up** takes what it took on the development machine: 1.00 times, by the
   best of twelve starts each. The reference machine is still to measure it.
 
+**Delivery 3, the list of scales.**
+
+- `scale_list` in the document crate reads and writes `ACAD_SCALELIST`. The
+  drawing's unit configures it: `ScaleList` says how much paper a unit is
+  (`measure`) and, for each scale, its name, its two numbers, what it really
+  is and who uses it. Every menu of scales takes them from there.
+- **The metric list has 28:** the 17 of ProgeCAD, the seven of D2, and 1:750,
+  1:2000, 1:2500 and 1:5000, which layouts had since ADR 0072 for site plans.
+  The imperial one has 22. A viewport that takes a scale by itself still
+  chooses among those of a plan, never 1:16.
+- **Reading changes nothing.** A drawing gets its list written when a viewport
+  is given a scale or placed at one, when the list is edited, or when its unit
+  changes after that; always in the undo step of what caused it. A zoom inside
+  a viewport adds none; a scale typed does, as D2 says.
+- **A list configured for another unit** is known by its names: "1:50" kept as
+  1 = 50 in a drawing in metres is 1:50. So is "1-50", as many write it. Unused,
+  it is shown, and next written, for the drawing's own unit.
+- **A list in use is kept as it came.** When annotations were sized with
+  another measure, all the list goes on with theirs, the scales added later
+  too, and the dialog says so. What is counted are the looks of objects that
+  are still there: an erased one may leave its own behind.
+- **Ours to remember,** in the record of ADR 0072: with what measure the list
+  was written, and whether the user took a usual scale away, for then it does
+  not come back by itself.
+- **SCALELISTEDIT** opens the dialog, from the Format menu, the Manage tab,
+  and the end of a viewport's menu of scales, beside Drawing Units. The name
+  fills in both numbers, and a line says what they make, in orange with the
+  right ones when it is not what the name says. A scale in use is neither
+  changed nor removed. Its **Help** is a table that is only read, with the
+  drawing's unit standing out; a family of units more is one entry more.
+  **-SCALELISTEDIT** asks the same at the command line, in one undo step.
+- **Saving checks it:** a scale lost or changed on the way to the file refuses
+  the save, as anything else the drawing keeps.
+- **Checked in ProgeCAD 2026** (26.0.12.5, 2026-12-28): plans made here in
+  centimetres, metres (DWG and DXF) and inches, and a real drawing whose list is
+  used with another measure. In centimetres 1:10 is 10 = 10 there, 100 units
+  measure 100 mm on the sheet through a viewport at 1:10, and an annotative text
+  of 2.5 mm is 2.5 cm tall in the model; in metres 1:10 is 1000 = 10 and 100
+  units measure 10,000 mm. In inches 100 units measure 2.083 inches at 1/4" =
+  1'-0". AUDIT finds nothing in the plans, and in the real drawing only what it
+  finds in the original. Saved by ProgeCAD and read again here, every scale has
+  its name and both numbers, and every viewport its scale.
+- **Reading a list** takes at most 0.33 ms in the 24 real drawings tried.
+  Start-up takes what it took on the development machine: 1.00 times, by the
+  best of twelve starts each. The reference machine is still to measure it.
+
+### Seeing the scales (delivery 4)
+
+- **Each in a file of its own** (maintainer, 2026-12-28): `annotation.rs` in the
+  document, the core and the bindings, `annotation_scales.py` in the
+  application and in its commands, `annotation_scale_button.py` in the
+  interface. The rest only calls them.
+- **What is seen is asked once, by where one looks from.** The Model tab and
+  each viewport have a sight: the layers, the annotation scale and the
+  linetypes'. Drawing, picking and snapping go by it, so what is hidden is
+  neither picked nor snapped to.
+- **An object at another scale** is the object with the place, the size and the
+  rotation its look says: texts, paragraphs, attributes, blocks, dimensions (by
+  the block each scale has drawn for it), hatches, leaders, multileaders and
+  tolerances. Its own data are those of the look marked as its own. A look the
+  engine does not read leaves the object as it is.
+- **In the model,** those without the current scale are at the nearest of
+  theirs, at 35% of their opacity, also with transparency not shown.
+  `ANNOALLVISIBLE` at 0 hides them.
+- **CANNOSCALE** takes a name of the list or `1:35`, and is written where both
+  programs read it: the header and the drawing's variables. What rules is its
+  value, not its name: when the unit changes, the name follows and nothing
+  changes size. A scale the list lacks is added to it in the file saved, for
+  another program would not find it. None of the three variables is an undo
+  step, and undoing an edit does not take them back; changing one does make the
+  drawing one to be saved.
+- **MSLTSCALE**, 1 unless the drawing says otherwise, as in AutoCAD.
+- **One place sets a viewport's scale** (D11): VPSCALE, the ribbon, Properties
+  and a new viewport pass by it, and its annotations take the scale. A zoom and
+  SCALE do not. A sheet copied, or brought from another drawing, keeps those of
+  its viewports. One that no program gave a scale takes the one it shows.
+- **When the two differ,** the status bar says both, `1:75 · Annotations at
+  1:50`, and so does its list; choosing any scale makes them one. They are
+  compared by their numbers too, as a drawing in metres that declares
+  millimetres has both right.
+- **Moving and copying** already carry every scale of an object with it (D6);
+  otherwise it would come apart at the others. Mirroring, turning and scaling
+  too: they are the same operation.
+- **The status bar** has the scale, whose list has those of the drawing, those
+  its annotations have in bold, and the switch for all or only its own. They are
+  there in the Model tab only.
+- **Saving checks it:** the three variables are compared with what was written.
+- **Checked** with four real drawings that bring annotative objects, up to 153
+  in one: the model and each of their 12 sheets, on the CPU and the GPU. They
+  draw the same, but for single pale pixels at the edge of the cells of a table,
+  which were there before and are no annotation's.
+- **Measured** on the development machine against the version before it, by the
+  best of twelve, in two of them: opening takes 1.01 to 1.04 times as long, the model's scene
+  1.00 to 1.05, a sheet's 1.00 to 1.06 and picking 0.99. What the status bar
+  asks takes 0.1 ms. The reference machine is still to measure it.
+- **Not checked yet:** these drawings beside ProgeCAD's own picture of them, and
+  one saved here opened there. It is done with delivery 9 at the latest.
+
+### An object's scales (delivery 5)
+
+- **Each in a file of its own,** as the scales seen: `object_scales.rs` in the
+  document, the core and the bindings; `object_scales.py` in the application
+  and in its commands; `object_scales_dialog.py` and
+  `annotative_properties.py` in the interface.
+- **A scale given** starts as the nearest one the object has: in its place, and
+  as high on the paper. The widths of a paragraph, the pattern of a hatch and
+  the size of a block go with the scale. So do the attributes of a block, about
+  its insertion point. A dimension is drawn again at its new size, with a block
+  of its own for that scale.
+- **What is not given one yet** is said, with how many they are: leaders,
+  multileaders, tolerances, constraints and the dimensions the program does not
+  draw yet (ADR 0059): ordinate and oblique ones among them. Taking one away
+  works in all.
+- **A scale taken away** may be the one the object's own data are at. Then it
+  takes those of the nearest one left, as AutoCAD's files have it. The last
+  scale stays, and so does the only one that can be read.
+- **A scale is known by how large it really is,** not by its name. A real
+  drawing in metres has a `1:1` saved as 1 = 1 among others saved as 1000 = n:
+  an object that has it is as large as at 1:1000.
+- **OBJECTSCALE** opens the dialog. The scales all have are checked and those
+  only some have carry a dash, which stay so while they are not touched. OK is
+  off while an object would be left without any. **-OBJECTSCALE** asks the same
+  at the command line, for scripts too. **AIOBJECTSCALEADD** and
+  **AIOBJECTSCALEREMOVE** give and take the current one: the model's, or that
+  of the viewport entered. On the paper of a sheet there is none, and it says
+  so. All of them act on what is selected, or ask for it, and are one undo step
+  under the name OBJECTSCALE.
+- **Properties** has the group Annotative for texts, and for anything that is
+  annotative. Texts, one line or several, can be made annotative and no longer
+  so. Made so, a text looks as it did, and its height on the paper is the one
+  that gives at the current scale. No longer so, it stays as it was seen. When
+  the unit of the model is not known it is asked, in the same undo step.
+  Dimensions, hatches and blocks are made annotative in their own milestones.
+- **The two heights,** on the paper and in the model, are the same thing said
+  twice: changing one changes the other, and the size at every scale. When the
+  object lacks the current scale, the second is that of the nearest one, and
+  the group says so.
+- **Where it is:** the group Annotation Scaling at the end of the Annotate tab,
+  and Modify › Annotative Object Scale. Synchronize Positions comes with
+  delivery 6.
+- **Checked** with local copies of four real drawings, up to 88 annotative
+  objects in one. Each scale was taken from each object and given back, and
+  what it draws was compared with what AutoCAD had made for that scale: blocks
+  and paragraphs are the same. Of the dimensions, 28 of 36 at 1:50 and 27 of 36
+  at 1:100 take the same room; the rest are short ones, whose text does not fit
+  between the extension lines. AutoCAD lifts it with a leader (DIMTMOVE 1) and
+  the program's own generator puts it beside the arrow (ADR 0059). That
+  generator does not draw extension lines of a fixed length (DIMFXLON) either.
+  Saved as DWG and opened again, every object has the scales and the heights it
+  had.
+- **Measured** on the development machine with 5000 texts: making them annotative
+  takes 60 ms, giving them a scale or taking one away 130 ms, and what
+  Properties asks 10 ms, or 1 ms when none is annotative. Moving them takes
+  160 ms.
+- **Checked in ProgeCAD 2026** with files saved here: a drawing made here, as DWG
+  and as DXF, and the real one with 88 annotative objects, as DWG. Its audit
+  finds nothing new in them. Every object has the scales given here, at the
+  sizes the program draws. ProgeCAD's own command gave one more scale to a text
+  made annotative here. The DWG files saved again by ProgeCAD and opened here
+  had lost no scale. The width ProgeCAD tells for a paragraph is its frame's,
+  not its text's, at any scale but the object's own; it does the same with those
+  saved by AutoCAD.
+- **Not checked yet:** the reference machine.
+
 ## Sources
 
 Autodesk's help, read on 2026-12-27: "Using Annotative Objects and Annotation

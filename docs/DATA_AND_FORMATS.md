@@ -31,7 +31,8 @@ one is for, its adapter and its state. Master plan §5–§6; decisions in
 | IFC | BIM interoperability | IfcOpenShell, decoupled | phase 06 |
 | 3DM / openNURBS | Exchange with Rhino | to be evaluated | later |
 | STEP and other 3D | Per use case | to be evaluated | later |
-| SVG / PDF | Documentation, printing, delivery | — | phase 04 |
+| PDF | Layouts plotted, a page each at its size, with the drawing's layers (ADR 0074) | `arq-plot`, with pdf-writer | in use, written only |
+| SVG | Documentation, delivery | — | phase 04 |
 | OBJ / glTF, meshes | Visualization, geometry exchange, walkthroughs | — | phases 09–10 |
 | Blender / Cycles | High-quality external rendering | external process | phase 09 |
 | FFmpeg | Sequences and video | external process | phase 09 |

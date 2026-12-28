@@ -10,17 +10,17 @@ from layout_samples import sheet_file
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QAction
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QDialog, QDialogButtonBox, QToolButton
+from PySide6.QtWidgets import QDialog, QToolButton
 from pytestqt.qtbot import QtBot
 from test_layouts_window import opened, said
 
-from arqstudiocad.core import CadApplication, CadDocument
+from arqstudiocad.core import CadApplication, CadDocument, CadPage
 from arqstudiocad.layout_making import GivenPaper, layout_picture
+from arqstudiocad.page_setups import PageTools
 from arqstudiocad.paths import sheet_template
 from arqstudiocad.ui.layout_tabs import LayoutTabs
 from arqstudiocad.ui.main_window import MainWindow
 from arqstudiocad.ui.model_space import ModelSpace
-from arqstudiocad.ui.page_dialog import PageDialog
 from arqstudiocad.ui.template_dialog import TemplateDialog
 
 A4: GivenPaper = ((297.0, 210.0), (5.0, 5.0, 5.0, 5.0))
@@ -155,6 +155,7 @@ def test_the_menu_of_a_tab(qtbot: QtBot, tmp_path: Path) -> None:
         "Duplicate",
         "Delete",
         "Page Setup…",
+        "Plot…",
         "Previous Tab",
     ]
     assert not menu["Previous Tab"].isEnabled(), "none yet"
@@ -196,7 +197,8 @@ def test_the_ribbon_and_the_menus_have_them(qtbot: QtBot, tmp_path: Path) -> Non
     window, document, _, _ = window_with(qtbot, tmp_path)
     window.session.show_layout(document, document.layouts[0].id)
     menu = [action for action in window._layouts_menu.actions()]
-    assert menu == [window.command_actions[n] for n in ("LAYOUTNEW", "LAYOUT T", "PAGESETUP")]
+    commands = ("LAYOUTNEW", "LAYOUT T", "PAGESETUP", "ASPLOTTED", "STYLESMANAGER")
+    assert menu == [window.command_actions[name] for name in commands]
     ribbon = window.workspaces.widgets("cad")
     assert ribbon is not None and ribbon.ribbon is not None
     group = next(g for g in ribbon.ribbon.groups if g.group.name == "layout_page")
@@ -215,9 +217,10 @@ def test_the_sheet_follows_its_page(qtbot: QtBot, tmp_path: Path) -> None:
     ui: Any = window.ui
     seen = []
 
-    def choose(show: Any) -> bool:
+    def choose(document: CadDocument, tools: PageTools, _asked: object) -> None:
         for size in ((210.0, 297.0), (1189.0, 841.0)):
-            show((size, A4[1]))
+            tools.report(document.change_page([layout], CadPage(size, A4[1])))
+            tools.show_whole()
             view = space.current.view
             box = document.layouts[0].paper
             assert box is not None
@@ -225,16 +228,12 @@ def test_the_sheet_follows_its_page(qtbot: QtBot, tmp_path: Path) -> None:
             wide, tall = high[0] - low[0], low[1] - high[1]
             seen.append(round(wide / tall, 2))
             assert 0 <= low[0] < high[0] <= view.width and 0 <= high[1] < low[1] <= view.height
-        return False
 
     ui.page_answer = choose
     space.current.zoom(3.0)
-    before = space.current.view.frame()
     window.runner.execute("PAGESETUP")
     assert seen == [round(210 / 297, 2), round(1189 / 841, 2)], "whole, as it is chosen"
-    assert document.layouts[0].paper_size == pytest.approx((420, 297))
-    after = space.current.view.frame()
-    assert after[1] == pytest.approx(before[1]) and after[2] == pytest.approx(before[2])
+    assert document.layouts[0].paper_size == pytest.approx((1189, 841))
 
 
 def test_the_palette_says_the_layout(qtbot: QtBot, tmp_path: Path) -> None:
@@ -253,51 +252,6 @@ def test_the_palette_says_the_layout(qtbot: QtBot, tmp_path: Path) -> None:
     assert names(document) == ["Plan"] and rows()["Name"] == "Plan"
     panel._edit_property("sheet.name", "a/b")
     assert names(document) == ["Plan"]
-
-
-# The window of the page
-
-
-def page_dialog(qtbot: QtBot, folder: Path) -> tuple[PageDialog, list[GivenPaper]]:
-    document = CadApplication().open_document(sheet_file(folder))
-    told: list[GivenPaper] = []
-    dialog = PageDialog(document.layouts[0], A4, told.append)
-    qtbot.addWidget(dialog)
-    return dialog, told
-
-
-def ok(dialog: PageDialog) -> bool:
-    return dialog.buttons.button(QDialogButtonBox.StandardButton.Ok).isEnabled()
-
-
-def test_the_page_is_shown_and_told_as_it_is_chosen(qtbot: QtBot, tmp_path: Path) -> None:
-    dialog, told = page_dialog(qtbot, tmp_path)
-    checked = [button.text() for button in dialog.papers.buttons() if button.isChecked()]
-    assert checked == ["A3"] and dialog.landscape.isChecked() and not told
-    assert [field.value() for field in dialog.margins] == [5, 6, 7, 8]
-    dialog.papers.buttons()[2].click()
-    assert told[-1] == ((594.0, 420.0), (5.0, 6.0, 7.0, 8.0))
-    dialog.portrait.click()
-    assert told[-1][0] == (420.0, 594.0) and dialog.portrait.isChecked()
-    dialog.portrait.click()
-    assert len(told) == 2, "as it is already"
-    dialog.others.setCurrentIndex(dialog.others.findData("ANSI B"))
-    dialog.others.activated.emit(dialog.others.currentIndex())
-    assert told[-1][0] == (279.4, 431.8), "it stays standing"
-    assert not any(button.isChecked() for button in dialog.papers.buttons())
-    dialog.sides[0].setValue(500.0)
-    assert told[-1][0] == (500.0, 431.8) and dialog.landscape.isChecked()
-    assert dialog.others.currentData() == "custom"
-    dialog.margins[3].setValue(20.0)
-    assert told[-1][1] == (5.0, 6.0, 7.0, 20.0)
-
-
-def test_a_page_that_cannot_be_is_not_told(qtbot: QtBot, tmp_path: Path) -> None:
-    dialog, told = page_dialog(qtbot, tmp_path)
-    dialog.margins[0].setValue(413.0)
-    assert not told and not ok(dialog) and dialog.problem.text()
-    dialog.margins[0].setValue(10.0)
-    assert len(told) == 1 and ok(dialog) and not dialog.problem.text()
 
 
 # The window of a template

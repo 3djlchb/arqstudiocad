@@ -16,13 +16,14 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use arq_core::{
-    CadChangeSet, Document, DrawItem, EntityId, EntityStyle, LayerLooks, Lineweight,
-    LineweightSetting, Shape, Sight, SpaceConic, SpaceItem, SpacePath, Transparency,
-    TransparencySetting, pick_among, select_among,
+    CadChangeSet, Document, DrawItem, EntityId, EntityStyle, Lineweight, LineweightSetting,
+    PlotLine, Shape, Sight, SpaceConic, SpaceItem, SpacePath, Transparency, TransparencySetting,
+    pick_among, select_among,
 };
 use arq_geometry::{Bounds2, Line, Point2};
 
 use crate::linetype::ComplexGlyph;
+use crate::pens::{Pens, Plotted};
 use crate::shade::{EntityFaces, FaceDrawings, Shade};
 use crate::view::Projection;
 use crate::{View, VisualStyle};
@@ -67,6 +68,9 @@ pub(crate) struct EntryStyle {
     pub(crate) complex_glyphs: Vec<Arc<ComplexGlyph>>,
     /// The lineweight it is drawn with (ADR 0047 D2).
     pub(crate) lineweight: Lineweight,
+    /// The lineweight of its own, when a plot style table gives it that one
+    /// (ADR 0074).
+    pub(crate) unplotted: Option<Lineweight>,
     /// The transparency it is drawn with (ADR 0048 D2).
     pub(crate) transparency: Transparency,
     /// Whether some of the entity's items are drawn otherwise than this
@@ -74,6 +78,11 @@ pub(crate) struct EntryStyle {
     /// placeholder, always one pixel wide. Kept here, not in the entry, so
     /// an entry stays as small as the renderers' walk wants it.
     pub(crate) items_vary: bool,
+    /// The layer it is on, said only of what is seen to be plotted
+    /// ([`Sight::plotted`]).
+    pub(crate) layer: Option<Arc<str>>,
+    /// How a plot style table draws its lines on paper; `None`: as it says.
+    pub(crate) plotted: Option<Arc<PlotLine>>,
 }
 
 impl EntryStyle {
@@ -85,8 +94,11 @@ impl EntryStyle {
             scale: 1.0,
             complex_glyphs: Vec::new(),
             lineweight: Lineweight::Default,
+            unplotted: None,
             transparency: Transparency::OPAQUE,
             items_vary: false,
+            layer: None,
+            plotted: None,
         })
     }
 }
@@ -107,6 +119,8 @@ pub struct Scene {
     /// Whether some entry is drawn translucent (ADR 0048): worked out when
     /// the entries change, not each frame.
     translucent: bool,
+    /// Whether some is dimmed (ADR 0073 D5), transparency shown or not.
+    dimmed: bool,
     /// Each entity's polylines in space, once a view other than the plan
     /// worked them out; shared by the scenes turned from this one.
     space: Option<Arc<SpaceDrawings>>,
@@ -119,6 +133,8 @@ pub struct Scene {
     /// The space it shows and how its layers look (ADR 0072): model
     /// space, but on a sheet.
     sight: Sight,
+    /// The plot style table of `sight`, as it is drawn.
+    pens: Option<Arc<Pens>>,
 }
 
 /// What a shaded scene keeps.
@@ -165,9 +181,9 @@ impl Scene {
     }
 
     /// The scene of every model-space entity of `doc`, seen from `view`,
-    /// drawn in `style` (ADR 0057).
+    /// drawn in `style` (ADR 0057), as its tab shows it.
     pub fn build_in_style(doc: &Document, view: View, style: VisualStyle) -> Self {
-        Self::build_seen(doc, view, style, Sight::default())
+        Self::build_seen(doc, view, style, doc.model_sight())
     }
 
     /// The scene of what `sight` shows of `doc`, a sheet's paper or the
@@ -175,7 +191,10 @@ impl Scene {
     /// `view` and drawn in `style`.
     pub fn build_seen(doc: &Document, view: View, style: VisualStyle, sight: Sight) -> Self {
         let shaded = style.shaded();
-        let mut styles = LineStyles::new(doc, &sight.layers);
+        let mut styles = LineStyles::new(doc, &sight);
+        let pens = sight.plot_styles.as_ref().map(|t| Arc::new(Pens::new(t)));
+        let global_scale = doc.global_linetype_scale() * sight.linetypes;
+        let mut plotted = Plotted::default();
         let turn = view.plan_turn().filter(|_| !shaded);
         let mut space = turn.is_none().then(SpaceDrawings::new);
         let mut faces = FaceDrawings::new();
@@ -227,7 +246,7 @@ impl Scene {
         let mut scene = Self {
             entries: drawn
                 .into_iter()
-                .map(|(id, own, items)| {
+                .map(|(id, own, mut items)| {
                     // Alike but for its id: the same layer, linetype, scale,
                     // lineweight and transparency.
                     let alike = |a: &EntityStyle<'_>, b: &EntityStyle<'_>| {
@@ -236,6 +255,7 @@ impl Scene {
                             && a.linetype_scale == b.linetype_scale
                             && a.lineweight == b.lineweight
                             && a.transparency == b.transparency
+                            && !(a.annotative || b.annotative)
                     };
                     let style = match (own, &previous) {
                         (Some(own), Some((before, style))) if alike(&own, before) => style.clone(),
@@ -244,6 +264,10 @@ impl Scene {
                             previous = own.map(|o| (o, style.clone()));
                             style
                         }
+                    };
+                    let style = match &pens {
+                        Some(pens) => plotted.apply(pens, &mut items, style, global_scale),
+                        None => style,
                     };
                     entry(id, items, style)
                 })
@@ -255,10 +279,11 @@ impl Scene {
                 .into_iter()
                 .map(|definition| (definition.name.to_uppercase(), definition.pattern))
                 .collect(),
-            global_scale: doc.global_linetype_scale(),
+            global_scale,
             view,
             revision: next_revision(),
             translucent: false,
+            dimmed: false,
             space: space.map(Arc::new),
             shading: shaded.then(|| Shading {
                 faces: Arc::new(faces),
@@ -266,6 +291,7 @@ impl Scene {
             }),
             style,
             sight,
+            pens,
         };
         scene.reindex();
         scene.entries_changed();
@@ -282,15 +308,20 @@ impl Scene {
         let mut scene = match (&self.space, view) {
             (Some(space), view) if view.plan_turn().is_none() || shaded => {
                 let projection = view.projection();
+                let mut plotted = Plotted::default();
                 Self {
                     entries: self
                         .entries
                         .iter()
                         .map(|e| {
-                            let items = space
+                            let mut items = space
                                 .get(&e.id)
                                 .map_or_else(Vec::new, |items| projected(items, &projection));
-                            entry(e.id, items, e.style.clone())
+                            let mut style = e.style.clone();
+                            if let Some(pens) = &self.pens {
+                                style = plotted.apply(pens, &mut items, style, self.global_scale);
+                            }
+                            entry(e.id, items, style)
                         })
                         .collect(),
                     index: self.index.clone(),
@@ -300,6 +331,7 @@ impl Scene {
                     view,
                     revision: next_revision(),
                     translucent: false,
+                    dimmed: false,
                     space: Some(space.clone()),
                     shading: self.shading.as_ref().map(|s| Shading {
                         faces: s.faces.clone(),
@@ -307,6 +339,7 @@ impl Scene {
                     }),
                     style: self.style,
                     sight: self.sight.clone(),
+                    pens: self.pens.clone(),
                 }
             }
             _ => {
@@ -329,10 +362,33 @@ impl Scene {
         self.space.is_some()
     }
 
-    /// Whether some entity is drawn translucent: without one, transparency
-    /// shown or not draws the very same picture.
-    pub(crate) fn translucent(&self) -> bool {
-        self.translucent
+    /// Whether some entity is drawn translucent, transparency being `shown`
+    /// or not: without one, both draw the very same picture.
+    pub(crate) fn translucent(&self, shown: bool) -> bool {
+        self.dimmed || (shown && self.translucent)
+    }
+
+    /// Shows `doc` as `sight` says, another than the one it was shown by;
+    /// whether that changed the scene. `doc` must be the one it shows, up to
+    /// date.
+    pub fn look(&mut self, doc: &Document, sight: Sight) -> bool {
+        if sight == self.sight {
+            return false;
+        }
+        // Another scale changes nothing where nothing is annotative.
+        let but_scale = Sight {
+            annotations: self.sight.annotations,
+            ..sight.clone()
+        };
+        if but_scale == self.sight && !doc.has_annotations() {
+            self.sight = sight;
+            return false;
+        }
+        let glyphs = std::mem::take(&mut self.glyphs);
+        *self = Self::build_seen(doc, self.view, self.style, sight);
+        self.glyphs = glyphs;
+        attach_glyphs(&mut self.entries, &self.glyphs);
+        true
     }
 
     /// Whether it is drawn in a shaded visual style (ADR 0057).
@@ -393,21 +449,21 @@ impl Scene {
             space,
             &shading.faces,
             self.view,
-            self.style,
+            (self.style, self.pens.as_deref()),
             |_| parts,
         ))
     }
 
     /// Works out what depends on every entry, once they changed.
     fn entries_changed(&mut self) {
-        self.translucent = any_translucent(&self.entries);
+        (self.translucent, self.dimmed) = translucency(&self.entries);
         if let (Some(shading), Some(space)) = (&mut self.shading, &self.space) {
             shading.shade = Arc::new(Shade::new(
                 &self.entries,
                 space,
                 &shading.faces,
                 self.view,
-                self.style,
+                (self.style, self.pens.as_deref()),
             ));
         }
     }
@@ -499,10 +555,12 @@ impl Scene {
             view: View::Top,
             revision: next_revision(),
             translucent: false,
+            dimmed: false,
             space: None,
             shading: None,
             style: VisualStyle::Wireframe,
             sight: Sight::default(),
+            pens: None,
         };
         scene.reindex();
         scene.entries_changed();
@@ -547,11 +605,11 @@ impl Scene {
                 Arc::make_mut(&mut shading.faces).retain(|id, _| !gone.contains(id));
             }
         }
-        let looks = self.sight.layers.clone();
-        let mut styles = LineStyles::new(doc, &looks);
+        let sight = self.sight.clone();
+        let mut styles = LineStyles::new(doc, &sight);
         for id in modified {
             let items = self.drawing(doc, id).unwrap_or_default();
-            let entry = entry_for_document(doc, id, items, &self.glyphs, &mut styles);
+            let entry = self.entry_of(doc, id, items, &mut styles);
             match self.index.get(&id) {
                 Some(&i) => self.entries[i] = entry,
                 None => self.push(entry),
@@ -559,7 +617,7 @@ impl Scene {
         }
         for id in created {
             if let Some(items) = self.drawing(doc, id) {
-                let entry = entry_for_document(doc, id, items, &self.glyphs, &mut styles);
+                let entry = self.entry_of(doc, id, items, &mut styles);
                 match self.index.get(&id) {
                     Some(&i) => self.entries[i] = entry,
                     None => self.push(entry),
@@ -568,6 +626,28 @@ impl Scene {
         }
         self.entries_changed();
         true
+    }
+
+    /// What entity `id`, which draws `items`, is in the scene.
+    fn entry_of(
+        &self,
+        doc: &Document,
+        id: EntityId,
+        mut items: Vec<DrawItem>,
+        styles: &mut LineStyles<'_>,
+    ) -> Entry {
+        let mut style = styles.of(doc.entity_style(id));
+        let complex_glyphs = glyphs_for(&self.glyphs, &style.name);
+        if !complex_glyphs.is_empty() {
+            style = Arc::new(EntryStyle {
+                complex_glyphs,
+                ..(*style).clone()
+            });
+        }
+        if let Some(pens) = &self.pens {
+            style = Plotted::default().apply(pens, &mut items, style, self.global_scale);
+        }
+        entry(id, items, style)
     }
 
     /// The box around everything drawn; `None` when nothing is.
@@ -632,7 +712,7 @@ impl Scene {
         if let (Some(space), Some(shading)) = (&mut self.space, &mut self.shading) {
             let space = Arc::make_mut(space);
             let faces = Arc::make_mut(&mut shading.faces);
-            match doc.shaded_seen(id, &self.sight.layers) {
+            match doc.shaded_seen(id, &self.sight) {
                 Some(drawn) => keep_shaded(space, faces, id, drawn),
                 None => {
                     space.remove(&id);
@@ -644,7 +724,7 @@ impl Scene {
         }
         if let Some(space) = &mut self.space {
             let space = Arc::make_mut(space);
-            match doc.space_drawing_seen(id, &self.sight.layers) {
+            match doc.space_drawing_seen(id, &self.sight) {
                 Some(items) => {
                     space.insert(id, items.into());
                 }
@@ -655,7 +735,7 @@ impl Scene {
         }
         match self.view.plan_turn() {
             Some(turn) => doc
-                .drawing_seen(id, &self.sight.layers)
+                .drawing_seen(id, &self.sight)
                 .map(|items| turn_plan(items, Some(turn))),
             None => self
                 .space
@@ -789,13 +869,16 @@ fn projected_conic(conic: &SpaceConic, projection: &Projection) -> Option<arq_ge
     .ok()
 }
 
+/// What entities drawn alike have in common ([`LineStyles::styles`]).
+type StyleKey = (Arc<str>, u64, Lineweight, Transparency, Option<Arc<str>>);
+
 /// The linetypes a scene draws its entities in, each name and pattern
 /// shared by every entity drawn in it: resolved once a layer and a name,
 /// not once an entity.
 struct LineStyles<'a> {
     doc: &'a Document,
-    /// How the layers look where it is drawn.
-    looks: &'a LayerLooks,
+    /// How the layers and the annotations look where it is drawn.
+    sight: &'a Sight,
     global: f64,
     /// Patterns by linetype name in capitals.
     definitions: HashMap<String, Arc<[f64]>>,
@@ -808,17 +891,17 @@ struct LineStyles<'a> {
     /// A resolved name and its pattern, by that name as written.
     named: HashMap<String, (Arc<str>, Arc<[f64]>)>,
     /// One style for every entity drawn alike: by name, scale, lineweight
-    /// and transparency.
-    styles: HashMap<(Arc<str>, u64, Lineweight, Transparency), Arc<EntryStyle>>,
+    /// transparency and, when it is said, layer.
+    styles: HashMap<StyleKey, Arc<EntryStyle>>,
     continuous: Arc<EntryStyle>,
 }
 
 impl<'a> LineStyles<'a> {
-    fn new(doc: &'a Document, looks: &'a LayerLooks) -> Self {
+    fn new(doc: &'a Document, sight: &'a Sight) -> Self {
         Self {
             doc,
-            looks,
-            global: doc.global_linetype_scale(),
+            sight,
+            global: doc.global_linetype_scale() * sight.linetypes,
             definitions: doc
                 .linetype_definitions()
                 .into_iter()
@@ -843,7 +926,8 @@ impl<'a> LineStyles<'a> {
             linetype_scale: scale,
             lineweight,
             transparency,
-            ..
+            id,
+            annotative,
         }) = own
         else {
             return self.continuous.clone();
@@ -867,9 +951,21 @@ impl<'a> LineStyles<'a> {
             .map_or(Lineweight::Default, |(_, weight, _)| *weight);
         let lineweight = lineweight.resolve(layer_weight, None);
         let layer_transparency = on_layer.map_or(Transparency::OPAQUE, |(_, _, t)| t);
-        let transparency = transparency.resolve(layer_transparency, None);
+        let mut transparency = transparency.resolve(layer_transparency, None);
+        let annotations = self.sight.annotations.filter(|_| annotative);
+        if annotations.is_some_and(|sight| self.doc.is_annotation_dimmed(id, &sight)) {
+            transparency = transparency.dimmed();
+        }
+        let layer: Option<Arc<str>> = self.sight.plotted.then(|| layer.into());
+        let alike = (
+            name.clone(),
+            scale.to_bits(),
+            lineweight,
+            transparency,
+            layer.clone(),
+        );
         self.styles
-            .entry((name.clone(), scale.to_bits(), lineweight, transparency))
+            .entry(alike)
             .or_insert_with(|| {
                 Arc::new(EntryStyle {
                     name,
@@ -877,8 +973,11 @@ impl<'a> LineStyles<'a> {
                     scale,
                     complex_glyphs: Vec::new(),
                     lineweight,
+                    unplotted: None,
                     transparency,
                     items_vary: false,
+                    layer,
+                    plotted: None,
                 })
             })
             .clone()
@@ -890,7 +989,7 @@ impl<'a> LineStyles<'a> {
         if let Some(found) = self.by_layer.get(layer) {
             return found.clone();
         }
-        let (doc, looks) = (self.doc, self.looks);
+        let (doc, looks) = (self.doc, &self.sight.layers);
         let layers = self.layers.get_or_insert_with(|| {
             doc.layers_seen(looks)
                 .into_iter()
@@ -939,25 +1038,35 @@ impl<'a> LineStyles<'a> {
     }
 }
 
-/// Whether some entry is drawn translucent: its style says so, or an item
-/// of a block's contents. Stops at the first; entries drawn alike share
-/// their style, so most are passed by a pointer.
-fn any_translucent(entries: &[Entry]) -> bool {
+/// Whether some entry is drawn translucent, and whether some is dimmed: its
+/// style says so, or an item of a block's contents. Entries drawn alike
+/// share their style, so most are passed by a pointer.
+fn translucency(entries: &[Entry]) -> (bool, bool) {
+    let mut found = (false, false);
     let mut last: Option<*const EntryStyle> = None;
-    entries.iter().any(|entry| {
+    let mut look = |transparency: Transparency| {
+        found.0 |= !transparency.is_opaque();
+        found.1 |= transparency.is_dimmed();
+        found == (true, true)
+    };
+    for entry in entries {
         let own = Arc::as_ptr(&entry.style);
-        let style_translucent = last != Some(own) && {
+        if last != Some(own) {
             last = Some(own);
-            !entry.style.transparency.is_opaque()
-        };
-        style_translucent
-            || (entry.style.items_vary
-                && entry.items.iter().any(|i| {
-                    i.linetype
-                        .as_ref()
-                        .is_some_and(|l| !l.transparency.is_opaque())
-                }))
-    })
+            if look(entry.style.transparency) {
+                break;
+            }
+        }
+        let varied = entry.style.items_vary.then_some(&entry.items);
+        let mut styles = varied
+            .into_iter()
+            .flatten()
+            .filter_map(|i| i.linetype.as_ref());
+        if styles.any(|l| look(l.transparency)) {
+            break;
+        }
+    }
+    found
 }
 
 /// The scale a pattern is drawn at: the drawing's LTSCALE times the
@@ -970,26 +1079,6 @@ fn pattern_scale(entity: f64, global: f64) -> f64 {
         1.0
     };
     entity * global
-}
-
-fn entry_for_document(
-    doc: &Document,
-    id: EntityId,
-    items: Vec<DrawItem>,
-    glyphs: &HashMap<(String, usize), Arc<ComplexGlyph>>,
-    styles: &mut LineStyles<'_>,
-) -> Entry {
-    let style = styles.of(doc.entity_style(id));
-    let complex_glyphs = glyphs_for(glyphs, &style.name);
-    let style = if complex_glyphs.is_empty() {
-        style
-    } else {
-        Arc::new(EntryStyle {
-            complex_glyphs,
-            ..(*style).clone()
-        })
-    };
-    entry(id, items, style)
 }
 
 fn entry_without_style(id: EntityId, items: Vec<DrawItem>) -> Entry {
@@ -1086,3 +1175,7 @@ pub(crate) fn shape_bounds(shape: &Shape) -> Bounds2 {
 #[cfg(test)]
 #[path = "scene_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "annotation_tests.rs"]
+mod annotation_tests;

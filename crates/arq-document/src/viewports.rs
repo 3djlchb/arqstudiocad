@@ -101,8 +101,8 @@ impl Document {
             ViewportEdge::Frame(frame) => frame,
         };
         check_frame(frame)?;
-        let view = match &new.view {
-            Some(view) => *view,
+        let (view, scale) = match &new.view {
+            Some(view) => (*view, None),
             None => self.view_of_model(frame, layout)?,
         };
         check_view(view.direction, view.center, view.height)?;
@@ -129,6 +129,9 @@ impl Document {
         if let ViewportEdge::Object(edge) = new.edge {
             self.give_edge(Handle::new(id), Handle::new(edge));
         }
+        if let Some(scale) = scale {
+            self.take_scale(id, scale);
+        }
         Ok(id)
     }
 
@@ -142,12 +145,13 @@ impl Document {
 
     /// The whole model from above in `frame` of the sheet of `layout`: at
     /// the largest scale in use at which it fits, or filling it when the
-    /// drawing says no units. An empty model shows its limits.
+    /// drawing says no units. An empty model shows its limits. With it, the
+    /// scale it is at: 50 for 1:50.
     fn view_of_model(
         &self,
         frame: Bounds2,
         layout: crate::layouts::LayoutId,
-    ) -> DocumentResult<KeptView> {
+    ) -> DocumentResult<(KeptView, Option<f64>)> {
         let shown = match self.model_bounds() {
             Some(drawn) => drawn,
             None => {
@@ -161,7 +165,7 @@ impl Document {
         let usual = self
             .usual_scale_for(size, room, unit)
             .zip(self.model_unit());
-        let factor = match usual {
+        let factor = match &usual {
             Some((scale, model)) => model / (scale.reduction * unit),
             None => {
                 let fits = |room: f64, size: f64| if size > 0.0 { room / size } else { f64::MAX };
@@ -175,13 +179,14 @@ impl Document {
             }
         };
         let middle = shown.center();
-        Ok(KeptView {
+        let view = KeptView {
             direction: [0.0, 0.0, 1.0],
             target: [0.0; 3],
             twist: 0.0,
             center: (middle.x(), middle.y()),
             height: frame.height() / factor,
-        })
+        };
+        Ok((view, usual.map(|(scale, _)| scale.reduction)))
     }
 
     /// `frame` of the sheet in front shared as `arrangement` says, with a
@@ -223,6 +228,8 @@ impl Document {
         let kept = self.window_of(id)?;
         let clipped = !kept.clip_boundary_handle.is_null();
         let mut changed = kept.clone();
+        // A scale chosen for it, which the drawing's list then has.
+        let mut scale = change.reduction;
         if let Some(frame) = change.frame {
             check_frame(frame)?;
             if clipped {
@@ -233,9 +240,12 @@ impl Document {
             reframe(&mut changed, frame);
         }
         if change.whole {
-            let view = self.view_of_model(frame_of(&changed)?, self.sheet_of(kept)?)?;
+            let (view, usual) = self.view_of_model(frame_of(&changed)?, self.sheet_of(kept)?)?;
             check_view(view.direction, view.center, view.height)?;
             put_view(&mut changed, &view);
+            if change.view.is_none() && change.factor.is_none() {
+                scale = scale.or(usual);
+            }
         }
         if let Some(view) = &change.view {
             check_view(view.direction, view.center, view.height)?;
@@ -270,7 +280,19 @@ impl Document {
             (changed.visual_style_handle, changed.render_mode) = self.style_to_keep(style)?;
         }
         self.put_viewport(id, changed);
+        if let Some(scale) = scale {
+            self.take_scale(id, scale);
+        }
         Ok(())
+    }
+
+    /// The viewport `id` was given the scale 1:`reduction`, by whoever chose
+    /// it: the drawing's list has it, and its annotations are seen at it
+    /// (ADR 0073 D3, D11). One that only came of a zoom, or of SCALE, does
+    /// not pass by here.
+    fn take_scale(&mut self, id: EntityId, reduction: f64) {
+        self.enlist_scale(reduction);
+        self.annotate_viewport_at(id, reduction);
     }
 
     /// Units of the sheet for each model unit at 1:`reduction` in
@@ -286,7 +308,7 @@ impl Document {
     }
 
     /// The layout whose sheet `viewport` is on.
-    fn sheet_of(&self, viewport: &Viewport) -> DocumentResult<crate::layouts::LayoutId> {
+    pub(crate) fn sheet_of(&self, viewport: &Viewport) -> DocumentResult<crate::layouts::LayoutId> {
         let mut layouts = self.layouts().into_iter();
         let found = layouts.find(|l| self.on_sheet(viewport, l.id));
         found

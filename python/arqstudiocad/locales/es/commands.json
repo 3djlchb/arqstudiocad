@@ -17,11 +17,23 @@
     "-EDITSOMB",
     "-EDITSOMBREADO"
   ],
+  "-OBJECTSCALE": [
+    "-ESCALAOBJETO"
+  ],
+  "-PLOT": [
+    "-TRAZAR"
+  ],
   "-PURGE": [
     "-LIMPIA"
   ],
   "-RENAME": [
     "-CAMBIANOM"
+  ],
+  "-SCALELISTEDIT": [
+    "-LISTAESCALAS"
+  ],
+  "-STYLESMANAGER": [
+    "-ADMINESTILOS"
   ],
   "-TABLE": [
     "-TABLA"
@@ -38,9 +50,12 @@
   "3DORBIT": [
     "3DORBITA"
   ],
+  "AIOBJECTSCALEADD": [],
+  "AIOBJECTSCALEREMOVE": [],
   "ALIASEDIT": [
     "EDITALIAS"
   ],
+  "ANNOALLVISIBLE": [],
   "ARC": [
     "ARCO"
   ],
@@ -54,6 +69,9 @@
     "MATRIZRECTANG",
     "MATRIZ",
     "-MATRIZ"
+  ],
+  "ASPLOTTED": [
+    "COMOSEIMPRIME"
   ],
   "BCLOSE": [
     "CERRARBLOQUE"
@@ -91,6 +109,7 @@
   "BUDGETEXPORT": [
     "EXPORTARPRESUPUESTO"
   ],
+  "CANNOSCALE": [],
   "CHAMFER": [
     "CHAFLAN"
   ],
@@ -290,6 +309,7 @@
   "MOVE": [
     "DESPLAZA"
   ],
+  "MSLTSCALE": [],
   "MSPACE": [
     "ESPACIOM",
     "EM"
@@ -305,6 +325,9 @@
   "NAVVCUBE": [],
   "NEW": [
     "NUEVO"
+  ],
+  "OBJECTSCALE": [
+    "ESCALAOBJETO"
   ],
   "OFFSET": [
     "EQDIST"
@@ -332,8 +355,15 @@
   "PLINE": [
     "POLILINEA"
   ],
+  "PLOT": [
+    "IMPRIMIR",
+    "TRAZAR"
+  ],
   "POINT": [
     "PUNTO"
+  ],
+  "PREVIEW": [
+    "PRESPREL"
   ],
   "PROPERTIES": [
     "PROPIEDADES"
@@ -377,6 +407,9 @@
     "ESCALA",
     "ES"
   ],
+  "SCALELISTEDIT": [
+    "LISTAESCALAS"
+  ],
   "SELECTBLOCK": [
     "SELECBLOQUE"
   ],
@@ -395,6 +428,9 @@
   ],
   "STYLE": [
     "ESTILO"
+  ],
+  "STYLESMANAGER": [
+    "ADMINESTILOS"
   ],
   "SUBTRACT": [
     "DIFERENCIA"

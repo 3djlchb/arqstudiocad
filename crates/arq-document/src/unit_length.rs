@@ -61,6 +61,12 @@ pub fn sample_scale(code: i16) -> Option<(&'static str, f64, f64)> {
     })
 }
 
+/// How many units of the paper, millimetres or inches, a unit of so many
+/// millimetres is.
+pub(crate) fn paper_of(millimetres: f64, imperial: bool) -> f64 {
+    millimetres / if imperial { 25.4 } else { 1.0 }
+}
+
 /// How many metres the unit INSUNITS numbers `code` is; `None` for 0, no
 /// unit, and for a number it does not have.
 fn metres_of(code: i16) -> Option<f64> {
