@@ -1,0 +1,111 @@
+Layouts (ADR 0072, deliveries 2 to 7) on the reference machine, 2026-12-27
+
+LMDE 7, Linux 6.12.122, Intel Core i7-2600, 16 GB, GeForce GT 730 (NV106) on
+nouveau, Mesa 25.0.7 (OpenGL 4.3), X11 (Cinnamon) at 1920 x 1080 and 60 Hz.
+Desktop idle but for the code editor; no browser; Claude Desktop closed. GPU
+care rules: the traps counted after every run, the monitor kept on, no
+screen grabs. Traps: 0 throughout.
+
+Builds, each with `uv sync`: f8e72273, main before delivery 2, and 5defd126,
+the code of the branch of delivery 7. Three rounds, the order turned round
+in the second; ms, medians of the rounds' medians.
+
+1. Drawing a sheet, tools/gpu_viewport_check.py, the drawing seen whole and
+   panned, in a window of 1200 x 650. On the GPU every case, with 30,000
+   objects and with 100,000, takes one refresh of the screen, 16.6 to 16.7
+   (p95 16.8). On the CPU:
+
+                                           30,000     100,000 (one round)
+     model space                             17.4        17.5
+     a sheet, one viewport                   17.0        18.6
+       the model panned through it           16.5        19.0
+     a sheet, four viewports                 20.2        52.4
+       the model panned through one          20.7        52.1
+
+   What both versions have, panning, zooming and the four tiled viewports,
+   is the same in the two: 16.6 on the GPU; on the CPU, pan 15.8 and 15.8,
+   zoom 14.6 and 14.2, all four tiled 17.9 and 18.1.
+
+2. Start-up, tools/startup_marks.py, STARTUP 0, 10 recent drawings, 5 starts
+   a round:
+
+                                     before    after   ratio
+     window shown (a)                 779.6    790.6    1.01
+     window responds (r)              876.7    890.7    1.02
+     renderer chosen (b)             1092.3   1107.0    1.01
+
+   Every round is slower by some 10 ms, more or less what one round differs
+   from the next. Every drawing here is 60 Hz frames: the Recent Files list
+   opened for the first time takes four or six of them (65 and 95).
+
+3. In the main window, 1366 x 740: 100,000 lines on 100 layers, whole, in
+   sheets of one viewport, of four, of one clipped by a circle and by closed
+   polylines of 100, 1,000 and 10,000 vertices.
+
+                                              CPU       GPU
+     a sheet panned
+       one viewport                          17.1      16.7
+       four                                  55.7      17.2
+       clipped by a circle                   17.5      16.7
+       by 100, 1,000 vertices          17.2, 17.6      16.7
+       by 10,000 vertices                    19.4      16.7
+     a tab chosen, until it is painted
+       the sheet's, the first time     144 to 200  196 to 304
+       again                            74 to 124   84 to 121
+       Model's                          91 to 106  105 to 123
+     a viewport selected               175 to 184 167 to 178
+     a layer frozen in the viewport from
+       the Layers palette
+       the call, one viewport               296.2     295.4
+       painted, one viewport                347.8     356.9
+       painted, four                        389.4     445.2
+
+   Without a window the same freezing takes 0.05, and the picture after it
+   the same as any other, 15.5 with one viewport and 54.5 with four; so with
+   50 layers at once. A profile of the palette's call: four fifths fill the
+   palette again whole, its hundred rows with their icons and lists. The same
+   is done after any other change of a layer.
+
+4. Sheets of many viewports, each clipped by a circle, over 1,000 lines:
+
+                                              CPU       GPU
+     panned, 10 viewports                     8.0      16.7
+     50                                      11.2      22.4
+     200                                     27.0      74.2
+     one selected, painted: of 10            94.5      89.9
+     of 50                                   94.1     112.4
+     of 200                                  95.8     205.9
+     all 200 selected, painted              139.0     296.4
+
+   The call of one is 65 in the three: looking for the pair of each viewport
+   among the sheet's objects does not show.
+
+5. Sheets of a template, without a window:
+
+                                           ours,     a DWG of 100,000 lines
+                                           7 sheets  with 21 sheets
+     read                                     2.4       166.8
+     the pictures of all                      3.0      2125
+     one picture                              0.45      106.1
+     one sheet brought                        0.26       18.3
+
+   They are read and painted in the background, but the dialog waits for all
+   the pictures.
+
+The floor is held: on the GPU a sheet follows the screen, and on the CPU one
+of four viewports of a usual drawing takes a fifth more than the model.
+
+Slow, for the maintainer to decide:
+  a. any change of a layer, with the palette open and 100 layers, 0.3 s; it
+     was so before the layouts. Filling again only the rows that changed
+     would leave little of it;
+  b. 200 clipped viewports in one sheet, 74 ms a frame on the GPU, more than
+     on the CPU. Few drawings have them;
+  c. four viewports of 100,000 objects on the CPU alone, 52 ms a frame;
+  d. the pictures of a large drawing with many sheets, 2 s before the dialog
+     of Template opens.
+
+Scripts (kept on this machine), sha256:
+  ly_fixtures.py  cc5342bc5080ecc7235a991509be0d1eb878b2c9a392d0c13a2a419a683445a1
+  ly_core.py      7fb1437ec979e5671f6bdd0a2c8edd1e83c08b1efd76ac39dd61af9cf4e580e3
+  ly_window.py    f532f538d9c662bbdffdf692264510dcb128260df92fc536b5e65ca3c7b5a8e3
