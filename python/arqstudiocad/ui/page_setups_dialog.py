@@ -39,6 +39,7 @@ from arqstudiocad.page_setups import (
 )
 from arqstudiocad.plan_kinds import kind_of, kinds_for, renumbered
 from arqstudiocad.sheet_templates import SheetAsked, change_kinds, kinds_kept, of_its_kind
+from arqstudiocad.title_placing import follow_papers, room_on, viewports_out
 from arqstudiocad.ui.background import QtWorker
 from arqstudiocad.ui.dialog_look import Check, Choice, Fieldset, dialog_sheet
 from arqstudiocad.ui.page_import_dialog import PageImportDialog
@@ -390,25 +391,31 @@ class PageSetupsDialog(QDialog):
 
     def do(self, chosen: str, said: str, *changes: Change) -> None:
         """Does them, says what came of it and shows ``chosen``."""
-        before = {each.id: each for each in self._document.layouts}
-        if self._step(changes):
+        before = {each.id: room_on(self._document, each) for each in self._document.layouts}
+        follow = partial(follow_papers, self._tools.templates)
+        if self._step((*changes, follow)):
             self._came_of(before, said)
             self._fill(chosen)
 
-    def _came_of(self, before: dict[int, CadLayout], said: str) -> None:
-        """Looks for viewports that another paper cuts (C4)."""
-        self._cut, count = {}, 0
-        for now in self._document.layouts:
-            was = before.get(now.id)
-            if was is None or was.printable is None or _same(was.printable, now.printable):
+    def _came_of(self, before: dict[int, CadBounds2 | None], said: str) -> None:
+        """Looks for viewports that another paper cuts (C4), or that a title
+        block is over."""
+        document = self._document
+        self._cut, count, titled = {}, 0, False
+        for now in document.layouts:
+            was, room = before.get(now.id), room_on(document, now)
+            if was is None or room is None or _same(was, room):
                 continue
-            if now.id == self._document.front_layout:
+            if now.id == document.front_layout:
                 self._tools.show_whole()
-            cut = len(self._document.viewports_cut(now.id))
+            cut = len(viewports_out(document, now))
             if cut:
-                self._cut[now.id] = was.printable
+                self._cut[now.id] = was
                 count += cut
-        if self._cut:
+                titled = titled or room != now.printable
+        if self._cut and titled:
+            said = tr("Viewports over the title block or out of its frame: {count}.", count=count)
+        elif self._cut:
             said = (
                 tr("1 viewport is partly out of what is printed.")
                 if count == 1
@@ -590,7 +597,8 @@ class PageSetupsDialog(QDialog):
 
 
 def _fit_in(layout: int, was: CadBounds2, document: CadDocument) -> CadChangeSet:
-    return document.fit_viewports(layout, was)
+    sheet = next(each for each in document.layouts if each.id == layout)
+    return document.fit_viewports(layout, was, room_on(document, sheet))
 
 
 def _same(one: CadBounds2, other: CadBounds2 | None) -> bool:

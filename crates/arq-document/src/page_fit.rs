@@ -63,13 +63,19 @@ impl Document {
     /// as they were in `before`, what was printed of another: each moved,
     /// with what it shows, and trimmed around its middle, at the scale it
     /// had. One clipped to an object, whose edge that is, is only moved, and
-    /// the object with it.
-    pub fn fit_viewports(&mut self, id: LayoutId, before: Bounds2) -> DocumentResult<()> {
+    /// the object with it. `into` is the part of the paper they fill, when
+    /// it is not all that is printed.
+    pub fn fit_viewports(
+        &mut self,
+        id: LayoutId,
+        before: Bounds2,
+        into: Option<Bounds2>,
+    ) -> DocumentResult<()> {
         let page = self
             .layout(id)
             .ok_or(DocumentError::LayoutNotFound(id))?
             .page;
-        let Some(room) = page.printable() else {
+        let Some(room) = into.or_else(|| page.printable()) else {
             return Ok(());
         };
         if !(before.width() > 0.0 && before.height() > 0.0) {

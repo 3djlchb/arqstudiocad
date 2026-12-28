@@ -9,7 +9,7 @@ import pytest
 from PySide6.QtWidgets import QDialog
 from pytestqt.qtbot import QtBot
 from test_commands import FakeUi, harness
-from test_own_templates import answers, edits, group_of, office, pick
+from test_own_templates import answers, drafting, edits, group_of, office, pick
 from test_page_setups import World
 from test_plot_window import choose, of
 
@@ -31,7 +31,8 @@ from arqstudiocad.plan_kinds import (
     title_of,
     usual_kinds,
 )
-from arqstudiocad.sheet_templates import SheetTemplate, SheetTemplates, TemplateDraft, opened
+from arqstudiocad.sheet_templates import SheetTemplate, SheetTemplates, opened
+from arqstudiocad.template_draft import TemplateDraft
 from arqstudiocad.ui.dialog_look import Choice
 from arqstudiocad.ui.plan_kinds_dialog import PlanKindsDialog, choose_kind, fill_kinds
 from arqstudiocad.ui.sheet_template_editor import SheetTemplateEditor
@@ -277,7 +278,7 @@ def test_the_kinds_are_changed_from_there(
 ) -> None:
     world = World(tmp_path)
     document, templates = world.document, world.templates
-    draft = TemplateDraft(world.application, "Office", DEFAULT_PAPER)
+    draft = TemplateDraft(drafting(world.application), "Office", DEFAULT_PAPER)
     draft.set_kind(ARCHITECTURE)
     templates.save(draft.document, "Office")
     draft.close()
@@ -383,7 +384,7 @@ def test_new_sheets_and_copies_are_numbered(tmp_path: Path) -> None:
     h.runner.context.sheet_templates = folder
     document = h.session.new_document()
     document.set_scale_unit(6)
-    draft = TemplateDraft(h.session.app, "Office", DEFAULT_PAPER)
+    draft = TemplateDraft(drafting(h.session.app), "Office", DEFAULT_PAPER)
     draft.set_kind(ARCHITECTURE)
     template: SheetTemplate = SheetTemplates(folder).save(draft.document, "Office")
     draft.close()

@@ -28,16 +28,18 @@ HEADER, AROUND = 34, 10
 
 class PlotSide(QWidget):
     """The view of a sheet, with its bars. ``remedies`` are what may be done
-    about what is said: the name of each and what it does."""
+    about what is said: the name of each and what it does. ``make`` makes the
+    view."""
 
     def __init__(
         self,
         look: PlotLook,
         remedies: Mapping[Remedy, tuple[str, Callable[[], object]]],
         parent: QWidget | None = None,
+        make: Callable[[PlotLook, QWidget], PlotView] = PlotView,
     ) -> None:
         super().__init__(parent)
-        self.view = PlotView(look, self)
+        self.view = make(look, self)
         right = QVBoxLayout(self)
         right.setContentsMargins(0, 0, 0, 0)
         right.setSpacing(0)

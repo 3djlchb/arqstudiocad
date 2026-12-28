@@ -13,7 +13,7 @@ from arqstudiocad.i18n import current_language, tr
 from arqstudiocad.layout_making import page_text
 from arqstudiocad.layout_viewports import front_layout
 from arqstudiocad.page_setups import PageAsked, PageTools
-from arqstudiocad.paths import sheet_template
+from arqstudiocad.paths import sheet_template, title_blocks_template
 from arqstudiocad.plot_styles import sheet_of
 from arqstudiocad.sheet_templates import SheetAsked, SheetTemplates, TemplateTools
 
@@ -62,7 +62,10 @@ def _tools(ctx: CommandContext, document: CadDocument, sheet: CadLayout) -> Page
         read=session.app.open_document,
         let_go=lambda source: session.app.close_document(source.id),
         templates=TemplateTools(
-            session.app, SheetTemplates(ctx.sheet_templates), sheet_template(current_language())
+            session.app,
+            SheetTemplates(ctx.sheet_templates),
+            sheet_template(current_language()),
+            title_blocks_template(current_language()),
         ),
     )
 

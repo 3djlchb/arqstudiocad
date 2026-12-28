@@ -321,6 +321,8 @@ impl Document {
         self.set_sheet_template(made, template.as_deref())?;
         let kind = self.sheet_kind(id);
         self.set_sheet_kind(made, kind.as_ref())?;
+        let title = self.sheet_title(id);
+        self.set_sheet_title(made, title.as_deref())?;
         Ok(Brought {
             id: made,
             left_out: done?,
@@ -397,6 +399,7 @@ impl Document {
         }
         self.set_sheet_template(made, source.sheet_template(id).as_deref())?;
         self.set_sheet_kind(made, source.sheet_kind(id).as_ref())?;
+        self.set_sheet_title(made, source.sheet_title(id).as_deref())?;
         Ok(Brought { id: made, left_out })
     }
 
