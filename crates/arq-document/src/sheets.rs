@@ -488,6 +488,8 @@ fn give_first_page(layout: &mut CodecLayout, inches: bool) {
 /// Writes `page` as a page setup says it: the paper upright, and the
 /// drawing turned on it when it lies down.
 fn put_page(layout: &mut CodecLayout, kept: &Layout, page: PageSetup) {
+    // As it is before its paper is another, which tells it.
+    let unit = crate::layouts::sheet_unit(layout);
     let (width, height) = page.size;
     let turned = width > height;
     let upright = if turned {
@@ -508,7 +510,6 @@ fn put_page(layout: &mut CodecLayout, kept: &Layout, page: PageSetup) {
         None => format!("UserDefinedMetric_({:.2}_x_{:.2}MM)", upright.0, upright.1),
     };
     // The paper on the sheet, as the drawing's limits say it.
-    let unit = crate::layouts::sheet_unit(layout);
     let (origin_x, origin_y) = (layout.plot_origin_x, layout.plot_origin_y);
     let by_margins = |m: [f64; 4]| ((-m[0] - origin_x) / unit, (-m[1] - origin_y) / unit);
     let near = |a: Point2, (x, y): (f64, f64)| {

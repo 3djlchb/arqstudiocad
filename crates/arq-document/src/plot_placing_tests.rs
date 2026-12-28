@@ -322,3 +322,26 @@ fn an_impossible_placing_changes_nothing() {
     );
     assert_eq!(doc.layout(id).unwrap(), before);
 }
+
+#[test]
+fn another_paper_is_measured_as_the_one_before() {
+    let (mut doc, id) = sheet();
+    // Its page says 1:2 of what is in the window, not of the sheet.
+    let way = PlotPlacing {
+        area: WINDOWED(),
+        scale: PlotScale::Ratio(0.5),
+        ..PlotPlacing::default()
+    };
+    doc.set_plot_setup(id, "", PlotOptions::default(), Some(&way))
+        .unwrap();
+    let page = PageSetup {
+        size: (594.0, 420.0),
+        ..A3
+    };
+    doc.set_page(id, page).unwrap();
+    and_saved(&doc, |doc, how| {
+        let now = doc.layout(id).unwrap().page;
+        assert_eq!((now.unit, rounded(now.placing)), (1.0, way), "{how}");
+        assert_eq!(now.paper.unwrap().width(), 594.0, "{how}");
+    });
+}
