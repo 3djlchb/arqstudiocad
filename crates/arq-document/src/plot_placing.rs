@@ -16,12 +16,12 @@ use crate::layouts::{LayoutId, Page, base_unit, sheet_unit, turn_of};
 use crate::plot_options::PlotOptions;
 
 /// What is plotted (code 74).
-const EXTENTS: i16 = 1;
+pub(crate) const EXTENTS: i16 = 1;
 pub(crate) const WINDOW: i16 = 4;
 pub(crate) const LAYOUT: i16 = 5;
 /// The scales with a number of their own (code 75): to fit, none, 1:1.
-const TO_FIT: i16 = 0;
-const CUSTOM: i16 = 1;
+pub(crate) const TO_FIT: i16 = 0;
+pub(crate) const CUSTOM: i16 = 1;
 pub(crate) const ONE_TO_ONE: i16 = 16;
 /// How many millimetres two places may differ by and be the same.
 const SAME: f64 = 0.01;
@@ -35,6 +35,8 @@ pub enum PlotArea {
     Extents,
     /// What is inside this box of the sheet, and nothing else.
     Window(Bounds2),
+    /// What the screen shows of model space; of a sheet, its extents.
+    Display,
 }
 
 /// How large it is plotted.
@@ -188,7 +190,7 @@ pub(crate) fn read_placing(
 }
 
 /// The window a page setup plots, when it has a size.
-fn window_of(layout: &CodecLayout) -> Option<Bounds2> {
+pub(crate) fn window_of(layout: &CodecLayout) -> Option<Bounds2> {
     let from = Point2::new(layout.plot_window_min_x, layout.plot_window_min_y).ok()?;
     let to = Point2::new(layout.plot_window_max_x, layout.plot_window_max_y).ok()?;
     let window = Bounds2::new(from, to);
@@ -301,7 +303,7 @@ fn put_area(layout: &mut CodecLayout, page: &Page, placing: &PlotPlacing) {
         }
         let whole = placing.area == PlotArea::Layout;
         let window = match placing.area {
-            PlotArea::Extents => None,
+            PlotArea::Extents | PlotArea::Display => None,
             PlotArea::Window(window) => Some(window),
             PlotArea::Layout => page.paper,
         };

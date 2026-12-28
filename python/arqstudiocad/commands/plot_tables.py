@@ -16,7 +16,26 @@ from arqstudiocad.plotting import PlotLook
 
 
 def look_of(ctx: CommandContext, document: CadDocument) -> PlotLook:
-    return PlotLook(ctx.layout_paper(), ctx.lineweight_default(), ctx.linetype_glyphs(document))
+    return PlotLook(
+        ctx.layout_paper(),
+        ctx.lineweight_default(),
+        ctx.linetype_glyphs(document),
+        shown_of(ctx, document),
+    )
+
+
+def shown_of(
+    ctx: CommandContext, document: CadDocument
+) -> tuple[float, float, float, float] | None:
+    """What the screen shows of the model: as it is now when it is in front,
+    else as the drawing keeps it."""
+    view = None
+    if ctx.ui is not None and document.front_layout is None:
+        view = ctx.ui.view(document)
+    if view is None:
+        return document.model_shown
+    _, (x, y), height, width = view.frame()
+    return x - width / 2, y - height / 2, x + width / 2, y + height / 2
 
 
 def table_tools(ctx: CommandContext, document: CadDocument, sheet: CadLayout | None) -> TableTools:
@@ -53,4 +72,4 @@ def manage_tables(ctx: CommandContext, ui: UiServices) -> None:
         ctx.message(said)
 
 
-__all__ = ["look_of", "manage_tables", "table_tools"]
+__all__ = ["look_of", "manage_tables", "shown_of", "table_tools"]

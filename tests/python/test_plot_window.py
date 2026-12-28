@@ -4,7 +4,7 @@ and the window, its fields and its view (ADR 0074 D1)."""
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 import pytest
 from PySide6.QtCore import QPoint, QPointF, QSettings, Qt
@@ -26,7 +26,14 @@ from arqstudiocad.plot_asking import (
 )
 from arqstudiocad.plot_styles import PlotStyleLibrary
 from arqstudiocad.plot_table_tools import TableTools
-from arqstudiocad.plotting import PlotLook, PlotSettings, is_kept, keep, page_settings
+from arqstudiocad.plotting import (
+    PlotLook,
+    PlotSettings,
+    is_kept,
+    keep,
+    page_settings,
+    sheets_of,
+)
 from arqstudiocad.ui import plot_dialog
 from arqstudiocad.ui.plot_dialog import PlotDialog
 from arqstudiocad.ui.qt_services import QtUiServices
@@ -35,7 +42,7 @@ A4 = (297.0, 210.0)
 
 
 def of(document: CadDocument, layout: int) -> CadLayout:
-    return next(each for each in document.layouts if each.id == layout)
+    return next(each for each in sheets_of(document) if each.id == layout)
 
 
 def made(tmp_path: Path) -> tuple[Harness, FakeUi, CadDocument, int]:
@@ -164,11 +171,7 @@ def test_the_window_may_change_the_drawing_meanwhile(tmp_path: Path) -> None:
     assert {each.plot_styles for each in document.layouts} == {"grayscale.ctb"}
 
 
-def test_only_a_layout_is_plotted(tmp_path: Path) -> None:
-    h, ui, document, _ = made(tmp_path)
-    h.session.show_layout(document, None)
-    h.run("PLOT")
-    assert ui.asked == [] and "The model is not plotted yet" in h.messages()[-1]
+def test_without_windows_it_is_asked() -> None:
     typed = harness()
     drawn(typed.session.new_document())
     typed.run("PLOT")
@@ -224,6 +227,9 @@ class Tools:
         self.everywhere: list[str] = []
         self.renamed: list[tuple[str, str]] = []
         self.told = 0
+        #: What is answered when the model's unit is asked, and how often.
+        self.unit: int | Literal["units"] | None = None
+        self.asked = 0
 
     def of(self, document: CadDocument, layout: int) -> PlotTools:
         def keeps(sheet: int, how: PlotSettings) -> str:
@@ -248,7 +254,14 @@ class Tools:
         styles = TableTools(
             document, layout, self.tables, look, told, renamed, lambda name: name, everywhere
         )
-        return PlotTools(styles, keeps, adds)
+
+        def asks() -> int | Literal["units"] | None:
+            self.asked += 1
+            if isinstance(self.unit, int):
+                document.set_scale_unit(self.unit)
+            return self.unit
+
+        return PlotTools(styles, keeps, adds, asks)
 
 
 def window(
@@ -593,6 +606,8 @@ def test_a_tab_is_plotted_from_its_menu(
     monkeypatch.setattr(main.runner.context.ui, "plot", plot)
     menu_of(main, tabs, 2)["Plot…"].trigger()
     assert asked == ["B"] and space.front == document.layouts[1].id
+    menu_of(main, tabs, tabs.ids.index(None))["Plot…"].trigger()
+    assert asked == ["B", "Model"] and space.front is None
     keys = main.command_actions["PLOT"].shortcut().toString()
     assert keys == "Ctrl+P"
 

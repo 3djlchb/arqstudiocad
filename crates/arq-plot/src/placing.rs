@@ -101,7 +101,7 @@ pub(crate) fn place(sheet: &SheetScene, setup: &PlotSetup) -> Result<Placed, Plo
     let whole = setup.area == PlotArea::Layout;
     let area = match setup.area {
         PlotArea::Layout => setup.on_sheet.or(page.paper).ok_or(PlotProblem::Nothing)?,
-        PlotArea::Extents => drawn(sheet).ok_or(PlotProblem::Nothing)?,
+        PlotArea::Extents | PlotArea::Display => drawn(sheet).ok_or(PlotProblem::Nothing)?,
         PlotArea::Window(area) => area,
     };
     // The sheet's paper onto the paper, corner on corner; anything else in

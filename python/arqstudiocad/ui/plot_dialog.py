@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
 from arqstudiocad.core import CadDocument, CadLayout, CadPlotStyles, CadPlottedSheet
 from arqstudiocad.i18n import tr
 from arqstudiocad.layout_making import DEFAULT_PAPER, page_text, paper_name
+from arqstudiocad.model_plotting import model_scale_text, model_scales
 from arqstudiocad.page_setups import find_setup
 from arqstudiocad.plot_asking import (
     PlotAnswer,
@@ -37,8 +38,10 @@ from arqstudiocad.plot_styles import sheet_of
 from arqstudiocad.plotting import (
     PlotSettings,
     alike,
+    name_of,
     page_settings,
     preview,
+    sheets_of,
     suggested_path,
     typed_path,
 )
@@ -68,7 +71,7 @@ class PlotDialog(QDialog):
     ) -> None:
         super().__init__(parent)
         self.setObjectName("plot_dialog")
-        self.setWindowTitle(tr("Plot - {name}", name=sheet.name))
+        self.setWindowTitle(tr("Plot - {name}", name=name_of(sheet)))
         self.setStyleSheet(dialog_sheet(self.palette(), self.fontMetrics().height()))
         self._document, self._sheet, self._tools = document, sheet, tools
         self._path = draft.path
@@ -88,6 +91,11 @@ class PlotDialog(QDialog):
         #: The page setup each sheet was given here, or has, and what it says.
         self._given: dict[int, tuple[str, PlotSettings]] = {}
         self.fields = PlotFields(sheet, self._usual, tools.styles.tables, draft.settings, self)
+        self.fields.model_scales = lambda: model_scales(document)
+        self.fields.model_scale_text = lambda scale: model_scale_text(document, scale)
+        self.fields.unit_known = self._unit_known
+        self.fields.shown_box = look.shown
+        self.fields.refresh()
         self.setups = SetupGroup(document, self)
         self.setups.chosen.connect(self._use_setup)
         self.setups.add_wanted.connect(self._add_setup)
@@ -114,6 +122,8 @@ class PlotDialog(QDialog):
                     tr("Use {name}", name=MONOCHROME),
                     lambda: self.fields.change(plot_styles=MONOCHROME),
                 ),
+                # Which one is said with the notice.
+                "scale": ("", self._use_best_scale),
                 "fit": (
                     tr("Fit to the paper"),
                     lambda: self.fields.change(scale=None, offset=None),
@@ -144,6 +154,7 @@ class PlotDialog(QDialog):
         self.fields.say(self.fields.table_note())
         self.enlarge(draft.enlarged)
         self.unfold(draft.sheets is not None)
+        self._name_buttons()
         if self.unfolded:
             self._widen(WIDTH)
         self.make.setFocus()
@@ -210,7 +221,7 @@ class PlotDialog(QDialog):
         self.said = QLabel(self)
         self.said.setWordWrap(True)
         row.addWidget(self.said, 1)
-        self.apply = QPushButton(tr("Apply to layout"), self)
+        self.apply = QPushButton(self)
         self.apply.clicked.connect(self._apply)
         self.larger = QPushButton(self)
         self.larger.clicked.connect(lambda: self.enlarge(not self.enlarged))
@@ -319,12 +330,12 @@ class PlotDialog(QDialog):
         if not self.unfolded:
             return [self._sheet]
         ticked = self.sheets.ticked
-        return [each for each in self._document.layouts if each.id in ticked]
+        return [each for each in sheets_of(self._document) if each.id in ticked]
 
     def _said_of(self, layout: int) -> tuple[str, bool]:
         """How the sheet of ``layout`` is plotted, and whether its table is
         missing."""
-        sheet = next(each for each in self._document.layouts if each.id == layout)
+        sheet = next(each for each in sheets_of(self._document) if each.id == layout)
         how = self._others.get(layout) or page_settings(sheet)
         if layout == self._sheet.id:
             how = self.fields.settings
@@ -339,11 +350,41 @@ class PlotDialog(QDialog):
             return
         self._others[self._sheet.id] = self.fields.settings
         self._sheet, self._placed = sheet, None
-        self.setWindowTitle(tr("Plot - {name}", name=sheet.name))
+        self.setWindowTitle(tr("Plot - {name}", name=name_of(sheet)))
         self.desk.sheet_is(layout)
         how = self._others.pop(layout, None) or page_settings(sheet)
         self.fields.show_sheet(sheet, self._usual, how)
+        self._name_buttons()
         self._changed()
+
+    def _name_buttons(self) -> None:
+        model = self._sheet.is_model
+        self.apply.setText(tr("Apply to the model") if model else tr("Apply to layout"))
+
+    # The model's scale
+
+    def _unit_known(self, asks: bool) -> bool:
+        """Whether it is known how long the model's unit is; when it is not
+        and ``asks``, it is asked, and all is measured again."""
+        if self._document.model_unit is not None or not asks:
+            return self._document.model_unit is not None
+        answer = self._tools.ask_unit()
+        if answer == "units":
+            self.answer = "units", self.draft
+            self.accept()
+        if not isinstance(answer, int):
+            return False
+        self._sheet = self._document.model_layout
+        self.fields.place(self._sheet)
+        self._table = None
+        return True
+
+    def _use_best_scale(self) -> None:
+        """The largest scale at which the model fits."""
+        best = self.fields.best_scale()
+        if best is not None and self._unit_known(True):
+            best = self.fields.best_scale() or best
+            self.fields.change(scale=best[1], offset=None)
 
     # The page setups
 
@@ -356,10 +397,13 @@ class PlotDialog(QDialog):
         return name if how is not None and alike(how, self.fields.settings) else ""
 
     def _use_setup(self, name: str) -> None:
-        setup = find_setup(self._document, name) if name else None
+        document, model = self._document, self._sheet.is_model
+        setup = find_setup(document, name, of_model=True) if name and model else None
+        if setup is None and name:
+            setup = find_setup(document, name)
         if setup is None:
             self._given[self._sheet.id] = "", self.fields.settings
-            self.setups.follow("")
+            self.setups.follow("", model)
             return
         how = as_setup(setup, self._sheet, self._usual, self.fields.settings)
         self._given[self._sheet.id] = setup.name, how
@@ -367,13 +411,17 @@ class PlotDialog(QDialog):
 
     def _add_setup(self) -> None:
         paper = paper_name(self.fields.page) or tr("another paper")
-        asked = SetupNameDialog(self._document, tr("Plot on {paper}", paper=paper), self)
+        model = self._sheet.is_model
+        suggested = (
+            tr("Model on {paper}", paper=paper) if model else tr("Plot on {paper}", paper=paper)
+        )
+        asked = SetupNameDialog(self._document, suggested, self, model)
 
         def keep() -> None:
             how = self.fields.settings
             said = self._tools.add_setup(self._sheet.id, asked.name, how)
             self._given[self._sheet.id] = asked.name, how
-            self.setups.follow(self._setup())
+            self.setups.follow(self._setup(), model)
             self.said.setText(said)
 
         run(asked, keep)
@@ -386,7 +434,7 @@ class PlotDialog(QDialog):
 
     def _follow(self) -> None:
         """Has the view show what is chosen."""
-        self.setups.follow(self._setup())
+        self.setups.follow(self._setup(), self._sheet.is_model)
         self.sheets.refresh()
         how, edited = self.fields.settings, self.desk.edited
         found = edited
@@ -408,7 +456,7 @@ class PlotDialog(QDialog):
     def _say(self) -> None:
         """How it comes out, and what to know of it."""
         paper, placed = page_text(self.fields.page), self._placed
-        header = paper if placed is None else f"{paper} · {size_text(placed.scale)}"
+        header = paper if placed is None else f"{paper} · {self._scale_text(placed.scale)}"
         warned = notice(
             self._document,
             self._sheet,
@@ -419,7 +467,20 @@ class PlotDialog(QDialog):
         )
         text = self._problem or ("" if warned is None else warned.text)
         remedies = () if self._problem or warned is None else warned.remedies
+        best = self.fields.best_scale() if "scale" in remedies else None
+        if best is not None:
+            self.side.remedies["scale"].setText(tr("Use {name}", name=best[0]))
+        elif "scale" in remedies:
+            remedies = tuple(each for each in remedies if each != "scale")
         self.side.say(header, text, remedies)
+
+    def _scale_text(self, scale: float) -> str:
+        """How large it comes out."""
+        if not self._sheet.is_model:
+            return size_text(scale)
+        if self._document.model_unit is None:
+            return tr("fitted to the paper")
+        return model_scale_text(self._document, scale)
 
     # What its buttons do
 
@@ -454,7 +515,7 @@ class PlotDialog(QDialog):
 
     def _make(self) -> None:
         draft = self.draft
-        names = [each.name for each in self._plotted()]
+        names = [name_of(each) for each in self._plotted()]
         there = [
             p for p in files_of(draft.path, names, self.sheets.apart.isChecked()) if p.exists()
         ]

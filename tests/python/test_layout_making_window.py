@@ -170,8 +170,14 @@ def test_the_menu_of_a_tab(qtbot: QtBot, tmp_path: Path) -> None:
     menu_of(window, tabs, 2)["Rename"].trigger()
     assert tabs.field is not None and tabs.field.text() == "B"
     tabs.name(None)
-    # Of Model's, or beside the tabs: what makes one.
-    assert len(menu_of(window, tabs, 0)) == 3 == len(menu_of(window, tabs, 9))
+    # Of Model's, or beside the tabs: what makes one, and plotting the model.
+    for index in (0, 9):
+        assert [text.replace("&", "") for text in menu_of(window, tabs, index)] == [
+            "New Layout",
+            "Layout from Template…",
+            "Plot…",
+            "Previous Tab",
+        ]
 
 
 def test_the_last_one_is_not_deleted(qtbot: QtBot, tmp_path: Path) -> None:

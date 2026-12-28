@@ -24,6 +24,7 @@ from arqstudiocad.commands.plot_styles import outcome_text
 from arqstudiocad.core import CadDocument, CadLayout, CadPlottedSheet
 from arqstudiocad.i18n import tr
 from arqstudiocad.layout_making import GivenPaper, paper_name
+from arqstudiocad.model_plotting import fitting
 from arqstudiocad.plot_sheets import box_of
 from arqstudiocad.plot_styles import PlotStyleLibrary
 from arqstudiocad.plotting import PlotSettings, scale_text
@@ -48,7 +49,12 @@ type Box = tuple[float, float, float, float]
 
 def area_names() -> dict[str, str]:
     """What of a sheet may be plotted, by its name in the settings."""
-    return {"layout": tr("Layout"), "extents": tr("Extents"), "window": tr("Window")}
+    return {
+        "layout": tr("Layout"),
+        "extents": tr("Extents"),
+        "display": tr("Display"),
+        "window": tr("Window"),
+    }
 
 
 def paper_names() -> list[str]:
@@ -84,8 +90,17 @@ class PlotFields(QWidget):
         super().__init__(parent)
         self._tables = tables
         self.settings = settings
+        #: The scales offered for the model, by name, and how one is said;
+        #: whose window gives them.
+        self.model_scales: Callable[[], list[tuple[str, float]]] = list
+        self.model_scale_text: Callable[[float], str] = scale_text
+        #: Whether it is known how long the model's unit is, asking for it.
+        self.unit_known: Callable[[bool], bool] = lambda _asks: True
+        #: What the screen shows of the model.
+        self.shown_box: Box | None = None
         #: The sheet's own paper.
         self.own = sheet.paper_size or usual[0]
+        self._usual = usual
         self.place(sheet)
         self._extents: Box | None = None
         self._scale = settings.scale or 1.0
@@ -134,6 +149,9 @@ class PlotFields(QWidget):
         """Where the paper of ``sheet`` is on it, and its unit."""
         self._sheet_box = box_of(sheet, self.own)
         self._unit = sheet.unit
+        self.of_model = sheet.is_model
+        #: What of the page stays free, by itself.
+        self.own_margins = self._usual[1] if sheet.paper_size is None else sheet.margins
 
     def fit_widths(self, window: QWidget, *more: QWidget) -> None:
         """Gives the groups of ``window`` one column of labels, and the fields
@@ -191,8 +209,6 @@ class PlotFields(QWidget):
     def _area_group(self) -> Fieldset:
         group = Fieldset(tr("Plot area"), self)
         self.area = Choice("plot.area", self)
-        for key, name in area_names().items():
-            self.area.addItem(name, key)
         self.area.activated.connect(self._choose_area)
         group.field(tr("Plot"), self.area)
         #: The box plotted: from X and Y, to X and Y.
@@ -356,12 +372,21 @@ class PlotFields(QWidget):
     def _choose_fit(self, on: bool) -> None:
         if on:
             self.change(scale=None, offset=None)
-        else:
+        elif not self.of_model:
             self.change(scale=1.0)
+        elif self.unit_known(True):
+            best = self.best_scale()
+            self.change(scale=self._now() if best is None else best[1])
+        else:
+            self.refresh()
 
     def _choose_scale(self, index: int) -> None:
         scale = self.scale.itemData(index)
-        if scale is not None:
+        if scale is None:
+            return
+        if self.of_model and not self.unit_known(True):
+            self.refresh()
+        else:
             self.change(scale=scale)
 
     def _write_scale(self) -> None:
@@ -385,7 +410,9 @@ class PlotFields(QWidget):
         area = self.settings.area
         if area == "layout":
             return self._sheet_box
-        return self._extents if area == "extents" else area
+        if area == "display" and self.shown_box is not None:
+            return self.shown_box
+        return self._extents if isinstance(area, str) else area
 
     @property
     def plotted_size(self) -> tuple[float, float] | None:
@@ -394,6 +421,17 @@ class PlotFields(QWidget):
         if box is None:
             return None
         return (box[2] - box[0]) * self._unit, (box[3] - box[1]) * self._unit
+
+    @property
+    def room(self) -> tuple[float, float]:
+        """How much of the paper a part of a sheet, or the model, has."""
+        left, bottom, right, top = self.settings.margins or self.own_margins
+        return self.page[0] - left - right, self.page[1] - bottom - top
+
+    def best_scale(self) -> tuple[str, float] | None:
+        """The largest scale offered at which the model fits, and its name."""
+        size = self.plotted_size
+        return None if size is None else fitting(self.model_scales(), size, self.room)
 
     def show_placed(self, placed: CadPlottedSheet | None, extents: Box | None) -> None:
         """How it came out: the scale it has when it is fitted."""
@@ -411,6 +449,7 @@ class PlotFields(QWidget):
         self.upside_down.setChecked(how.upside_down)
         self._fill_tables()
         window = not isinstance(how.area, str)
+        self._fill_areas()
         self.area.setCurrentIndex(self.area.findData("window" if window else how.area))
         box = self.plotted_box
         for number, field in enumerate(self.box):
@@ -426,13 +465,23 @@ class PlotFields(QWidget):
         self.lineweights.setChecked(how.lineweights or how.styled)
         self.lineweights.setEnabled(not how.styled)
         self.scaled.setChecked(how.scale_lineweights)
-        self.scaled.setEnabled(abs(self._now() - 1.0) > SAME)
+        self.scaled.setEnabled(not self.of_model and abs(self._now() - 1.0) > SAME)
         self.styled.setChecked(how.styled)
         self.transparency.setChecked(how.transparency)
 
     def _now(self) -> float:
         """The scale it comes out at."""
         return self._scale if self.settings.scale is None else self.settings.scale
+
+    def _fill_areas(self) -> None:
+        """The model has no sheet, and a sheet is not seen in part."""
+        missing = "layout" if self.of_model else "display"
+        if self.area.count() and self.area.findData(missing) < 0:
+            return
+        self.area.clear()
+        for key, name in area_names().items():
+            if key != missing:
+                self.area.addItem(name, key)
 
     def _fill_papers(self) -> None:
         name = paper_name(self.page)
@@ -490,12 +539,18 @@ class PlotFields(QWidget):
     def _fill_scales(self) -> None:
         now = self._now()
         self.scale.clear()
-        listed = [scale for scale in SCALES if abs(scale - now) <= SAME * now]
+        if self.of_model:
+            offered, said = self.model_scales(), self.model_scale_text
+        else:
+            offered, said = [(scale_text(scale), scale) for scale in SCALES], scale_text
+        listed = [scale for _, scale in offered if abs(scale - now) <= SAME * now]
         if not listed:
-            self.scale.addItem(scale_text(now), None)
-        for scale in SCALES:
-            self.scale.addItem(scale_text(scale), scale)
+            known = not self.of_model or self.unit_known(False)
+            self.scale.addItem(said(now) if known else "", None)
+        for name, scale in offered:
+            self.scale.addItem(name, scale)
         self.scale.setCurrentIndex(self.scale.findData(listed[0]) if listed else 0)
+        self.each.setEnabled(not self.of_model or self.unit_known(False))
         show_number(self.each, 1.0 / now)
 
 

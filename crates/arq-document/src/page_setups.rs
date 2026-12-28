@@ -49,7 +49,7 @@ pub struct GivenSetup {
 impl Document {
     /// The drawing's page setups for sheets, by their names, each as a
     /// layout with its page and nothing on it. Those for model space are
-    /// left out.
+    /// apart ([`model_page_setups`](Self::model_page_setups)).
     pub fn page_setups(&self) -> Vec<Layout> {
         let mut found: Vec<Layout> = self
             .codec_setups()
@@ -66,7 +66,7 @@ impl Document {
         read_layout(&layout, self.plot_options(&layout))
     }
 
-    fn codec_setups(&self) -> impl Iterator<Item = (&str, &PlotSettings)> {
+    pub(crate) fn codec_setups(&self) -> impl Iterator<Item = (&str, &PlotSettings)> {
         let cad = self.cad();
         let list = self
             .setups_dictionary()
@@ -82,7 +82,7 @@ impl Document {
             })
     }
 
-    fn codec_setup(&self, name: &str) -> Option<&PlotSettings> {
+    pub(crate) fn codec_setup(&self, name: &str) -> Option<&PlotSettings> {
         self.codec_setups()
             .find(|(each, _)| same(each, name))
             .map(|(_, setup)| setup)
@@ -147,7 +147,12 @@ impl Document {
 
     /// Writes `layout`'s page setup in the list as `name`, in the place of
     /// `instead_of`.
-    fn put_codec_setup(&mut self, name: &str, layout: &CodecLayout, instead_of: Option<&str>) {
+    pub(crate) fn put_codec_setup(
+        &mut self,
+        name: &str,
+        layout: &CodecLayout,
+        instead_of: Option<&str>,
+    ) {
         let list = self.ensure_setups_dictionary();
         let cad = self.cad_mut();
         let mut setup = match cad.objects.get(&layout.handle) {
@@ -335,7 +340,7 @@ impl Document {
 }
 
 /// Whether two names are the same one, as the drawing compares them.
-fn same(a: &str, b: &str) -> bool {
+pub(crate) fn same(a: &str, b: &str) -> bool {
     a.to_lowercase() == b.to_lowercase()
 }
 
@@ -343,7 +348,7 @@ fn no_setup(name: &str) -> DocumentError {
     DocumentError::UnsupportedOperation(format!("there is no page setup {name:?}"))
 }
 
-fn check_setup_name(name: &str) -> DocumentResult<()> {
+pub(crate) fn check_setup_name(name: &str) -> DocumentResult<()> {
     if name.is_empty()
         || name.chars().count() > LONGEST_NAME
         || name.contains(|c: char| c.is_control() || FORBIDDEN.contains(&c))
@@ -355,7 +360,7 @@ fn check_setup_name(name: &str) -> DocumentResult<()> {
     Ok(())
 }
 
-fn check_given(given: &GivenSetup) -> DocumentResult<()> {
+pub(crate) fn check_given(given: &GivenSetup) -> DocumentResult<()> {
     check_page(given.page)?;
     check_table_name(given.plot_styles.trim())?;
     given.placing.check()
@@ -381,7 +386,7 @@ fn put_given(layout: &mut CodecLayout, given: &GivenSetup) {
 
 /// The page setup `setup` as that of a layout, which is read and written
 /// the same.
-fn as_layout(setup: &PlotSettings) -> CodecLayout {
+pub(crate) fn as_layout(setup: &PlotSettings) -> CodecLayout {
     let mut layout = CodecLayout::new(setup.page_name.as_str());
     layout.handle = setup.handle;
     layout.plot_page_name.clone_from(&setup.page_name);

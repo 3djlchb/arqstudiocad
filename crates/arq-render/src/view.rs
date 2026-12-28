@@ -136,6 +136,15 @@ impl View {
         )
     }
 
+    /// Where the target of a kept view is on this view's plane through the
+    /// origin: files measure from there what of the plane is plotted.
+    pub fn target_of(self, kept: KeptView) -> (f64, f64) {
+        self.middle_of(KeptView {
+            center: (0.0, 0.0),
+            ..kept
+        })
+    }
+
     /// How far the plan is turned, when this is the plan seen from above:
     /// 0 for the plan itself. `None` for any other direction.
     pub fn plan_turn(self) -> Option<f64> {

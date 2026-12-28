@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 
 from arqstudiocad.core import CadDocument
 from arqstudiocad.i18n import tr
+from arqstudiocad.plotting import name_of, sheets_of
 from arqstudiocad.ui.dialog_look import Check, Ticks, accent
 
 #: How wide it is, in pixels.
@@ -25,8 +26,8 @@ WIDTH = 210
 
 
 class SheetList(QWidget):
-    """The layouts of ``document``, those of ``ticked`` to be plotted and the
-    one of ``seen`` seen; ``said`` tells how each is plotted, and whether
+    """The layouts of ``document``, and its model, those of ``ticked`` to be
+    plotted and the one of ``seen`` seen; ``said`` tells how each is plotted, and whether
     something of it is missing."""
 
     #: Another sheet is to be seen: its layout.
@@ -69,10 +70,11 @@ class SheetList(QWidget):
             "QListWidget::item:selected { background: palette(mid); color: palette(text); }"
         )
         self.list.setAccessibleName(tr("Sheets to plot"))
-        for each in document.layouts:
+        for each in sheets_of(document):
             item = QListWidgetItem(self.list)
             item.setData(Qt.ItemDataRole.UserRole, each.id)
-            item.setData(Qt.ItemDataRole.UserRole + 1, each.name)
+            item.setData(Qt.ItemDataRole.UserRole + 1, name_of(each))
+            item.setData(Qt.ItemDataRole.UserRole + 2, each.is_model)
             item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
             on = each.id in ticked
             item.setCheckState(Qt.CheckState.Checked if on else Qt.CheckState.Unchecked)
@@ -95,6 +97,14 @@ class SheetList(QWidget):
     def _items(self) -> list[QListWidgetItem]:
         return [self.list.item(row) for row in range(self.list.count())]
 
+    def _sheets(self) -> list[QListWidgetItem]:
+        """The rows of the layouts, without the model's."""
+        return [item for item in self._items() if not item.data(Qt.ItemDataRole.UserRole + 2)]
+
+    def _say_all(self) -> None:
+        on, sheets = Qt.CheckState.Checked, self._sheets()
+        self.all.setChecked(bool(sheets) and all(item.checkState() == on for item in sheets))
+
     @property
     def ticked(self) -> tuple[int, ...]:
         """The layouts to plot, in their order."""
@@ -115,17 +125,17 @@ class SheetList(QWidget):
             brush = accent(self.palette()) if wrong else self.palette().text()
             item.setForeground(brush)
         self.list.blockSignals(False)
-        self.all.setChecked(len(self.ticked) == self.list.count())
+        self._say_all()
 
     def _tick_all(self, on: bool) -> None:
         self.list.blockSignals(True)
-        for item in self._items():
+        for item in self._sheets():
             item.setCheckState(Qt.CheckState.Checked if on else Qt.CheckState.Unchecked)
         self.list.blockSignals(False)
         self.changed.emit()
 
     def _ticked(self, _item: QListWidgetItem) -> None:
-        self.all.setChecked(len(self.ticked) == self.list.count())
+        self._say_all()
         self.changed.emit()
 
     def _chosen(self, now: QListWidgetItem | None, _before: QListWidgetItem | None) -> None:
