@@ -352,8 +352,15 @@
   "PLINE": [
     "POLILINEA"
   ],
+  "PLOT": [
+    "IMPRIMIR",
+    "TRAZAR"
+  ],
   "POINT": [
     "PUNTO"
+  ],
+  "PREVIEW": [
+    "PRESPREL"
   ],
   "PROPERTIES": [
     "PROPIEDADES"

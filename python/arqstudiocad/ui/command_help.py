@@ -103,6 +103,11 @@ def help_texts() -> dict[str, str]:
         "SAVE": tr("Saves the current drawing to its file."),
         "SAVEAS": tr("Saves a copy of the drawing under another name, folder or version."),
         "CLOSE": tr("Closes the current drawing, asking first if it has unsaved changes."),
+        "PLOT": tr(
+            "Makes a PDF of the layout: its paper, its plot styles, its scale and its place, "
+            "beside a view of how it comes out."
+        ),
+        "PREVIEW": tr("Shows the layout large, as it will be plotted, and plots it from there."),
         "UNDO": tr("Reverses the last action."),
         "REDO": tr("Restores the last action undone."),
         "LINE": tr(

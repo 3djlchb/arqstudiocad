@@ -32,6 +32,7 @@ from arqstudiocad.hatch_settings import Filling
 from arqstudiocad.layout_making import ChosenLayouts, GivenPaper, Picture
 from arqstudiocad.object_scales import ObjectScalesEdit
 from arqstudiocad.pattern_drafts import PatternDraft
+from arqstudiocad.plot_asking import PlotAnswer, PlotDraft, PlotTools
 from arqstudiocad.scale_lists import ScaleListEdit
 from arqstudiocad.tables import TableDialogState
 
@@ -406,6 +407,16 @@ class QuietUi:
     ) -> bool:
         self.asked.append(f"page of {layout.name}")
         return self.page_answer(show)
+
+    def plot(
+        self, document: CadDocument, sheet: CadLayout, draft: PlotDraft, tools: PlotTools
+    ) -> PlotAnswer | None:
+        self.asked.append(f"plot {sheet.name}")
+        return None
+
+    def open_file(self, path: Path) -> bool:
+        self.asked.append(f"open {path.name}")
+        return True
 
     def ask_scale_unit(self, document: CadDocument) -> int | Literal["units"] | None:
         self.asked.append("scale unit")

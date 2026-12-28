@@ -13,7 +13,7 @@ fn p(x: f64, y: f64) -> Point2 {
 
 /// A sheet of 254 by 127 mm, 720 by 360 points, with a viewport at 1:100 in
 /// its middle that shows a wall, and a line across the paper.
-fn drawing() -> (Document, u64) {
+pub(crate) fn drawing() -> (Document, u64) {
     let mut doc = Document::new();
     let id = doc.sample_sheet("A-01", (254.0, 127.0));
     let walls = doc.create_layer("Walls").unwrap();

@@ -30,7 +30,7 @@ pub(crate) fn plot_hidden(scene: &Scene, onto: &Onto, look: &PlotLook, sink: &mu
     let Some(shade) = scene.shade() else {
         return;
     };
-    let seen = seen_of(shade, onto);
+    let seen = seen_of(shade, onto, look.dots);
     let mut strokes = Strokes::new(sink);
     let reach = Reach::around(onto.seen, 0.0);
     let place = |v: &Vertex| onto.place(v.at.0, v.at.1);
@@ -70,8 +70,8 @@ pub(crate) fn plot_hidden(scene: &Scene, onto: &Onto, look: &PlotLook, sink: &mu
 }
 
 /// What is seen of each piece of each line.
-fn seen_of(shade: &Shade, onto: &Onto) -> Vec<Vec<Piece>> {
-    let (camera, _, _) = camera_of(onto);
+fn seen_of(shade: &Shade, onto: &Onto, dots: f64) -> Vec<Vec<Piece>> {
+    let (camera, _, _) = camera_of(onto, dots);
     let (columns, rows) = camera.size();
     let count = |run: &LineRun| run.points.len().saturating_sub(1).max(1);
     let mut seen: Vec<Vec<Piece>> = shade

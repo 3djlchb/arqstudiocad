@@ -13,6 +13,7 @@ use crate::document::Document;
 use crate::entity::EntityId;
 use crate::error::{DocumentError, DocumentResult};
 use crate::layouts::{Layout, LayoutId, Space};
+use crate::plot_placing::{self, stored_margins};
 
 /// The block a drawing always has, of the layout last used.
 const ACTIVE: &str = "*Paper_Space";
@@ -28,9 +29,6 @@ const NO_PRINTER: &str = "none_device";
 /// How AutoCAD plots a new layout: its own objects first, with lineweights
 /// and plot styles, at one of the usual scales (group code 70).
 const PLOT_FLAGS: i32 = 688;
-/// What is plotted: the layout (code 74); at 1:1 (code 75).
-const PLOT_LAYOUT: i16 = 5;
-const PLOT_1_TO_1: i16 = 16;
 /// Linetypes as long on the paper through every viewport (PSLTSCALE).
 const PAPER_LINETYPES: i16 = 1;
 /// The widest or highest a paper may be, in millimetres.
@@ -169,7 +167,7 @@ impl Document {
     }
 
     /// Changes how `layouts` are plotted, all of them or none.
-    fn change_plotting(
+    pub(crate) fn change_plotting(
         &mut self,
         layouts: &[LayoutId],
         change: impl Fn(&mut CodecLayout),
@@ -476,8 +474,8 @@ fn give_first_page(layout: &mut CodecLayout, inches: bool) {
         show_plot_styles: layout.plot_flags.show_plot_styles,
         ..PlotFlags::from_bits(PLOT_FLAGS)
     };
-    layout.plot_type = PLOT_LAYOUT;
-    layout.plot_scale_type = PLOT_1_TO_1;
+    layout.plot_type = plot_placing::LAYOUT;
+    layout.plot_scale_type = plot_placing::ONE_TO_ONE;
     (layout.plot_scale_numerator, layout.plot_scale_denominator) = (1.0, 1.0);
     layout.plot_scale_factor = 1.0;
     layout.plot_paper_units = i16::from(!inches);
@@ -491,21 +489,20 @@ fn give_first_page(layout: &mut CodecLayout, inches: bool) {
 /// drawing turned on it when it lies down.
 fn put_page(layout: &mut CodecLayout, kept: &Layout, page: PageSetup) {
     let (width, height) = page.size;
-    let [left, bottom, right, top] = page.margins;
     let turned = width > height;
-    let (upright, margins) = if turned {
-        ((height, width), [top, left, bottom, right])
+    let upright = if turned {
+        (height, width)
     } else {
-        ((width, height), [left, bottom, right, top])
+        (width, height)
     };
     (layout.paper_width, layout.paper_height) = upright;
-    layout.plot_rotation = i16::from(turned);
+    layout.plot_rotation = i16::from(turned) + 2 * i16::from(kept.page.placing.upside_down);
     [
         layout.plot_margin_left,
         layout.plot_margin_bottom,
         layout.plot_margin_right,
         layout.plot_margin_top,
-    ] = margins;
+    ] = stored_margins(layout.plot_rotation, page.margins);
     layout.paper_size = match paper_of(page.size) {
         Some(paper) => paper.paper_name.to_owned(),
         None => format!("UserDefinedMetric_({:.2}_x_{:.2}MM)", upright.0, upright.1),

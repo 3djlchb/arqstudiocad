@@ -64,6 +64,7 @@ impl PlotSink for Written {
 }
 
 pub(crate) const LOOK: PlotLook = PlotLook {
+    dots: crate::plot_picture::DOTS,
     default_mm: 0.25,
     lineweights: true,
     widths: 1.0,

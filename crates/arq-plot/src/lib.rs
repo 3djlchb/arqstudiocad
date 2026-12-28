@@ -6,6 +6,7 @@
 //! | What is plotted, on which paper and at what scale | [`PlotSetup`] |
 //! | A sheet as a PDF of one page | [`plot_sheet`] |
 //! | A PDF of several pages, one after another | [`PdfFile`] |
+//! | How a sheet will come out, on the screen | [`preview`] |
 //!
 //! What a sheet draws comes from [`arq_render::SheetScene::plot`]; here it is
 //! placed on paper and written. Bytes come out: writing the file is the
@@ -14,11 +15,15 @@
 mod content;
 mod pdf;
 mod placing;
+mod preview;
 
 pub use pdf::{PdfFile, PdfPage};
-pub use placing::{Placed, PlotArea, PlotOffset, PlotScale, PlotSetup};
+pub use placing::{Placed, PlotSetup, drawn};
+pub use preview::{Preview, PreviewView, preview};
 
-use arq_render::{PlotLook, SheetScene};
+pub use arq_core::{PlotArea, PlotOffset, PlotScale};
+
+use arq_render::{PICTURE_DOTS, PlotLook, PlotSink, SheetScene};
 
 /// A plotted sheet.
 #[derive(Clone, Debug)]
@@ -75,6 +80,21 @@ pub fn plot_page(
     setup: &PlotSetup,
 ) -> Result<(Placed, usize), PlotProblem> {
     let placed = placing::place(sheet, setup)?;
+    let mut page = file.page(placed.paper, setup.upside_down, setup.layers);
+    let missing = draw(sheet, setup, &placed, PICTURE_DOTS, &mut page);
+    page.finish();
+    Ok((placed, missing))
+}
+
+/// Gives `sink` what of `sheet` is plotted where it was placed, its pictures
+/// `dots` to a point.
+fn draw(
+    sheet: &SheetScene,
+    setup: &PlotSetup,
+    placed: &Placed,
+    dots: f64,
+    sink: &mut dyn PlotSink,
+) -> usize {
     let look = PlotLook {
         default_mm: setup.default_mm,
         lineweights: setup.lineweights,
@@ -85,20 +105,19 @@ pub fn plot_page(
         },
         transparency: setup.transparency,
         paper_on_top: setup.paper_on_top,
+        dots,
     };
-    let mut page = file.page(placed.paper, setup.upside_down, setup.layers);
     let only = placed
         .only
         .map(|[x0, y0, x1, y1]| [vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1]]]);
     if let Some(edge) = &only {
-        arq_render::PlotSink::enter(&mut page, edge);
+        sink.enter(edge);
     }
-    let missing = sheet.plot(&placed.place, &look, &mut page);
+    let missing = sheet.plot(&placed.place, &look, sink);
     if only.is_some() {
-        arq_render::PlotSink::leave(&mut page);
+        sink.leave();
     }
-    page.finish();
-    Ok((placed, missing))
+    missing
 }
 
 #[cfg(test)]

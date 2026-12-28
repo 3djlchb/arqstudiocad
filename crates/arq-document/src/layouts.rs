@@ -24,6 +24,7 @@ use crate::hatch_shapes::loops_of;
 use crate::kept_view::KeptView;
 use crate::layers::LayerId;
 use crate::plot_options::PlotOptions;
+use crate::plot_placing::{self, PlotPlacing};
 use crate::regions::Part;
 use crate::seen::{LayerLooks, Sight};
 
@@ -87,6 +88,8 @@ pub struct Page {
     pub plot_styles_shown: bool,
     /// How it is plotted.
     pub options: PlotOptions,
+    /// What of it is plotted, how large and where on the paper.
+    pub placing: PlotPlacing,
 }
 
 /// A viewport of a layout: a window on the paper that shows model space.
@@ -570,14 +573,26 @@ impl Document {
 }
 
 /// How many millimetres of paper a unit of the sheet is.
+///
+/// Its page setup's scale tells it. When not the whole sheet is plotted, that
+/// scale may be only how the rest is: the paper on the sheet says so, being
+/// as large as without it.
 pub(crate) fn sheet_unit(layout: &CodecLayout) -> f64 {
-    let unit = if inches(layout) { INCH } else { 1.0 };
+    let unit = base_unit(layout);
     let scale = layout.plot_scale_numerator / layout.plot_scale_denominator;
-    if scale.is_finite() && scale > 0.0 {
-        unit * scale
-    } else {
-        unit
+    if !(scale.is_finite() && scale > 0.0) {
+        return unit;
     }
+    let scaled = unit * scale;
+    let apart = layout.plot_type != plot_placing::LAYOUT
+        && by_limits(layout, scaled).is_none()
+        && by_limits(layout, unit).is_some();
+    if apart { unit } else { scaled }
+}
+
+/// How many millimetres of paper a unit of the sheet is at 1:1.
+pub(crate) fn base_unit(layout: &CodecLayout) -> f64 {
+    if inches(layout) { INCH } else { 1.0 }
 }
 
 /// Whether the sheet is in inches. One without paper yet says so too, being
@@ -608,15 +623,25 @@ fn by_limits(layout: &CodecLayout, unit: f64) -> Option<((f64, f64), bool)> {
     }
 }
 
+/// How many quarters the sheet is turned on its paper, counterclockwise.
+/// What its limits say of it is right where its page setup is not.
+pub(crate) fn turn_of(layout: &CodecLayout, unit: f64) -> i16 {
+    match (by_limits(layout, unit), layout.plot_rotation) {
+        (Some((_, false)), 1 | 3) => 0,
+        (Some((_, true)), 0 | 2) => 1,
+        (_, rotation) => rotation,
+    }
+}
+
 fn read_layout(layout: &CodecLayout, options: PlotOptions) -> Layout {
     let unit = sheet_unit(layout);
     let (width, height) = (layout.paper_width, layout.paper_height);
     let given = width.is_finite() && height.is_finite() && width > 0.0 && height > 0.0;
     let limits = given.then(|| by_limits(layout, unit)).flatten();
-    let rotation = match (limits, layout.plot_rotation) {
-        (Some((_, false)), 1 | 3) => 0,
-        (Some((_, true)), 0 | 2) => 1,
-        (_, rotation) => rotation,
+    let rotation = if given {
+        turn_of(layout, unit)
+    } else {
+        layout.plot_rotation
     };
     let [left, bottom, right, top] = [
         layout.plot_margin_left,
@@ -659,6 +684,7 @@ fn read_layout(layout: &CodecLayout, options: PlotOptions) -> Layout {
             plot_styles: file_name(&layout.plot_style_sheet).to_owned(),
             plot_styles_shown: layout.plot_flags.show_plot_styles,
             options,
+            placing: plot_placing::read_placing(layout, unit, margins, paper, rotation),
         },
     }
 }

@@ -19,7 +19,7 @@ use crate::view::{GivenPaper, PyComplexGlyph, complex_glyphs, given_page};
 /// What of a sheet is plotted: `"layout"`, `"extents"`, or a box of it, its
 /// lower left corner and its upper right one.
 #[derive(FromPyObject)]
-enum PyArea {
+pub(crate) enum PyArea {
     Named(String),
     Window((f64, f64, f64, f64)),
 }
@@ -28,8 +28,8 @@ enum PyArea {
 #[pyclass(frozen, eq, skip_from_py_object, module = "arqstudiocad._core")]
 #[derive(Clone, PartialEq)]
 pub struct CadPlottedSheet {
-    placed: Placed,
-    missing: usize,
+    pub(crate) placed: Placed,
+    pub(crate) missing: usize,
 }
 
 #[pymethods]
@@ -129,26 +129,19 @@ impl CadPlotter {
         lineweight_default: f64,
         linetype_glyphs: Vec<PyComplexGlyph>,
     ) -> PyResult<CadPlottedSheet> {
-        if !(lineweight_default.is_finite() && lineweight_default >= 0.0) {
-            return Err(PyValueError::new_err(
-                "the default lineweight is not a width",
-            ));
-        }
         let setup = PlotSetup {
             paper,
             margins: margins.map(|(l, b, r, t)| [l, b, r, t]),
-            area: read_area(area)?,
-            scale: scale.map_or(PlotScale::Fit, PlotScale::Ratio),
-            offset: offset.map_or(PlotOffset::Centred, |(x, y)| PlotOffset::At(x, y)),
             upside_down,
             lineweights,
             scale_lineweights,
             transparency,
             layers,
             paper_on_top,
-            default_mm: lineweight_default,
+            default_mm: width_of(lineweight_default)?,
             title: self.title.clone(),
             creator: self.creator.clone(),
+            ..placed_as(area, scale, offset)?
         };
         let given = given_page(given);
         let table: Option<Arc<PlotStyleTable>> = plot_styles.map(|t| Arc::clone(&t.0));
@@ -178,6 +171,31 @@ impl CadPlotter {
     }
 }
 
+/// A setup that plots this, at this scale and there.
+pub(crate) fn placed_as(
+    area: PyArea,
+    scale: Option<f64>,
+    offset: Option<(f64, f64)>,
+) -> PyResult<PlotSetup> {
+    Ok(PlotSetup {
+        area: read_area(area)?,
+        scale: scale.map_or(PlotScale::Fit, PlotScale::Ratio),
+        offset: offset.map_or(PlotOffset::Centred, |(x, y)| PlotOffset::At(x, y)),
+        ..PlotSetup::default()
+    })
+}
+
+/// `width`, when a line may be so wide.
+pub(crate) fn width_of(width: f64) -> PyResult<f64> {
+    if width.is_finite() && width >= 0.0 {
+        Ok(width)
+    } else {
+        Err(PyValueError::new_err(
+            "the default lineweight is not a width",
+        ))
+    }
+}
+
 fn read_area(area: PyArea) -> PyResult<PlotArea> {
     match area {
         PyArea::Named(name) => match name.as_str() {
@@ -195,7 +213,7 @@ fn read_area(area: PyArea) -> PyResult<PlotArea> {
     }
 }
 
-fn refused(problem: PlotProblem) -> PyErr {
+pub(crate) fn refused(problem: PlotProblem) -> PyErr {
     PyValueError::new_err(problem.to_string())
 }
 

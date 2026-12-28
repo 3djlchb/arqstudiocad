@@ -1,9 +1,11 @@
-"""-PLOT: a layout to a PDF, asked on the command line as AutoCAD's -PLOT
-(ADR 0074 D1), for who types and for scripts. The device is always the PDF, so
-it is not asked."""
+"""PLOT and PREVIEW: a layout to a PDF, chosen in the Plot window beside the
+view of its sheet; and -PLOT, asked on the command line as AutoCAD's, for who
+types and for scripts (ADR 0074 D1). The device is always the PDF, so it is
+not asked."""
 
 from collections.abc import Generator
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -18,16 +20,20 @@ from arqstudiocad.commands import (
 from arqstudiocad.commands.layouts import drawing_of, typed_page, which_layout
 from arqstudiocad.commands.plot_styles import typed_table
 from arqstudiocad.core import CadDocument, CadLayout
-from arqstudiocad.events import Drag
+from arqstudiocad.events import Drag, PlotStylesChanged
 from arqstudiocad.i18n import tr
 from arqstudiocad.layout_making import page_text
 from arqstudiocad.layout_viewports import front_layout
+from arqstudiocad.plot_asking import PlotDraft, PlotTools
+from arqstudiocad.plot_styles import sheet_of, table_text
 from arqstudiocad.plotting import (
     Area,
     PlotLook,
     PlotSettings,
     PlotSheet,
     PlottedFile,
+    is_kept,
+    keep,
     page_settings,
     plot,
     scale_of,
@@ -38,6 +44,92 @@ from arqstudiocad.plotting import (
 )
 
 type Asking[T] = Generator[Prompt | Background, Any, T]
+
+
+def plot_window(ctx: CommandContext, enlarged: bool = False) -> CommandScript:
+    """PLOT, and with ``enlarged`` PREVIEW: the layout in front. The window
+    closes to pick in the drawing, and comes back as it was; also when the PDF
+    could not be made, saying why."""
+    if ctx.ui is None:
+        yield from plot_typed(ctx)
+        return
+    document = drawing_of(ctx)
+    sheet = front_layout(document)
+    if sheet is None:
+        raise CommandCancelledError(
+            tr("The model is not plotted yet: choose the tab of a layout, and plot that.")
+        )
+    look = _look(ctx, document)
+
+    def kept(how: PlotSettings) -> str:
+        return _keep(ctx, document, sheet.id, how)
+
+    def everywhere(name: str) -> str:
+        every = [each.id for each in document.layouts]
+        ctx.session.edit(document, lambda d: d.set_plot_styles(every, name))
+        return tr("Plot styles of every layout: {name}.", name=table_text(name))
+
+    tools = PlotTools(
+        ctx.plot_styles,
+        look,
+        kept,
+        everywhere,
+        lambda: ctx.session.bus.publish(PlotStylesChanged()),
+    )
+    draft = PlotDraft(page_settings(sheet), suggested_path(document, sheet), enlarged=enlarged)
+    while True:
+        answer = ctx.ui.plot(document, sheet, draft, tools)
+        if answer is None:
+            raise CommandCancelledError()
+        way, draft = answer
+        if way == "pick":
+            area = yield from _window(ctx, document, sheet)
+            # Large and in the middle, as one that is picked is wanted.
+            settings = replace(draft.settings, area=area, scale=None, offset=None)
+            draft = replace(draft, settings=settings, enlarged=False)
+            continue
+        try:
+            yield from plot_to(ctx, document, sheet, draft.settings, draft.path)
+        except CommandCancelledError as error:
+            draft = replace(draft, problem=str(error))
+            continue
+        break
+    if draft.choices is not None and draft.choices.keeps:
+        said = _keep(ctx, document, sheet.id, draft.settings, whole=False)
+        if said:
+            ctx.message(said)
+    if draft.choices is not None and draft.choices.opens:
+        ctx.ui.open_file(draft.path)
+
+
+def _keep(
+    ctx: CommandContext, document: CadDocument, layout: int, how: PlotSettings, whole: bool = True
+) -> str:
+    """Keeps ``how`` in the layout, and says what was kept; without
+    ``whole``, only what was not."""
+    sheet = sheet_of(document, layout)
+    if sheet is None:
+        return ""
+    if not is_kept(sheet, how):
+        ctx.session.edit(document, partial(keep, sheet=sheet, how=how))
+        sheet = sheet_of(document, layout) or sheet
+    if is_kept(sheet, how):
+        return tr("Settings kept in {name}.", name=sheet.name) if whole else ""
+    if how.paper is not None:
+        return tr(
+            "The plot styles and the options were kept in {name}. The other paper was not, nor "
+            "what goes with it: the layout has its own.",
+            name=sheet.name,
+        )
+    return tr(
+        "The plot styles and the options were kept in {name}. The scale was not: its page has "
+        "another already, which its sheet is measured by.",
+        name=sheet.name,
+    )
+
+
+def _look(ctx: CommandContext, document: CadDocument) -> PlotLook:
+    return PlotLook(ctx.layout_paper(), ctx.lineweight_default(), ctx.linetype_glyphs(document))
 
 
 def plot_typed(ctx: CommandContext) -> CommandScript:
@@ -68,8 +160,9 @@ def _detailed(
     fits = not whole or paper != own
     scale = yield from _scale(ctx, None if fits else 1.0)
     offset = yield from _offset(ctx, centred=fits)
-    styles = yield from _yes_no(ctx, tr("Plot with plot styles?"), bool(now.plot_styles))
-    table = (yield from typed_table(ctx, now.plot_styles)) if styles else ""
+    named = now.styled and bool(now.plot_styles)
+    styles = yield from _yes_no(ctx, tr("Plot with plot styles?"), named)
+    table = (yield from typed_table(ctx, now.plot_styles)) if styles else now.plot_styles
     lineweights = yield from _yes_no(ctx, tr("Plot with lineweights?"), now.lineweights)
     thinner = lineweights and (
         yield from _yes_no(ctx, tr("Scale lineweights with plot scale?"), now.scale_lineweights)
@@ -84,6 +177,7 @@ def _detailed(
         offset=offset,
         upside_down=upside_down,
         plot_styles=table,
+        styled=styles,
         lineweights=lineweights,
         scale_lineweights=thinner,
         transparency=see_through,
@@ -106,6 +200,13 @@ def _area(ctx: CommandContext, document: CadDocument, sheet: CadLayout) -> Askin
     answer = yield ctx.choose(tr("Enter plot area"), options, default="L")
     if answer != "W":
         return "layout" if answer == "L" else "extents"
+    return (yield from _window(ctx, document, sheet))
+
+
+def _window(
+    ctx: CommandContext, document: CadDocument, sheet: CadLayout
+) -> Asking[tuple[float, float, float, float]]:
+    """A box picked on the sheet, by two corners."""
     front = front_layout(document)
     if front is None or front.id != sheet.id:
         # Its corners are picked on it.
@@ -184,8 +285,8 @@ def plot_to(
 ) -> CommandScript:
     """Plots ``sheet`` to ``path``, and says what was done and what the user
     has to know of it."""
-    table = ctx.plot_styles.find(how.plot_styles)
-    look = PlotLook(ctx.layout_paper(), ctx.lineweight_default(), ctx.linetype_glyphs(document))
+    table = ctx.plot_styles.find(how.plot_styles) if how.styled else None
+    look = _look(ctx, document)
     page = PlotSheet(sheet.id, how, table)
     title = f"{Path(document.name).stem} - {sheet.name}"
 
@@ -226,7 +327,8 @@ def plot_to(
                 count=done.missing,
             )
         )
-    _say_table(ctx, how.plot_styles)
+    if how.styled:
+        _say_table(ctx, how.plot_styles)
 
 
 def _say_table(ctx: CommandContext, name: str) -> None:
@@ -252,4 +354,4 @@ def _say_table(ctx: CommandContext, name: str) -> None:
             pass
 
 
-__all__ = ["plot_to", "plot_typed"]
+__all__ = ["plot_to", "plot_typed", "plot_window"]

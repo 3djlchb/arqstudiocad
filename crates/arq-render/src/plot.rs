@@ -131,6 +131,9 @@ pub struct PlotLook {
     pub transparency: bool,
     /// Whether the paper's own objects go over what the viewports show.
     pub paper_on_top: bool,
+    /// Dots in a point of the pictures of the shaded viewports, and of how
+    /// finely the hidden ones cut their lines.
+    pub dots: f64,
 }
 
 impl PlotLook {

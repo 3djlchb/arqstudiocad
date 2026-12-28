@@ -155,6 +155,7 @@ def test_the_menu_of_a_tab(qtbot: QtBot, tmp_path: Path) -> None:
         "Duplicate",
         "Delete",
         "Page Setup…",
+        "Plot…",
         "Previous Tab",
     ]
     assert not menu["Previous Tab"].isEnabled(), "none yet"
