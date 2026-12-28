@@ -96,7 +96,6 @@ from arqstudiocad.core import (
     LossyConversionError,
     OverwritesDamagedError,
 )
-from arqstudiocad.credits import load_credits
 from arqstudiocad.drafting import (
     additional_angles_from_text,
     additional_angles_text,
@@ -217,6 +216,7 @@ from arqstudiocad.ui.palette_layout import (
     TAB,
     ArrangementWatcher,
     FixedSeparators,
+    Palette,
     arrange,
     clear_of,
     docked_at,
@@ -226,12 +226,6 @@ from arqstudiocad.ui.palette_layout import (
     share_length,
     tab_order,
     thickness,
-)
-from arqstudiocad.ui.palettes_dialog import (
-    Palette,
-    PaletteHooks,
-    PaletteSettingsDialog,
-    focus_into,
 )
 from arqstudiocad.ui.pointer_fields import PromptTip
 from arqstudiocad.ui.popup import popup
@@ -298,6 +292,7 @@ if TYPE_CHECKING:
     from arqstudiocad.pattern_drafts import PatternDraft
     from arqstudiocad.pattern_library import PatternLibrary
     from arqstudiocad.ui.hatch_preview import HatchPreview
+    from arqstudiocad.ui.palettes_dialog import PaletteSettingsDialog
     from arqstudiocad.value_library import ValueLibrary
 
 #: AutoCAD's STARTUP: 0 shows the start page at start-up, 1 starts on a new
@@ -1795,6 +1790,8 @@ class MainWindow(QMainWindow):
     def open_palette(self, dock: QDockWidget, front: bool) -> None:
         """Opens ``dock``; when ``front``, raised among its tabs with the
         cursor in it."""
+        from arqstudiocad.ui.palettes_dialog import focus_into
+
         if dock is not self.command_window and not self.auto_hide.is_pinned(dock):
             self.auto_hide.expand(dock)
         else:
@@ -1835,6 +1832,8 @@ class MainWindow(QMainWindow):
         """PALETTES: Palette Settings, not modal, one for the window, at
         its first page; CUSTOMIZE at Custom Palettes (``"custom"``, ADR
         0058 D1)."""
+        from arqstudiocad.ui.palettes_dialog import PaletteHooks, PaletteSettingsDialog
+
         if self.palettes_dialog is None:
             hooks = PaletteHooks(
                 self.palette_open,
@@ -4001,6 +4000,8 @@ class MainWindow(QMainWindow):
         """Rich text for Help > About, credits taken from AUTHORS."""
         # Read here, not at start-up: only this box needs it.
         from platform import python_version
+
+        from arqstudiocad.credits import load_credits
 
         parts = [
             f"<h3>{APP_NAME} {escape(_core.__version__)}</h3>",

@@ -1,4 +1,5 @@
-"""Small previews for simple and complex A-aligned linetype patterns."""
+"""Small previews for simple and complex A-aligned linetype patterns, and
+the name a current one is shown by."""
 
 from functools import cache
 from itertools import pairwise
@@ -7,8 +8,15 @@ from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import QColor, QIcon, QPainter, QPalette, QPen, QPixmap
 from PySide6.QtWidgets import QApplication
 
+from arqstudiocad.i18n import tr
 from arqstudiocad.ui.panel_style import steady_icon
 from arqstudiocad.ui.shx_shapes import shape_strokes
+
+
+def current_text(name: str) -> str:
+    """A current linetype as shown: ByLayer and ByBlock in the user's
+    language, a loaded one by its name."""
+    return {"bylayer": tr("ByLayer"), "byblock": tr("ByBlock")}.get(name.casefold(), name)
 
 
 def linetype_preview(

@@ -9,7 +9,6 @@ from typing import TYPE_CHECKING, Literal
 from PySide6.QtCore import QSettings
 from PySide6.QtWidgets import QFileDialog, QInputDialog, QMessageBox, QWidget
 
-from arqstudiocad.block_table_setup import OwnTemplates
 from arqstudiocad.commands import (
     BlockClash,
     BlockDefinitionState,
@@ -34,29 +33,11 @@ from arqstudiocad.i18n import tr
 from arqstudiocad.layout_making import ChosenLayouts, GivenPaper, Picture
 from arqstudiocad.table_designs import read_kept
 from arqstudiocad.tables import TableDialogState
-from arqstudiocad.ui import (
-    block_clash_dialog,
-    block_data_dialog,
-    block_definition_dialog,
-    block_table_dialog,
-    boundary_dialog,
-    choose_block_dialog,
-    currencies_dialog,
-    edit_block_dialog,
-    insert_table_dialog,
-    linetype_manager_dialog,
-    match_settings_dialog,
-    point_style_dialog,
-    purge_dialog,
-    rename_block_dialog,
-    text_dialog,
-    text_styles_dialog,
-    units_dialog,
-)
-from arqstudiocad.ui.table_design import DESIGNS_SETTING
+from arqstudiocad.ui import text_dialog
 from arqstudiocad.ui.theme import THEMES, Theme
 
 if TYPE_CHECKING:
+    from arqstudiocad.block_table_setup import OwnTemplates
     from arqstudiocad.commands.hatch_editing import HatchShown
     from arqstudiocad.hatch_patterns import HatchPattern
     from arqstudiocad.hatch_settings import Filling
@@ -305,11 +286,15 @@ class QtUiServices:
         return name if chosen and name else None
 
     def choose_block_to_edit(self, document: CadDocument, chosen: str | None) -> str | None:
+        from arqstudiocad.ui import edit_block_dialog
+
         return edit_block_dialog.choose_block_to_edit(document, chosen, self._parent)
 
     def define_block(
         self, document: CadDocument, state: BlockDefinitionState
     ) -> tuple[BlockDialogAction, BlockDefinitionState] | None:
+        from arqstudiocad.ui import block_definition_dialog
+
         stored = self._settings.value(BLOCK_OBJECTS_SETTING) if self._settings else None
         remembered: BlockObjectsChoice = (
             stored if stored in ("retain", "convert", "delete") else "convert"
@@ -323,17 +308,25 @@ class QtUiServices:
         return answer
 
     def rename_block(self, document: CadDocument, chosen: str | None) -> tuple[str, str] | None:
+        from arqstudiocad.ui import rename_block_dialog
+
         return rename_block_dialog.rename_block(document, chosen, self._parent)
 
     def purge_blocks(self, document: CadDocument) -> tuple[list[str], bool] | None:
+        from arqstudiocad.ui import purge_dialog
+
         return purge_dialog.purge_blocks(document, self._parent)
 
     def edit_currencies(self, document: CadDocument) -> CurrencyRegister | None:
+        from arqstudiocad.ui import currencies_dialog
+
         return currencies_dialog.edit_currencies(document, self._parent)
 
     def edit_block_data(
         self, document: CadDocument, name: str, field: str = ""
     ) -> CadBlockData | None:
+        from arqstudiocad.ui import block_data_dialog
+
         return block_data_dialog.edit_block_data(
             document, name, self._parent, field, self._open_lists
         )
@@ -343,6 +336,8 @@ class QtUiServices:
         return self.show_interface_settings(f"custom_lists:{field}")
 
     def ask_add_to_lists(self, values: Sequence[tuple[str, str]]) -> bool:
+        from arqstudiocad.ui import block_data_dialog
+
         return block_data_dialog.ask_add_to_lists(values, self._parent)
 
     def ask_clear_block_data(self, name: str) -> bool:
@@ -370,11 +365,15 @@ class QtUiServices:
     def edit_units(
         self, units: CadUnits, direction: bool
     ) -> tuple[UnitsDialogAction, CadUnits] | None:
+        from arqstudiocad.ui import units_dialog
+
         return units_dialog.edit_units(units, direction, self._parent)
 
     def create_boundary(
         self, state: BoundaryState
     ) -> tuple[BoundaryDialogAction, BoundaryState] | None:
+        from arqstudiocad.ui import boundary_dialog
+
         return boundary_dialog.create_boundary(state, self._theme(), self._parent)
 
     def insert_table(
@@ -383,6 +382,9 @@ class QtUiServices:
         state: TableDialogState,
         report: Callable[[CadChangeSet], object],
     ) -> TableDialogState | None:
+        from arqstudiocad.ui import insert_table_dialog
+        from arqstudiocad.ui.table_design import DESIGNS_SETTING
+
         return insert_table_dialog.insert_table(
             document,
             state,
@@ -395,6 +397,8 @@ class QtUiServices:
     def configure_block_table(
         self, document: CadDocument, table: int, config: CadBlockTable
     ) -> CadBlockTable | None:
+        from arqstudiocad.ui import block_table_dialog
+
         made = block_table_dialog.configure_block_table(
             document, config, self._block_templates(), table=table, parent=self._parent
         )
@@ -408,11 +412,15 @@ class QtUiServices:
         pick: Callable[[str], str],
         cell: bool = False,
     ) -> bool:
+        from arqstudiocad.ui import choose_block_dialog
+
         return choose_block_dialog.choose_block(document, was, taken, pick, self._parent, cell)
 
-    def _block_templates(self) -> OwnTemplates:
+    def _block_templates(self) -> "OwnTemplates":
         """The user's templates of tables made from the blocks, kept in the
         settings."""
+        from arqstudiocad.block_table_setup import OwnTemplates
+
         settings = self._settings
         if settings is None:
             return OwnTemplates()
@@ -431,6 +439,8 @@ class QtUiServices:
         return theme if theme in THEMES else THEMES[0]
 
     def edit_point_style(self, mode: int, size: float) -> tuple[int, float] | None:
+        from arqstudiocad.ui import point_style_dialog
+
         return point_style_dialog.edit_point_style(mode, size, self._parent)
 
     def ask_redefine_block(self, name: str, references: int) -> bool:
@@ -454,12 +464,16 @@ class QtUiServices:
         return box.exec() == QMessageBox.StandardButton.Yes
 
     def resolve_block_clashes(self, clashes: Sequence[BlockClash]) -> dict[str, ClashChoice] | None:
+        from arqstudiocad.ui import block_clash_dialog
+
         return block_clash_dialog.resolve_block_clashes(clashes, self._parent)
 
     def edit_text(self, title: str, text: str = "") -> str | None:
         return text_dialog.ask_text(self._parent, title, text)
 
     def choose_match_settings(self, chosen: frozenset[str]) -> frozenset[str] | None:
+        from arqstudiocad.ui import match_settings_dialog
+
         return match_settings_dialog.ask_match_settings(self._parent, chosen)
 
     def view(self, document: CadDocument) -> ViewControl | None:
@@ -486,6 +500,8 @@ class QtUiServices:
     def show_linetype_manager(
         self, document: CadDocument, report: Callable[[CadChangeSet], object]
     ) -> bool:
+        from arqstudiocad.ui import linetype_manager_dialog
+
         dialog = linetype_manager_dialog.LinetypeManagerDialog(document, report, self._parent)
         dialog.exec()
         return True
@@ -493,6 +509,8 @@ class QtUiServices:
     def show_text_styles(
         self, document: CadDocument, report: Callable[[CadChangeSet], object]
     ) -> bool:
+        from arqstudiocad.ui import text_styles_dialog
+
         text_styles_dialog.TextStylesDialog(document, report, self._parent).exec()
         return True
 
