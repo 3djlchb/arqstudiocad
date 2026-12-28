@@ -625,8 +625,8 @@ def help_texts() -> dict[str, str]:
             "those with it."
         ),
         "status:ANNOAUTO": tr(
-            "When it is on, a scale chosen, in the model or for a viewport, is added to all "
-            "the annotations of the drawing, but those on layers off, frozen or locked."
+            "A scale chosen, in the model or for a viewport, is added to all the annotations, "
+            "but those on layers off, frozen or locked."
         ),
         "viewport:nearest": tr(
             "After a zoom, gives the viewport the nearest scale in use that shows as much, "
