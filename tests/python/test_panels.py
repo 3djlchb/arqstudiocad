@@ -30,6 +30,7 @@ from arqstudiocad.core import (
     CadColor,
     CadDocument,
     CadEllipse,
+    CadLayerInfo,
     CadLine,
     CadSpline,
 )
@@ -190,6 +191,67 @@ def test_layer_objects_update_and_description_is_editable(
     panel._on_click(row_of(panel, "Layer1"), DESCRIPTION)
     assert len(warnings) == 1
     assert document.get_layer(layer_id).description == "Exterior walls"
+
+
+def test_only_the_rows_that_change_are_filled(
+    window: MainWindow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each takes some 3 ms on the reference machine: with a hundred layers,
+    any change took 0.3 s."""
+    window.runner.execute("NEW")
+    panel, document = window.layers_panel, window.session.active
+    assert document is not None
+    ids = [panel.new_layer() for _ in range(3)]
+    wall = ids[1]
+    assert wall is not None
+    filled: list[int] = []
+    fill = panel._fill_row
+
+    def counted(row: int, layer: CadLayerInfo, current: bool) -> None:
+        filled.append(row)
+        fill(row, layer, current)
+
+    monkeypatch.setattr(panel, "_fill_row", counted)
+
+    def rows_filled() -> list[int]:
+        done = sorted(filled)
+        filled.clear()
+        return done
+
+    window.session.edit(document, lambda d: d.set_layer_frozen(wall, True))
+    assert rows_filled() == [2]
+    window.session.edit(document, lambda d: d.add_line((0, 0), (1, 0))[1])
+    assert rows_filled() == [0] and cell(panel, 0, OBJECTS).text() == "1"
+    window.session.edit(document, lambda d: d.set_current_layer(ids[2] or 0))
+    assert rows_filled() == [0, 3], "the current one and the one before"
+    panel.refresh()
+    assert rows_filled() == []
+    width = panel.table.columnWidth(DESCRIPTION)
+    window.session.edit(document, lambda d: d.set_layer_description(wall, "Exterior walls, brick"))
+    assert rows_filled() == [2] and panel.table.columnWidth(DESCRIPTION) > width
+    window.runner.execute("U")
+    assert rows_filled() == [2] and panel.table.columnWidth(DESCRIPTION) == width
+    # One less: those after it move up.
+    window.session.edit(document, lambda d: d.delete_layer(wall))
+    assert rows_filled() == [2] and names(panel) == ["0", "Layer1", "Layer3"]
+    # The theme and the language are seen in all of them.
+    panel.restyle()
+    assert rows_filled() == [0, 1, 2]
+    panel.retranslate()
+    assert rows_filled() == [0, 1, 2]
+
+
+def test_a_name_refused_goes_back_to_the_layer_s(window: MainWindow) -> None:
+    window.runner.execute("NEW")
+    panel = window.layers_panel
+    panel.new_layer()
+    panel.new_layer()
+    cell(panel, 1, NAME).setText("Layer2")
+    assert names(panel) == ["0", "Layer1", "Layer2"], "taken"
+    cell(panel, 1, NAME).setText("Layer1b ")
+    assert names(panel) == ["0", "Layer1b", "Layer2"]
+    cell(panel, 1, NAME).setText(" ")
+    assert names(panel) == ["0", "Layer1b", "Layer2"], "no name"
 
 
 def test_toggles_change_the_layer(window: MainWindow) -> None:
