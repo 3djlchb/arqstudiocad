@@ -680,18 +680,13 @@ class UiServices(Protocol):
         ...
 
 
-#: The commands that do not draw nor see the model: the ones that work while
-#: a layout's sheet is in front, until drawing on the paper is built (ADR
-#: 0072, delivery 3).
-SHEET_COMMANDS = frozenset(
+#: The commands that change how model space's tab shows the model, which a
+#: layout's sheet does not do, on the paper or in a viewport (ADR 0072): its
+#: tiled viewports, its views and visual styles, its grid and its snap.
+MODEL_TAB_COMMANDS = frozenset(
     {
-        *("NEW", "QNEW", "OPEN", "SAVE", "QSAVE", "SAVEAS", "CLOSE", "UNDO", "U", "REDO"),
-        *("ZOOM", "PAN", "RTZOOM", "LWDISPLAY", "TRANSPARENCYDISPLAY"),
-        *("NAVVCUBE", "NAVBAR", "VPCONTROL", "UCSICON", "LAYER", "LINETYPE", "STYLE"),
-        *("DIMSTYLE", "TABLESTYLE", "BLOCKSPALETTE", "PROPERTIES", "LISTS"),
-        *("PALETTES", "CUSTOMIZE", "OPTIONS", "DSETTINGS", "RIBBONTABS", "CUI"),
-        *("ALIASEDIT", "TOOLBAR", "MENUBAR", "STARTPAGE", "UNITS", "PURGE"),
-        *("HATCHPATTERNS",),
+        *("-VPORTS", "-VIEW", "PLAN", "3DORBIT", "VSCURRENT", "SHADEMODE"),
+        *("GRID", "SNAP", "ISODRAFT"),
     }
 )
 
@@ -1143,11 +1138,9 @@ class CommandRunner:
             return
         if self._command is not None:
             self.cancel()
-        if command.name not in SHEET_COMMANDS and self.context.on_sheet():
+        if command.name in MODEL_TAB_COMMANDS and self.context.on_sheet():
             name = command_display_name(command.name)
-            self.context.message(
-                tr("{command} works in model space for now: choose the Model tab.", command=name)
-            )
+            self.context.message(tr("{command} works in the Model tab only.", command=name))
             return
         self._command = command
         if command.repeat:

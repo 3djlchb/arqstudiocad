@@ -421,10 +421,10 @@ def select_named(name: str) -> Command:
 
 
 def _select_references(ctx: CommandContext, document: CadDocument, name: str) -> None:
-    """Selects block ``name``'s references in model space, alone, and says
-    how many others could not be: those that draw nothing, those inside
-    other blocks (selected as a whole) and those in layouts."""
-    shown, hidden, nested, in_layouts = document.find_block_references(name)
+    """Selects block ``name``'s references in the current space, alone, and
+    says how many others could not be: those that draw nothing, those inside
+    other blocks (selected as a whole) and those in the other spaces."""
+    shown, hidden, nested, elsewhere = document.find_block_references(name)
     ctx.session.clear_selection(document)
     ctx.session.select(document, shown)
     if len(shown) == 1:
@@ -435,8 +435,10 @@ def _select_references(ctx: CommandContext, document: CadDocument, name: str) ->
         ctx.message(tr("Not selected: {count} on frozen or off layers.", count=hidden))
     if nested:
         ctx.message(tr("Not selected: {count} inside other blocks.", count=nested))
-    if in_layouts:
-        ctx.message(tr("Not selected: {count} in layouts.", count=in_layouts))
+    if elsewhere and document.current_layout is None:
+        ctx.message(tr("Not selected: {count} in layouts.", count=elsewhere))
+    elif elsewhere:
+        ctx.message(tr("Not selected: {count} in the model or in other layouts.", count=elsewhere))
 
 
 def purge(ctx: CommandContext) -> CommandScript:

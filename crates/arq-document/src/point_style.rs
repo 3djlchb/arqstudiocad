@@ -152,7 +152,7 @@ impl Document {
         point.location = Vector3::new(at.x(), at.y(), at.z());
         point.common.layer = self.current_layer_uncounted().name().to_owned();
         let drawn = self.drawn(EntityType::Point(point));
-        let h = self.cad_mut().add_entity(drawn)?;
+        let h = self.place(drawn)?;
         self.sync_entity(h.value());
         Ok(h.value())
     }

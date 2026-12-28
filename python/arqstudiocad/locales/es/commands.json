@@ -278,8 +278,15 @@
     "SIMETRIA",
     "SI"
   ],
+  "MODEL": [
+    "MODELO"
+  ],
   "MOVE": [
     "DESPLAZA"
+  ],
+  "MSPACE": [
+    "ESPACIOM",
+    "EM"
   ],
   "MTEXT": [
     "TEXTOM"
@@ -318,6 +325,10 @@
   ],
   "PROPERTIES": [
     "PROPIEDADES"
+  ],
+  "PSPACE": [
+    "ESPACIOP",
+    "EP"
   ],
   "PTYPE": [
     "TIPOPUNTO"

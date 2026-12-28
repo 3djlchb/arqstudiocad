@@ -166,6 +166,7 @@ from arqstudiocad.ui.drafting_bar import (
     IsodraftSwitch,
     LineweightSwitch,
     SnapSwitch,
+    SpaceSwitch,
     TransparencySwitch,
 )
 from arqstudiocad.ui.event_bridge import QtEventBridge
@@ -865,6 +866,10 @@ class MainWindow(QMainWindow):
         self.statusBar().addPermanentWidget(self.cell_sums)
         self.statusBar().addPermanentWidget(self._view_notice)
         self.statusBar().addPermanentWidget(self._coordinates)
+        # PAPER or MODEL (ADR 0072 D4), before the switches, as AutoCAD's.
+        self.space_switch = SpaceSwitch(self.session, self.events)
+        self.space_switch.clicked.connect(self._switch_space)
+        self.statusBar().addPermanentWidget(self.space_switch)
         # The active drawing's grid (F7, 02.18), first, as AutoCAD's.
         self.grid_switch = GridSwitch(self.session, self.events)
         self.statusBar().addPermanentWidget(self.grid_switch)
@@ -1267,6 +1272,7 @@ class MainWindow(QMainWindow):
         self.command_window.retranslate()
         self.drafting_bar.retranslate()
         self.lineweight_switch.retranslate()
+        self.space_switch.retranslate()
         self.grid_switch.retranslate()
         self.snap_switch.retranslate()
         self.isodraft_switch.retranslate()
@@ -1946,6 +1952,29 @@ class MainWindow(QMainWindow):
             return
         self.session.show_layout(document, layout)
 
+    def _enter_viewport(self, document: CadDocument, viewport: int | None) -> None:
+        """A double click on a sheet enters ``viewport``, or leaves the one
+        entered (ADR 0072 D4); not while a command runs, whose click it
+        is."""
+        if self.runner.active is None and self.runner.busy is None and document.is_open:
+            self.session.enter_viewport(document, viewport)
+
+    def _switch_space(self) -> None:
+        """A click on the status bar's PAPER or MODEL (ADR 0072 D4): into a
+        viewport of the sheet in front and out of it; in the Model tab, to
+        the layout that was last in front, or the first."""
+        space = self.tabs.currentWidget()
+        if not isinstance(space, ModelSpace):
+            return
+        document = space.document
+        if space.front is not None:
+            self.runner.execute("MSPACE" if document.entered_viewport is None else "PSPACE")
+            return
+        layouts = [layout.id for layout in document.layouts]
+        if layouts:
+            last = space.last_layout
+            self._show_layout(document, last if last in layouts else layouts[0])
+
     def _step_layout(self, step: int) -> None:
         """Ctrl+PgUp and Ctrl+PgDn: the tab before or after, as AutoCAD's."""
         space = self.tabs.currentWidget()
@@ -1985,6 +2014,8 @@ class MainWindow(QMainWindow):
         viewport.cells.hinted = self._show_formula_hint
         viewport.cursor_moved.connect(self._show_coordinates)
         viewport.view_changed.connect(lambda _: self._show_view(viewport))
+        viewport.space_requested.connect(partial(self._enter_viewport, document))
+        viewport.seen_through.connect(lambda changes: self.session.report(document, changes))
         viewport.redrawn.connect(lambda: self._show_modified(document))
         viewport.point_refused.connect(
             lambda: self.runner.context.message(

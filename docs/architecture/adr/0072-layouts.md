@@ -243,7 +243,7 @@ with hatches.
    scale, clipped and with their layers, on the CPU and the GPU. Nothing is
    drawn on a sheet yet. Done (2026-12-27); measured below.
 3. **Working on the sheet:** drawing and editing on the paper, entering a
-   viewport, PAPER and MODEL.
+   viewport, PAPER and MODEL. Done (2026-12-27); how, below.
 4. **Viewports made and changed:** MVIEW, scale, lock, grips, Properties.
 5. **Layouts made and changed:** the +, LAYOUT, PAGESETUP, the tabs' menu,
    and templates.
@@ -283,6 +283,45 @@ offscreen, on the CPU, twelve starts of each version in turn: the first frame
 at 636 ms, 633 before (1.00). The reference machine's come later, when the
 maintainer arranges it.
 
+### Delivery 3, how it works
+
+- **The current space is the core's.** It is the paper of the layout in
+  front, or model space: in its tab, or through the viewport entered. What
+  is made goes there, and objects are picked, snapped to and cut by others
+  only there. Which viewport is entered is not saved: a sheet comes back to
+  the front on its paper.
+- **What a viewport freezes is not found through it,** nor what lies outside
+  its edge. A window of selection ends at the edge.
+- **Zooming and panning through a viewport is an edit**, "ZOOM", for it
+  changes the drawing's scale: one undo step while nothing else is done
+  between. Made while a command runs, it is a step of its own before the
+  command's, so cancelling the command leaves the view where it was put. In
+  one locked, the sheet moves, which is no edit.
+- **A viewport off or in perspective is not entered:** nothing of the model
+  is seen in it.
+- **Model's tab alone** has the tiled viewports, the views, the visual
+  styles, the orbit, the grid and the snap to it: their commands say so on a
+  sheet (`-VPORTS`, `-VIEW`, `PLAN`, `VSCURRENT`, `SHADEMODE`, `3DORBIT`,
+  `GRID`, `SNAP`, `ISODRAFT`).
+- **In a viewport that is turned,** or that sees the model from elsewhere
+  than above, points fall on the XY plane and grips, ORTHO and the snaps of
+  the plan wait, as in the 3D views (ADR 0030).
+- **Saving verifies the paper** as it verifies the model: what is drawn on a
+  sheet and is not read back the same stops the save.
+
+Measured as delivery 2 was, each pan through a viewport being an edit of the
+drawing. Medians, in milliseconds.
+
+| | One viewport | One of four |
+|---|---|---|
+| CPU, the sheet panned | 8.6 | 9.4 |
+| CPU, the model panned through it | 8.8 (1.02) | 9.8 (1.04) |
+| DirectX 12, Vulkan and OpenGL, both | 8.3 | 8.3 |
+
+It took 14 and 43 on the card at first: the scene of the model was renewed,
+and sent to the card again, with every change of the sheet. A scene is now
+left as it is when nothing of its space changes, in the Model tab as well.
+
 ## What was decided
 
 | | Question | Decided | The other ways |
@@ -310,8 +349,9 @@ only what each step does is told.
 
 - **Drawings that open today keep opening the same.** Those saved with a
   layout in front will open on it, which is new.
-- **The document's queries gain a space.** Those without one go on meaning
-  model space, so commands move over one group at a time.
+- **The document's queries gain a space.** Those a command makes mean the
+  current space; what counts the drawing (the budget, block tables, the
+  number of entities) goes on meaning model space.
 - **DXF.** The codec keeps a layout's page as read and writes it again word
   for word. When ours changes a page, it has to change that copy too:
   delivery 5 tests it in both formats.

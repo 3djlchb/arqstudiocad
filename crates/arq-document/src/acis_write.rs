@@ -73,7 +73,7 @@ impl Document {
         solid.common.layer = layer.to_owned();
         let solid = EntityType::Solid3D(solid);
         let solid = if drawn { self.drawn(solid) } else { solid };
-        let h = self.cad_mut().add_entity(solid)?;
+        let h = self.place(solid)?;
         self.sync_entity(h.value());
         Ok(h.value())
     }
@@ -85,7 +85,7 @@ impl Document {
             .map_err(|why| DocumentError::UnsupportedOperation(why.to_string()))?;
         let mut region = Region::from_sat(&sat.to_sat_string());
         region.common.layer = layer.to_owned();
-        let h = self.cad_mut().add_entity(EntityType::Region(region))?;
+        let h = self.place(EntityType::Region(region))?;
         self.sync_entity(h.value());
         Ok(h.value())
     }

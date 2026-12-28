@@ -30,6 +30,8 @@ impl Document {
         let block = self.editable_block(name)?;
         let contents: Vec<EntityType> = self.cad().entities_in_block(&block).cloned().collect();
         let mut editor = Document::from_engine(self.cad().clone());
+        // Edited in its model space, whatever tab this drawing shows.
+        editor.front = Some(crate::layouts::Space::Model);
         let model: Vec<EntityId> = editor
             .cad()
             .model_space_entities()

@@ -1002,7 +1002,7 @@ def test_properties_opens_its_panel_with_or_without_a_drawing() -> None:
 
 
 def test_the_opened_count_is_every_entity_listed() -> None:
-    """OPEN says how many entities a drawing holds by counting them, not
+    """OPEN says how many entities a drawing's model holds by counting them, not
     listing them; on every public sample (blocks, dimensions, solids) the
     count is the list's length."""
     corpus = Path(__file__).resolve().parents[2] / "target/corpus"
@@ -1016,6 +1016,7 @@ def test_the_opened_count_is_every_entity_listed() -> None:
             document = app.open_document(path)
         except CadError:
             continue  # refused or damaged on purpose: nothing to count
+        document.bring_to_front(None)  # it counts model space's (ADR 0072 D9)
         assert document.entity_count == len(document.get_entities()), path.name
         checked += 1
     assert checked >= 5, "the public samples were opened"

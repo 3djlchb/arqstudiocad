@@ -17,7 +17,7 @@ impl CadDocument {
     /// for an empty drawing (zoom extents).
     pub fn bounds(&self) -> Option<Bounds2> {
         self.document()
-            .entity_bounds()
+            .entity_bounds(self.document().current_space())
             .map(|(_, b)| b)
             .reduce(Bounds2::union)
     }
@@ -27,7 +27,7 @@ impl CadDocument {
     /// (a diagonal line, an arc), and callers that need an exact answer
     /// (selection) check the geometry.
     pub fn query_entities(&self, area: Bounds2) -> Vec<EntityId> {
-        self.spatial_index.query(area)
+        self.index().query(area)
     }
 
     /// Conservative candidates for a parallel-view XYZ snap aperture.
@@ -42,7 +42,7 @@ impl CadDocument {
     ) -> CadResult<Vec<EntityId>> {
         check_aperture(aperture)?;
         let direction = direction.normalized()?;
-        let Some(bounds) = self.spatial_index.bounds() else {
+        let Some(bounds) = self.index().bounds() else {
             return Ok(Vec::new());
         };
         let all = || self.query_entities(bounds);

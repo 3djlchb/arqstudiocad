@@ -2,7 +2,7 @@
 
 use std::f64::consts::FRAC_PI_2;
 
-use arq_core::CadDocument;
+use arq_core::{CadDocument, Space};
 use arq_document::sample_sheets::SampleWindow;
 
 use super::*;
@@ -339,4 +339,81 @@ fn a_viewport_partly_out_of_sight_shows_its_part() {
     away.pan(2000.0, 0.0);
     let frame = sheet.frame(&away, Style::default(), &DESK, Vec::new(), 1.0);
     assert_eq!(frame.window_count(), 0);
+}
+
+#[test]
+fn a_viewport_zoomed_shows_what_its_camera_showed() {
+    for twist in [0.0, FRAC_PI_2] {
+        let window = SampleWindow {
+            twist,
+            ..at_one_to_ten()
+        };
+        let (mut cad, layout, scene) = sheet(vec![window], |_| {});
+        let (id, desk) = (scene.windows()[0].viewport.id, camera());
+        let mut eye = scene.windows()[0].camera(&desk);
+        eye.zoom_at(90.0, 70.0, 2.5);
+        eye.pan(13.0, -7.0);
+        let (center, height) = scene.windows()[0].view_as(&desk, &eye);
+        cad.see_through(id, center, height).unwrap();
+        let after = SheetScene::build(cad.document(), layout, &a4()).unwrap();
+        let now = after.windows()[0].camera(&desk);
+        for pixel in [(0.0, 0.0), (90.0, 70.0), (400.0, 200.0)] {
+            let (a, b) = (
+                eye.to_world(pixel.0, pixel.1),
+                now.to_world(pixel.0, pixel.1),
+            );
+            assert!(
+                (a.0 - b.0).abs() < 1e-9 && (a.1 - b.1).abs() < 1e-9,
+                "turned {twist}: {a:?} {b:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_viewport_shows_all_of_the_model() {
+    let (mut cad, layout, scene) = sheet(vec![at_one_to_ten()], |cad| {
+        cad.add_line(p(1000.0, 1000.0), p(5000.0, 1200.0)).unwrap();
+    });
+    let window = &scene.windows()[0];
+    let (id, bounds) = (
+        window.viewport.id,
+        scene
+            .scene_of(window.viewport.id)
+            .unwrap()
+            .bounds()
+            .unwrap(),
+    );
+    let (center, height) = window.view_of_all(&camera(), bounds);
+    cad.see_through(id, center, height).unwrap();
+    let after = SheetScene::build(cad.document(), layout, &a4()).unwrap();
+    let window = &after.windows()[0];
+    let eye = window.camera(&camera());
+    let place = window.edge(&camera()).remove(0);
+    let ((left, top), (right, bottom)) = (place[0], place[2]);
+    let (a, b) = (eye.to_screen(1000.0, 1000.0), eye.to_screen(5000.0, 1200.0));
+    assert!(left <= a.0 && b.0 <= right && top <= b.1 && a.1 <= bottom);
+    assert!((b.0 - a.0) > 0.8 * (right - left), "as large as it fits");
+}
+
+#[test]
+fn moving_a_viewports_view_leaves_what_the_card_keeps_of_the_model() {
+    let (mut cad, layout, mut sheet) = sheet(vec![at_one_to_ten()], long_line);
+    let shown = sheet.windows()[0].viewport.id;
+    let model = |sheet: &SheetScene| sheet.scene_of(shown).unwrap().revision();
+    let paper = |sheet: &SheetScene| sheet.paper().revision();
+    let before = (model(&sheet), paper(&sheet));
+    cad.bring_to_front(Space::Layout(layout)).unwrap();
+    cad.enter_viewport(Some(shown)).unwrap();
+    let changes = cad.see_through(shown, (3.0, 4.0), 500.0).unwrap();
+    assert!(sheet.update(cad.document(), &changes, &a4()));
+    assert_eq!(model(&sheet), before.0, "the model is the same");
+    assert_ne!(paper(&sheet), before.1, "the viewport is the paper's");
+
+    let (before, line) = (paper(&sheet), cad.document().entities()[0].id());
+    let changes = cad.delete_entities(&[line]).unwrap();
+    assert!(sheet.update(cad.document(), &changes, &a4()));
+    assert_ne!(model(&sheet), before);
+    assert_eq!(paper(&sheet), before, "nor is the paper another");
+    assert_eq!(sheet.scene_of(shown).unwrap().shape_count(), 0);
 }

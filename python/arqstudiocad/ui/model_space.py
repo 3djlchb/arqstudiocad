@@ -49,6 +49,8 @@ class ModelSpace(QWidget):
         #: The sheets shown so far, by their layout.
         self.sheets: dict[int, Viewport] = {}
         self._front: int | None = None
+        #: The layout last in front, still there or not.
+        self.last_layout: int | None = None
         #: The strip of the layouts, or ``None`` without them.
         self.layout_tabs = LayoutTabs(self) if make_sheet is not None else None
         #: The viewports shown, by the drawing's identity of each; ``None``
@@ -91,6 +93,8 @@ class ModelSpace(QWidget):
         kept = {layout for layout, _ in layouts}
         front = self.document.front_layout
         self._front = front if front in kept else None
+        if self._front is not None:
+            self.last_layout = self._front
         for gone in [key for key in self.sheets if key not in kept]:
             self._drop_sheet(gone)
         made = []
@@ -140,6 +144,7 @@ class ModelSpace(QWidget):
         for shown, view in sorted(views, key=lambda each: each[0]):
             if view.on_sheet:
                 view.set_in_front(shown)
+                view.follow_space()
             view.setVisible(shown)
         self._place()
         return [*sheets, *made]

@@ -456,9 +456,7 @@ impl Document {
             }
             return Ok(ids);
         }
-        let h = self
-            .cad_mut()
-            .add_entity(EntityType::Dimension(Box::new(dim)))?;
+        let h = self.place(EntityType::Dimension(Box::new(dim)))?;
         if !self.write_dimension_block(h)? {
             return Err(DocumentError::UnsupportedOperation(
                 "the current dimension style is not drawn yet".to_owned(),
