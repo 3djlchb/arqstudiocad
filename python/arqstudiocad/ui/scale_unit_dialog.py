@@ -18,13 +18,13 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from arqstudiocad.core import CadDocument
+from arqstudiocad.core import CadDocument, unit_millimetres
 from arqstudiocad.i18n import tr
 from arqstudiocad.layout_viewports import SCALE_UNITS, unit_names
 from arqstudiocad.ui.number_format import format_number
 
-#: How many millimeters each unit is, and how it is written.
-SIZES = {4: (1.0, "mm"), 5: (10.0, "cm"), 6: (1000.0, "m"), 2: (304.8, "ft"), 1: (25.4, "in")}
+#: How each unit is written.
+SHORT = {4: "mm", 5: "cm", 6: "m", 2: "ft", 1: "in"}
 #: How long the plan of a building usually is, in millimeters.
 USUAL = 20_000.0
 
@@ -34,7 +34,10 @@ def likely_unit(longest: float) -> int:
     nearest to the size of a building."""
     if longest <= 0.0:
         return 4
-    return min((6, 5, 4), key=lambda unit: abs(math.log(longest * SIZES[unit][0] / USUAL)))
+    return min(
+        (6, 5, 4),
+        key=lambda unit: abs(math.log(longest * (unit_millimetres(unit) or 1.0) / USUAL)),
+    )
 
 
 class ScaleUnitDialog(QDialog):
@@ -61,7 +64,7 @@ class ScaleUnitDialog(QDialog):
             grid.addWidget(button, row, 0)
             if max(size) > 0.0:
                 across, up = (format_number(round(side, 2)) for side in size)
-                short = SIZES[unit][1]
+                short = SHORT[unit]
                 shown = tr("The model is {size}", size=f"{across} x {up} {short}")
                 grid.addWidget(QLabel(shown, self), row, 1)
         grid.setColumnStretch(1, 1)

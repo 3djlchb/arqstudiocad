@@ -256,6 +256,7 @@ from arqstudiocad.ui.table_tools import (
     table_panels,
 )
 from arqstudiocad.ui.theme import THEME_SETTING, THEMES, Theme, apply_theme, as_theme, theme_title
+from arqstudiocad.ui.units_button import UnitsButton
 from arqstudiocad.ui.viewport import GPU_VIEWPORT_ENV, Viewport, window_system
 from arqstudiocad.ui.viewport_menus import (
     LayoutsPanel,
@@ -889,6 +890,12 @@ class MainWindow(QMainWindow):
         self.space_switch = SpaceSwitch(self.session, self.events)
         self.space_switch.clicked.connect(self._switch_space)
         self.statusBar().addPermanentWidget(self.space_switch)
+        # The drawing's unit (ADR 0073 D10), beside what the scales go by.
+        self.units_button = UnitsButton(self.session, self.events)
+        self.units_button.run = lambda name: self.command_actions.run(name)
+        self.units_button.idle = self.viewport_tools.idle
+        self.units_button.ask_unit = self._ask_scale_unit
+        self.statusBar().addPermanentWidget(self.units_button)
         # The lock and the scale of a layout's viewports chosen.
         self.viewport_switch = ViewportSwitch(self.viewport_tools)
         self.statusBar().addPermanentWidget(self.viewport_switch)
@@ -1325,6 +1332,7 @@ class MainWindow(QMainWindow):
         self.drafting_bar.retranslate()
         self.lineweight_switch.retranslate()
         self.space_switch.retranslate()
+        self.units_button.retranslate()
         self.grid_switch.retranslate()
         self.snap_switch.retranslate()
         self.isodraft_switch.retranslate()

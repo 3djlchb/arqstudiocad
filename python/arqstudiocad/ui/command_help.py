@@ -85,6 +85,7 @@ def help_names() -> dict[str, str]:
         "status:DYN": tr("Dynamic Input"),
         "status:LWT": tr("Lineweight"),
         "status:SPACE": tr("Paper or Model"),
+        "status:UNITS": tr("Drawing Units"),
         "control:viewport_scale": tr("Viewport scale"),
         "menu:viewports": tr("Multiple Viewports"),
         "status:TRANSPARENCY": tr("Transparency"),
@@ -582,6 +583,10 @@ def help_texts() -> dict[str, str]:
             "Says whether you work on the layout's paper or in the model. A click goes from "
             "the paper into a viewport and back."
         ),
+        "status:UNITS": tr(
+            "Says what a unit of the drawing is, for its scales and hatches. Click to "
+            "choose another: nothing drawn changes size."
+        ),
         "status:TRANSPARENCY": tr("Shows or hides the transparency of the objects."),
     }
 
@@ -597,6 +602,7 @@ COMMANDS = {
     "status:DYN": "DYNMODE",
     "status:LWT": "LWDISPLAY",
     "status:TRANSPARENCY": "TRANSPARENCYDISPLAY",
+    "status:UNITS": "UNITS",
     "control:viewport_scale": "VPSCALE",
     "menu:viewports": "MVIEW",
     "viewport:maximize": "VPMAX",

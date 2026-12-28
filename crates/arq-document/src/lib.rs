@@ -264,6 +264,7 @@ pub use text_styles::{MAX_OBLIQUE, STANDARD, TextStyle, WIDTH_FACTOR_RANGE};
 pub use thumbnail::{Thumbnail, ThumbnailFormat};
 pub use tiled_viewports::{TiledViewport, ViewportLayout};
 pub use transparency::{MAX_TRANSPARENCY_PERCENT, Transparency, TransparencySetting};
+pub use unit_length::{sample_scale, unit_millimetres};
 pub use units::{
     AngleType, LAST_INSERTION_UNITS, LengthType, LightingUnits, MOST_PRECISION, Units,
 };

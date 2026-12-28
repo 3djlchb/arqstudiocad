@@ -44,6 +44,30 @@ fn every_unit_insunits_has_is_known() {
 }
 
 #[test]
+fn a_scale_is_so_many_units_of_paper_to_so_many_drawn() {
+    for (code, wanted) in [
+        (4, ("1:100", 1.0, 100.0)),
+        (5, ("1:100", 10.0, 100.0)),
+        (6, ("1:100", 1000.0, 100.0)),
+        (1, ("1/4\" = 1'-0\"", 0.25, 12.0)),
+        (2, ("1/4\" = 1'-0\"", 0.25, 1.0)),
+    ] {
+        let (name, paper, drawn) = sample_scale(code).unwrap();
+        assert_eq!(name, wanted.0, "INSUNITS {code}");
+        assert!(
+            close(paper, wanted.1) && close(drawn, wanted.2),
+            "INSUNITS {code}"
+        );
+        // It is the scale of that name.
+        let doc = drawing(code, 1);
+        let paper = paper * if doc.imperial() { 25.4 } else { 1.0 };
+        let reduction = drawn * unit_millimetres(code).unwrap() / paper;
+        assert_eq!(doc.scale_name(reduction), name);
+    }
+    assert_eq!(sample_scale(0), None);
+}
+
+#[test]
 fn without_units_only_what_cannot_wait_takes_the_usual_one() {
     for (code, measurement, usual) in [(0, 1, 1.0), (0, 0, 25.4), (25, 1, 1.0), (-1, 0, 25.4)] {
         let doc = drawing(code, measurement);
@@ -57,7 +81,7 @@ fn what_was_said_for_the_scales_is_said_for_all() {
     // Drawn in metres, and it declares millimetres.
     let mut doc = drawing(4, 1);
     doc.set_scale_unit(Some(6)).unwrap();
-    assert_eq!(doc.model_unit(), Some(1000.0));
+    assert_eq!((doc.model_unit(), doc.model_unit_code()), (Some(1000.0), 6));
     assert!(close(doc.millimetres_per_unit(), 1000.0));
     // A block is still inserted as INSUNITS says.
     assert_eq!(doc.insertion_units(), 4);

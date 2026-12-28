@@ -133,6 +133,7 @@ pub use arq_document::{
 };
 pub use arq_document::{ListValue, ValueChange, ValueList};
 pub use arq_document::{Thumbnail, ThumbnailFormat};
+pub use arq_document::{sample_scale, unit_millimetres};
 pub use arq_geometry::snap::{SnapKind, SnapPoint};
 pub use error::{CadError, CadResult};
 pub use history::{CadDocument, Snapshot};
