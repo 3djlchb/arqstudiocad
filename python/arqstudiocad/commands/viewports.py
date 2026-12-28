@@ -35,6 +35,7 @@ from arqstudiocad.layout_viewports import (
     set_scale,
     unit_names,
 )
+from arqstudiocad.missing_scales import viewports_scaled
 from arqstudiocad.points import Point
 
 #: How much of the paper a new view takes at most, each way.
@@ -158,9 +159,10 @@ def _make(
         known = document.model_unit is not None
         made, changes = document.add_viewports(frames, locked=known)
         ctx.session.report(document, changes)
+        missing = viewports_scaled(ctx.session, document, made)
     finally:
         document.end_group()
-    _tell(ctx, document, made)
+    _tell(ctx, document, made, missing)
 
 
 def _from_object(ctx: CommandContext, document: CadDocument, layout: CadLayout) -> CommandScript:
@@ -179,9 +181,10 @@ def _from_object(ctx: CommandContext, document: CadDocument, layout: CadLayout) 
     document.begin_group("MVIEW")
     try:
         made = yield from _clipped(ctx, document, layout, picked.entity_id)
+        missing = viewports_scaled(ctx.session, document, [made])
     finally:
         document.end_group()
-    _tell(ctx, document, [made])
+    _tell(ctx, document, [made], missing)
 
 
 def _from_outline(ctx: CommandContext, document: CadDocument, layout: CadLayout) -> CommandScript:
@@ -194,13 +197,14 @@ def _from_outline(ctx: CommandContext, document: CadDocument, layout: CadLayout)
         if edge is None or not document.can_be_edge(edge):
             raise CommandCancelledError(tr("The outline has nothing inside."))
         made = yield from _clipped(ctx, document, layout, edge)
+        missing = viewports_scaled(ctx.session, document, [made])
         done = True
     finally:
         if done:
             document.end_group()
         else:
             ctx.session.report(document, document.cancel_group())
-    _tell(ctx, document, [made])
+    _tell(ctx, document, [made], missing)
 
 
 def _clipped(
@@ -231,16 +235,19 @@ def _drop_looks(ctx: CommandContext, document: CadDocument) -> CommandScript:
         ctx.message(tr("The layers look as in the drawing; those frozen stay frozen."))
 
 
-def _tell(ctx: CommandContext, document: CadDocument, made: list[int]) -> None:
-    """Leaves what was made selected, its scale said."""
+def _tell(ctx: CommandContext, document: CadDocument, made: list[int], missing: str) -> None:
+    """Leaves what was made selected, its scale said, and the annotations
+    ``missing``."""
     ctx.session.clear_selection(document)
     ctx.session.select(document, made)
     first = chosen_viewports(ctx.session, document)[0]
     if first.reduction is None:
         ctx.message(tr("The viewport shows the whole model, at no scale."))
-        return
-    scale = scale_text(document, first)
-    ctx.message(tr("Scale {scale}; the view is locked.", scale=scale))
+    else:
+        scale = scale_text(document, first)
+        ctx.message(tr("Scale {scale}; the view is locked.", scale=scale))
+    if missing:
+        ctx.message(missing)
 
 
 def _model_size(document: CadDocument) -> tuple[float, float]:
@@ -350,9 +357,10 @@ def _new_view(ctx: CommandContext, document: CadDocument, layout: CadLayout) -> 
         if scale is not None:
             # Said, not only shown: with it, the scale is in the list.
             session.report(document, document.change_viewports(made, reduction=scale))
+        missing = viewports_scaled(session, document, made)
     finally:
         document.end_group()
-    _tell(ctx, document, made)
+    _tell(ctx, document, made, missing)
 
 
 def _framed(ctx: CommandContext) -> Asking[Box]:
@@ -431,9 +439,12 @@ def vpscale(ctx: CommandContext) -> CommandScript:
         now = next(v for v in document.layout_viewports(layout.id) if v.id == ids[0])
         scale = yield from _ask_scale(ctx, document, now.reduction)
         set_scale(ctx.session, document, ids, scale)
+        missing = viewports_scaled(ctx.session, document, ids)
     finally:
         document.end_group()
     ctx.message(tr("Scale {scale}; the view is locked.", scale=document.scale_name(scale)))
+    if missing:
+        ctx.message(missing)
 
 
 # Maximize

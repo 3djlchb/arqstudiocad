@@ -1,6 +1,7 @@
-"""The status bar's annotation scale (ADR 0073 D5, D7): the model's current
-one with its list, and the switch that shows all the annotations or only
-those with it. On a sheet each viewport has its own, and they are hidden."""
+"""The status bar's annotation scale (ADR 0073 D4, D5, D7): the model's current
+one with its list, the switch that shows all the annotations or only those
+with it, and the one that gives them all a scale when it is chosen. On a sheet
+each viewport has its own, and they are hidden."""
 
 from collections.abc import Callable
 from typing import Literal
@@ -13,6 +14,7 @@ from arqstudiocad.annotation_scales import change_annotations
 from arqstudiocad.core import CadDocument
 from arqstudiocad.events import CommandMessage
 from arqstudiocad.i18n import tr
+from arqstudiocad.missing_scales import auto_scale_text, choose_current_scale
 from arqstudiocad.session import Session
 from arqstudiocad.ui.command_icons import drafting_icon
 from arqstudiocad.ui.drafting_bar import show_icon
@@ -26,7 +28,7 @@ from arqstudiocad.ui.theme import Theme
 
 class AnnotationScaleButton(QWidget):
     """The current scale of the active drawing, by its name, and its list on
-    a click; beside it, the switch. Hidden without a drawing, on a sheet and
+    a click; beside it, the switches. Hidden without a drawing, on a sheet and
     in the block editor."""
 
     def __init__(
@@ -57,16 +59,27 @@ class AnnotationScaleButton(QWidget):
         self.all_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
         self.all_button.setStyleSheet(toggle_focus_style())
         explain(self.all_button, "status:ANNOALL", Side.ABOVE)
+        #: Whether a scale chosen is given to all of them.
+        self.auto_action = QAction(self)
+        self.auto_action.setCheckable(True)
+        self.auto_action.triggered.connect(self.turn_auto)
+        self.auto_button = QToolButton()
+        self.auto_button.setDefaultAction(self.auto_action)
+        self.auto_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
+        self.auto_button.setStyleSheet(toggle_focus_style())
+        explain(self.auto_button, "status:ANNOAUTO", Side.ABOVE)
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
         layout.addWidget(self.scale)
         layout.addWidget(self.all_button)
+        layout.addWidget(self.auto_button)
         #: The list opened last.
         self.menu: QMenu | None = None
         for signal in (
             events.active_document_changed,
             events.annotations_changed,
+            events.auto_scale_changed,
             events.document_changed,
             events.document_closed,
             events.viewports_changed,
@@ -77,11 +90,14 @@ class AnnotationScaleButton(QWidget):
     def retranslate(self) -> None:
         self.all_action.setText(tr("ALL"))
         self.all_action.setToolTip(tr("Show All Annotations (ANNOALLVISIBLE)"))
+        self.auto_action.setText(tr("AUTO"))
+        self.auto_action.setToolTip(tr("Add Scales Automatically (ANNOAUTOSCALE)"))
         self.scale.setAccessibleName(tr("Annotation Scale"))
         self.show_active()
 
     def set_theme(self, theme: Theme) -> None:
         show_icon(self.all_action, self.all_button, drafting_icon("ANNOALL", theme))
+        show_icon(self.auto_action, self.auto_button, drafting_icon("ANNOAUTO", theme))
 
     @property
     def document(self) -> CadDocument | None:
@@ -98,6 +114,7 @@ class AnnotationScaleButton(QWidget):
             annotations = document.annotations
             self.scale.setText(annotations.current.name)
             self.all_action.setChecked(annotations.all_visible)
+        self.auto_action.setChecked(self._session.auto_scale.on)
         self.setVisible(document is not None)
 
     # Its list
@@ -145,8 +162,9 @@ class AnnotationScaleButton(QWidget):
                 return
             self._session.report(document, document.set_scale_unit(unit))
         name = document.scale_name(reduction)
-        if change_annotations(self._session, document, lambda a: a.set_current(name)):
-            self._say(tr("Annotation scale: {scale}.", scale=document.annotations.current.name))
+        said = choose_current_scale(self._session, document, name)
+        if said is not None:
+            self._say(said)
 
     def show_all(self, on: bool) -> None:
         """Shows all the annotations, those without the scale dimmed, or
@@ -161,6 +179,11 @@ class AnnotationScaleButton(QWidget):
             if on
             else tr("Only the annotations with the scale show.")
         )
+
+    def turn_auto(self, on: bool) -> None:
+        """Has a scale chosen given to all the annotations, or not."""
+        self._session.auto_scale.set_on(on)
+        self._say(auto_scale_text(on))
 
     def scale_linetypes(self, on: bool) -> None:
         """Has the model's linetypes drawn for the scale, or as they are."""

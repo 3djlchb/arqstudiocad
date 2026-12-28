@@ -30,6 +30,7 @@ __all__ = [
     "ActiveDocumentChanged",
     "ActiveLayerChanged",
     "AnnotationsChanged",
+    "AutoScaleChanged",
     "BlockRenamed",
     "BlockSaved",
     "BlockUsed",
@@ -58,6 +59,7 @@ __all__ = [
     "TransparencyDisplayChanged",
     "UnitsChanged",
     "ViewportsChanged",
+    "ViewportsScaled",
     "VisualStyleChanged",
     "WorkFinished",
     "WorkStarted",
@@ -187,6 +189,23 @@ class AnnotationsChanged(Event):
     0073 D5, D8). Kept in the drawing, but no edit of it."""
 
     document_id: int
+
+
+@dataclass(frozen=True, slots=True)
+class ViewportsScaled(Event):
+    """Viewports of a sheet were given a scale that some annotations seen
+    through them lack (ADR 0073 D4)."""
+
+    document_id: int
+    viewports: tuple[int, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class AutoScaleChanged(Event):
+    """ANNOAUTOSCALE was turned on or off (ADR 0073 D4): the user's setting,
+    the same for every drawing."""
+
+    on: bool
 
 
 @dataclass(frozen=True, slots=True)

@@ -35,13 +35,18 @@ def none_annotative() -> str:
 
 def added_text(change: CadScalesChange, scale: str) -> str:
     """What came of adding ``scale``."""
+    said = []
     if change.added:
-        said = tr("Scale {scale} added to {count}.", scale=scale, count=str(change.added))
-    elif change.unable:
-        return unable_text(change.unable)
-    else:
-        return tr("They had the scale {scale} already.", scale=scale)
-    return f"{said} {unable_text(change.unable)}" if change.unable else said
+        said.append(tr("Scale {scale} added to {count}.", scale=scale, count=str(change.added)))
+    if change.unable:
+        said.append(unable_text(change.unable))
+    if change.locked:
+        said.append(
+            tr("1 was on a locked layer.")
+            if change.locked == 1
+            else tr("{count} were on a locked layer.", count=str(change.locked))
+        )
+    return " ".join(said) or tr("They had the scale {scale} already.", scale=scale)
 
 
 def removed_text(change: CadScalesChange, scale: str) -> str:

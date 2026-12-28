@@ -88,6 +88,8 @@ def help_names() -> dict[str, str]:
         "status:UNITS": tr("Drawing Units"),
         "status:ANNOSCALE": tr("Annotation Scale"),
         "status:ANNOALL": tr("All Annotations"),
+        "status:ANNOAUTO": tr("Scales Added Automatically"),
+        "viewport:nearest": tr("Nearest Scale"),
         "control:viewport_scale": tr("Viewport scale"),
         "menu:viewports": tr("Multiple Viewports"),
         "status:TRANSPARENCY": tr("Transparency"),
@@ -619,6 +621,14 @@ def help_texts() -> dict[str, str]:
             "Shows all the annotations, dimmed those without the current scale, or only "
             "those with it."
         ),
+        "status:ANNOAUTO": tr(
+            "When it is on, a scale chosen, in the model or for a viewport, is added to all "
+            "the annotations of the drawing, but those on layers off, frozen or locked."
+        ),
+        "viewport:nearest": tr(
+            "After a zoom, gives the viewport the nearest scale in use that shows as much, "
+            "and locks it."
+        ),
         "status:TRANSPARENCY": tr("Shows or hides the transparency of the objects."),
     }
 
@@ -637,6 +647,7 @@ COMMANDS = {
     "status:UNITS": "UNITS",
     "status:ANNOSCALE": "CANNOSCALE",
     "status:ANNOALL": "ANNOALLVISIBLE",
+    "status:ANNOAUTO": "ANNOAUTOSCALE",
     "control:viewport_scale": "VPSCALE",
     "menu:viewports": "MVIEW",
     "viewport:maximize": "VPMAX",

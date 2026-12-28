@@ -619,3 +619,19 @@ fn what_is_not_put_at_each_scale_yet_is_said_and_moved_whole() {
         assert_eq!(doc.reset_places(id).unwrap(), PlacesReset::Together);
     }
 }
+
+/// Found by a click, or drawn, where its texts are at any of its scales.
+#[test]
+fn a_block_reaches_as_far_as_its_texts_at_each_scale() {
+    for own in [true, false] {
+        let (mut doc, scales) = drawing(4, 1.0);
+        let id = tag(&mut doc, &scales, own);
+        let reach = doc.entity_reach(id).unwrap();
+        for size in doc.sizes_read(doc.cad().get_entity(handle(id)).unwrap()) {
+            let there = doc.entity_at_size(doc.cad().get_entity(handle(id)).unwrap(), size);
+            let drawn = doc.block_extent(&there.unwrap()).unwrap();
+            assert_eq!(reach.union(drawn), reach, "{own} {size}");
+        }
+        assert!(reach.height() >= 250.0, "{own}: the larger text whole");
+    }
+}

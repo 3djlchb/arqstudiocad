@@ -37,6 +37,7 @@ mod grid_snap;
 mod hatching;
 mod info;
 mod layouts;
+mod missing_scales;
 mod object_scales;
 mod page_setups;
 mod plot_preview;
@@ -118,6 +119,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     plot_preview::register(m)?;
     scales::register(m)?;
     annotation::register(m)?;
+    missing_scales::register(m)?;
     object_scales::register(m)?;
     scale_places::register(m)?;
     grid_snap::register(m)?;
