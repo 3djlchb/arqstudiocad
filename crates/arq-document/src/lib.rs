@@ -50,6 +50,7 @@ mod blocks;
 mod boundary;
 mod cell_text;
 mod change;
+mod clipped;
 mod combining;
 mod current_style;
 mod dependency_graph;
@@ -268,4 +269,4 @@ pub use units::{
 pub use units_text::{AngleKind, FULL_DIGITS, Precision};
 pub use used_colors::UsedColor;
 pub use value_lists::{ListValue, ValueChange, ValueList};
-pub use viewports::{NewViewport, ViewportChange};
+pub use viewports::{NewViewport, ViewportChange, ViewportEdge};

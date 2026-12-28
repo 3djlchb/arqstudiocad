@@ -245,9 +245,11 @@ with hatches.
 3. **Working on the sheet:** drawing and editing on the paper, entering a
    viewport, PAPER and MODEL. Done (2026-12-27); how, below.
 4. **Viewports made and changed:** MVIEW, scale, lock, grips, Properties.
+   Done (2026-12-27); how, below.
 5. **Layouts made and changed:** the +, LAYOUT, PAGESETUP, the tabs' menu,
-   and templates.
+   and templates. Done (2026-12-27); how, below.
 6. **Layers in each viewport,** and viewports from an object or a polygon.
+   Done (2026-12-27); how, below.
 7. **Our title blocks,** in templates of ours.
 
 Left for later:
@@ -329,7 +331,7 @@ left as it is when nothing of its space changes, in the Model tab as well.
   or **4** in a rectangle, in the arrangements of `-VPORTS`; ON, OFF and
   Lock for those selected. One made by corners shows the whole model at the
   largest usual scale that fits, about its middle, and is locked. Polygonal,
-  Object and Layer come with delivery 6.
+  Object and Layer came with delivery 6.
 - **VPSCALE** is ours: `1:75`, `75` (the same) or a factor, `0.02`. The
   scale is kept as the file keeps it, in the height of the view, so any is
   possible. **VPMAX** and **VPMIN** are AutoCAD's.
@@ -385,6 +387,43 @@ is the same (1,003 and 1,007 ms to a window ready, the median of five starts,
 four times each), and so is drawing a sheet (8.3 ms on the card; 8.7 and
 9.3 ms on the CPU with one and four viewports). The reference machine has not
 measured it.
+
+### Delivery 6, how it works
+
+- **MVIEW** gains **O**bject, which clips a new viewport to a closed
+  polyline, circle, ellipse, spline or region of the sheet; **P**olygonal,
+  to an outline of lines and arcs drawn then, as PLINE draws, which Enter
+  closes; and **LA**yer, which gives the layers in some viewports the look
+  they have in the drawing. The ribbon offers the first two under
+  Rectangular.
+- **A clipped viewport and its edge are one thing.** Either one picked
+  selects both, and they are moved, copied, arrayed, scaled, stretched and
+  erased together. The viewport's own rectangle is the box around its edge
+  and follows it when it changes, in the same change, by the engine that
+  makes hatches follow (ADR 0056): the model stays where it was on the
+  paper, and goes with an edge that was only moved. An edge that no longer
+  closes leaves a plain rectangle.
+- **In the file** the viewport names its edge and the edge names the
+  viewport among its reactors, as the drawings AutoCAD made have it.
+- **The Layers palette** has a column more, Frozen in Viewport, while a
+  viewport is entered or selected. A click freezes the layer in all of those
+  chosen, or thaws it when all have it frozen: one undo step.
+- **VPLAYER**: `?`, Freeze, Thaw, Reset (as in a new viewport), Newfrz (new
+  layers, frozen in every viewport) and Vpvisdflt (whether a layer starts
+  frozen in the viewports to come). Names go with commas and take `*` and
+  `?`. Then All, Select, or, with some entered or selected, Current and
+  eXcept current. It asks again until Enter; all of it is one undo step. Its
+  Color, Ltype, LWeight and TRansparency are to come: what a drawing has of
+  them is seen and kept.
+- **Not done:** a clipped pair is not rotated, as no viewport is yet; an
+  existing viewport is not clipped (VPCLIP).
+
+Measured against delivery 5, taking turns on the development machine: nothing
+worsens. A sheet takes 8.3 ms on the card; on the CPU 9.2 and 9.7 ms with one
+and four viewports, against 9.3 and 10.0 before. A window is ready in 988 ms,
+against 1,042 (the median of five starts, three times each), which is within
+what one start differs from the next. The reference machine has not measured
+it.
 
 ## What was decided
 

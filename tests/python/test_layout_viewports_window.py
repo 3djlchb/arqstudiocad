@@ -12,16 +12,18 @@ from PySide6.QtGui import QContextMenuEvent, QMouseEvent
 from PySide6.QtWidgets import QApplication, QDialog, QLabel, QMenu, QToolButton
 from pytestqt.qtbot import QtBot
 from test_layouts_window import said
-from test_layouts_work import INSIDE, PAPER, UNLOCKED, on_sheet, pixel, shown, wheel
+from test_layouts_work import INSIDE, PAPER, UNLOCKED, double_click, on_sheet, pixel, shown, wheel
 
-from arqstudiocad.core import CadApplication, CadDocument, CadLayoutViewport
+from arqstudiocad.core import CadApplication, CadCircle, CadDocument, CadLayoutViewport
 from arqstudiocad.ui.layout_paper import PAPER_COLOR
 from arqstudiocad.ui.main_window import MainWindow
 from arqstudiocad.ui.overlay import Fill, Picture, Polygon, Stroke
-from arqstudiocad.ui.ribbon import Ribbon
+from arqstudiocad.ui.property_grid import Property
+from arqstudiocad.ui.ribbon import IconList, Ribbon
 from arqstudiocad.ui.scale_unit_dialog import ScaleUnitDialog, ask_scale_unit, likely_unit
 from arqstudiocad.ui.sheet_overlay import ACCENT, BORDER, SCALES_DROP
 from arqstudiocad.ui.viewport import Viewport
+from arqstudiocad.ui.viewport_properties import viewport_sections
 from arqstudiocad.ui.viewport_tools import ScaleControl
 
 #: On the viewport's lower edge.
@@ -524,4 +526,48 @@ def test_the_layout_tab_is_whole(qtbot: QtBot, tmp_path: Path) -> None:
     }
     assert all(not b.icon().isNull() for b in buttons.values()), buttons.keys()
     names = {a.objectName() for a in window._viewports_menu.actions() if not a.isSeparator()}
-    assert len(names) == 9
+    assert len(names) == 11
+
+
+# From an object or an outline (delivery 6)
+
+
+def test_a_viewport_and_its_edge_are_picked_as_one(qtbot: QtBot, tmp_path: Path) -> None:
+    window, document, view, _ = on_sheet(qtbot, tmp_path, **UNLOCKED)
+    circle, changes = document.add_circle((360.0, 60.0), 25.0)
+    window.session.report(document, changes)
+    made: list[int] = []
+
+    def clip(d: CadDocument) -> Any:
+        viewport, done = d.add_clipped_viewport(circle)
+        made.append(viewport)
+        return done
+
+    window.session.edit(document, clip)
+    click(view, pixel(view, (385.0, 60.0)))
+    assert set(window.session.selection(document)) == {made[0], circle}
+    assert [each.id for each in window.viewport_tools.chosen] == made
+    # Properties say the viewport, which goes where its center is put.
+    assert value(window, "Clipped") == "Yes" and value(window, "View locked") == "No"
+    geometry = viewport_sections(document, window.viewport_tools.chosen)[1]
+    free = {row.name: row.editable for row in geometry.rows if isinstance(row, Property)}
+    assert free == {"Center X": True, "Center Y": True, "Width": False, "Height": False}
+    window.properties_panel._edit_property("viewport.y", "80")
+    moved = document.get_entity(circle).geometry
+    assert isinstance(moved, CadCircle) and moved.center == (360.0, 80.0)
+    window.runner.execute("U")
+    menu = menu_at(window, view, pixel(view, (385.0, 60.0)))
+    assert menu is not None and "Maximize" in texts(menu)
+    # A double click on the edge enters it, as on any viewport's border.
+    window.session.clear_selection(document)
+    double_click(view, pixel(view, (384.5, 60.0)))
+    assert document.entered_viewport == made[0]
+
+
+def test_the_ribbon_offers_the_three_shapes(qtbot: QtBot, tmp_path: Path) -> None:
+    window, _, _, _ = on_sheet(qtbot, tmp_path, **UNLOCKED)
+    page = ribbon(window).currentWidget()
+    menus = [b.menu() for b in page.findChildren(QToolButton) if b.menu() is not None]
+    offered = [menu.items for menu in menus if isinstance(menu, IconList)]
+    wanted = [window.command_actions[name] for name in ("MVIEW", "MVIEW P", "MVIEW O")]
+    assert wanted in offered

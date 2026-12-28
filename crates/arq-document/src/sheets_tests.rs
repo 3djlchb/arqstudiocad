@@ -36,7 +36,7 @@ fn names(doc: &Document) -> Vec<String> {
 
 fn viewport(x: f64) -> NewViewport {
     NewViewport {
-        frame: Bounds2::new(p(x, 0.0), p(x + 100.0, 80.0)),
+        edge: crate::ViewportEdge::Frame(Bounds2::new(p(x, 0.0), p(x + 100.0, 80.0))),
         view: None,
         visual_style: "2dwireframe".to_owned(),
         locked: true,

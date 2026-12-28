@@ -611,6 +611,7 @@ impl Document {
             EntityType::Body(b) => b.history_handle = None,
             // Its objects are not copied with it, for all that is known here.
             EntityType::Hatch(h) => crate::hatch_follow::unfollow(h),
+            EntityType::Viewport(v) => crate::clipped::unclip(v),
             _ => {}
         }
         if let EntityType::Insert(insert) = &mut copy {

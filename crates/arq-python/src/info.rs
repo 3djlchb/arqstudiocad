@@ -438,6 +438,12 @@ impl CadLayerInfo {
         self.0.is_frozen()
     }
 
+    /// Frozen in the viewports of a layout made from now on.
+    #[getter]
+    fn is_frozen_in_new_viewports(&self) -> bool {
+        self.0.is_frozen_in_new_viewports()
+    }
+
     /// Locked: its entities cannot be edited or erased.
     #[getter]
     fn is_locked(&self) -> bool {

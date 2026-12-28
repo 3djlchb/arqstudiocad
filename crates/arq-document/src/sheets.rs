@@ -274,17 +274,7 @@ impl Document {
         let mut left_out = BTreeMap::new();
         let mut copies: Vec<(EntityId, EntityId)> = Vec::new();
         for &id in ids {
-            let clipped = matches!(
-                self.cad().get_entity(Handle::new(id)),
-                Some(EntityType::Viewport(v)) if !v.clip_boundary_handle.is_null()
-            );
-            // With its edge, which one copied alone does not have.
-            let copy = if clipped {
-                self.copy_clipped(id)
-            } else {
-                self.copy_entity(id)
-            };
-            match copy {
+            match self.copy_entity(id) {
                 Ok(copy) => copies.push((id, copy)),
                 Err(DocumentError::NotEditable { kind, .. }) => {
                     *left_out.entry(kind.to_owned()).or_insert(0) += 1;
@@ -293,38 +283,7 @@ impl Document {
             }
         }
         self.associate_copies(&copies);
-        let moved = copies
-            .iter()
-            .map(|&(from, to)| (Handle::new(from), Handle::new(to)))
-            .collect();
-        self.follow_edges(&moved);
         Ok(left_out)
-    }
-
-    fn copy_clipped(&mut self, id: EntityId) -> DocumentResult<EntityId> {
-        let copy = self.clone_entity(id, Handle::NULL)?;
-        if let Space::Layout(layout) = self.current_space() {
-            self.enlist_viewport(copy, layout);
-        }
-        Ok(copy)
-    }
-
-    /// Has the viewports copied be clipped by the copies of their edges;
-    /// one whose edge did not come is a plain rectangle.
-    fn follow_edges(&mut self, moved: &HashMap<Handle, Handle>) {
-        for to in moved.values() {
-            let Some(EntityType::Viewport(v)) = self.cad().get_entity(*to) else {
-                continue;
-            };
-            if v.clip_boundary_handle.is_null() {
-                continue;
-            }
-            let edge = moved.get(&v.clip_boundary_handle).copied();
-            if let Some(EntityType::Viewport(v)) = self.cad_mut().get_entity_mut(*to) {
-                v.clip_boundary_handle = edge.unwrap_or(Handle::NULL);
-                v.status.non_rectangular_clipping = edge.is_some();
-            }
-        }
     }
 
     /// Brings the layout `id` of `source`, another drawing, after the ones
@@ -378,7 +337,6 @@ impl Document {
             }
             self.enlist_viewport(to.value(), made);
         }
-        self.follow_edges(&moved);
         Ok(Brought { id: made, left_out })
     }
 

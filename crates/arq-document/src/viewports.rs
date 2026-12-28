@@ -26,11 +26,20 @@ const GAP: (f64, f64) = (6.0, 0.05);
 /// How much of a viewport the model takes when no scale is known.
 const SHARE: f64 = 0.95;
 
+/// The edge of a new viewport.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ViewportEdge {
+    /// A rectangle of its own.
+    Frame(Bounds2),
+    /// A closed object of the same sheet, which it is clipped to.
+    Object(EntityId),
+}
+
 /// What a new viewport is.
 #[derive(Clone, Debug, PartialEq)]
 pub struct NewViewport {
-    /// Its rectangle on the paper.
-    pub frame: Bounds2,
+    /// Its edge on the paper.
+    pub edge: ViewportEdge,
     /// What it shows, its height being that of the whole frame; the whole
     /// model from above, at the largest scale in use, with none.
     pub view: Option<KeptView>,
@@ -63,6 +72,17 @@ pub struct ViewportChange {
     pub on: Option<bool>,
 }
 
+/// What STRETCH makes of a viewport.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Stretched {
+    /// None of its corners is taken: it stays.
+    Not,
+    /// All of them are: it moves, with what it shows.
+    Whole,
+    /// Another rectangle, what it shows staying where it is on the paper.
+    To(Bounds2),
+}
+
 impl Document {
     /// Puts a viewport on the paper of the layout in front, on the current
     /// layer and over what is there. The layers that say so are frozen in
@@ -73,17 +93,21 @@ impl Document {
                 "a viewport is made on the paper of a layout".to_owned(),
             ));
         };
-        check_frame(new.frame)?;
+        let frame = match new.edge {
+            ViewportEdge::Object(edge) => self.new_edge(edge, layout)?,
+            ViewportEdge::Frame(frame) => frame,
+        };
+        check_frame(frame)?;
         let view = match &new.view {
             Some(view) => *view,
-            None => self.view_of_model(new.frame, layout)?,
+            None => self.view_of_model(frame, layout)?,
         };
         check_view(view.direction, view.center, view.height)?;
         self.ensure_own(layout)?;
         let (style, mode) = self.style_to_keep(&new.visual_style)?;
         let mut made = Viewport::new();
         made.common.layer = self.current_layer_uncounted().name().to_owned();
-        put_frame(&mut made, new.frame);
+        put_frame(&mut made, frame);
         put_view(&mut made, &view);
         (made.visual_style_handle, made.render_mode) = (style, mode);
         made.status.locked = new.locked;
@@ -99,6 +123,9 @@ impl Document {
             .collect();
         let id = self.place(EntityType::Viewport(Box::new(made)))?.value();
         self.enlist_viewport(id, layout);
+        if let ViewportEdge::Object(edge) = new.edge {
+            self.give_edge(Handle::new(id), Handle::new(edge));
+        }
         Ok(id)
     }
 
@@ -283,22 +310,24 @@ impl Document {
         Ok(())
     }
 
-    /// The rectangle the viewport `id` has when the corners of it inside
-    /// `areas` move by `offset` (STRETCH); `None` when none does. All of
-    /// them inside, it moves.
-    pub(crate) fn stretched_frame(
+    /// What STRETCH makes of the viewport `id` when the corners of it
+    /// inside `areas` move by `offset`.
+    pub(crate) fn stretched_viewport(
         &self,
         id: EntityId,
         areas: &[CrossingArea],
         offset: Vector2,
-    ) -> DocumentResult<Option<Bounds2>> {
+    ) -> DocumentResult<Stretched> {
         let kept = self.window_of(id)?;
         let frame = frame_of(kept)?;
         let tolerance = arq_geometry::Tolerance::default();
         let corners = corners_of(frame)?;
         let inside = corners.map(|p| areas.iter().any(|area| area.contains(p, tolerance)));
         if !inside.contains(&true) {
-            return Ok(None);
+            return Ok(Stretched::Not);
+        }
+        if !inside.contains(&false) {
+            return Ok(Stretched::Whole);
         }
         let mut sides = [frame.min(), frame.max()].map(|p| [p.x(), p.y()]);
         let delta = [offset.x(), offset.y()];
@@ -306,7 +335,7 @@ impl Document {
             let moved = [0, 1].map(|end| (0..4).any(|i| inside[i] && corner_end(i, axis) == end));
             for end in 0..2 {
                 // Both ends of a side taken along it: it does not change so.
-                if moved[end] && (!moved[1 - end] || !inside.contains(&false)) {
+                if moved[end] && !moved[1 - end] {
                     sides[end][axis] += delta[axis];
                 }
             }
@@ -314,7 +343,7 @@ impl Document {
         let [a, b] = sides;
         let stretched = Bounds2::new(Point2::new(a[0], a[1])?, Point2::new(b[0], b[1])?);
         check_frame(stretched)?;
-        Ok(Some(stretched))
+        Ok(Stretched::To(stretched))
     }
 
     /// The corners of the viewport `id`, from the lower left one
@@ -351,7 +380,7 @@ impl Document {
     }
 
     /// The viewport `id` of a layout's sheet.
-    fn window_of(&self, id: EntityId) -> DocumentResult<&Viewport> {
+    pub(crate) fn window_of(&self, id: EntityId) -> DocumentResult<&Viewport> {
         match self.cad().get_entity(Handle::new(id)) {
             Some(EntityType::Viewport(viewport)) if self.is_window(viewport) => Ok(viewport),
             _ => Err(DocumentError::EntityNotFound(id)),
@@ -359,7 +388,7 @@ impl Document {
     }
 
     /// Writes the viewport `id`, unless it is what it was.
-    fn put_viewport(&mut self, id: EntityId, mut changed: Viewport) {
+    pub(crate) fn put_viewport(&mut self, id: EntityId, mut changed: Viewport) {
         if self.window_of(id).is_ok_and(|kept| *kept == changed) {
             return;
         }
@@ -477,7 +506,7 @@ pub(crate) fn sides_of(frame: Bounds2) -> DocumentResult<Vec<crate::drawing::Sha
         .collect()
 }
 
-fn frame_of(viewport: &Viewport) -> DocumentResult<Bounds2> {
+pub(crate) fn frame_of(viewport: &Viewport) -> DocumentResult<Bounds2> {
     let (c, w, h) = (
         viewport.center,
         viewport.width.abs() / 2.0,
@@ -489,9 +518,14 @@ fn frame_of(viewport: &Viewport) -> DocumentResult<Bounds2> {
     ))
 }
 
-fn check_frame(frame: Bounds2) -> DocumentResult<()> {
+/// Whether a viewport can be as small as `frame`.
+pub(crate) fn is_large(frame: Bounds2) -> bool {
     let large = |side: f64| side.is_finite() && side >= THINNEST;
-    if large(frame.width()) && large(frame.height()) {
+    large(frame.width()) && large(frame.height())
+}
+
+fn check_frame(frame: Bounds2) -> DocumentResult<()> {
+    if is_large(frame) {
         Ok(())
     } else {
         Err(GeometryError::OutOfRange {
@@ -508,7 +542,7 @@ fn put_frame(viewport: &mut Viewport, frame: Bounds2) {
 }
 
 /// Another frame, what is seen in it staying where it is on the paper.
-fn reframe(viewport: &mut Viewport, frame: Bounds2) {
+pub(crate) fn reframe(viewport: &mut Viewport, frame: Bounds2) {
     let (before, middle) = (viewport.center, frame.center());
     let factor = viewport.height.abs() / viewport.view_height.abs();
     if factor.is_finite() && factor > 0.0 {

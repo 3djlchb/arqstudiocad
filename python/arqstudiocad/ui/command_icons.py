@@ -145,6 +145,8 @@ _OTHER_ICONS = {
     "PAGESETUP": ("icons_layouts", "layout-page"),
     "MVIEW": ("icons_layouts", "viewport-rectangular"),
     "MVIEW NE": ("icons_layouts", "viewport-new"),
+    "MVIEW P": ("icons_layouts", "viewport-polygonal"),
+    "MVIEW O": ("icons_layouts", "viewport-object"),
     "MVIEW F": ("icons_layouts", "viewport-one"),
     "MVIEW 2": ("icons_layouts", "viewport-two"),
     "MVIEW 3": ("icons_layouts", "viewport-three"),

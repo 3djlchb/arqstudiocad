@@ -265,6 +265,13 @@ def help_texts() -> dict[str, str]:
         "MVIEW NE": tr(
             "Frame what you want of the model, press Enter, and place it on the layout at a scale."
         ),
+        "MVIEW P": tr(
+            "Makes a viewport inside an outline you draw, of lines and arcs. Enter closes it."
+        ),
+        "MVIEW O": tr(
+            "Makes a viewport inside a closed object of the layout, such as a circle or a "
+            "polyline. They move together from then on."
+        ),
         "MVIEW F": tr("Makes one viewport, as large as the printer reaches."),
         "MVIEW 2": tr("Makes two viewports in a rectangle, side by side or one over the other."),
         "MVIEW 3": tr("Makes three viewports in a rectangle, one of them larger."),

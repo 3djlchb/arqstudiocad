@@ -133,6 +133,18 @@ def pline(ctx: CommandContext) -> CommandScript:
     picked; Esc keeps it, as one undo step."""
     document = ctx.document()
     document.begin_group("PLINE")
+    try:
+        yield from trace(ctx, document)
+    finally:
+        # Esc keeps what was drawn, as one undo step.
+        document.end_group()
+
+
+def trace(
+    ctx: CommandContext, document: CadDocument, *, closed: bool = False
+) -> Generator[Prompt, Any, int | None]:
+    """PLINE's points: the polyline they draw, growing as they are picked;
+    returns it. With ``closed`` Enter closes it, once it has three points."""
     shown: int | None = None
 
     def show(vertices: list[tuple[Point, float]], closed: bool) -> None:
@@ -144,59 +156,61 @@ def pline(ctx: CommandContext) -> CommandScript:
             shown, changes = document.add_polyline(vertices, closed)
             ctx.session.report(document, changes)
 
-    try:
-        start = yield ctx.point(tr("Specify start point"))
-        # Each vertex with the bulge of the segment leaving it.
-        vertices: list[tuple[Point, float]] = [(start, 0.0)]
-        # The direction each segment ends in, for the next tangent arc.
-        directions: list[float] = []
-        arcs = False
-        while True:
-            options = [Option("L", tr("Line")) if arcs else Option("A", tr("Arc"))]
-            options.append(Option("U", tr("Undo")))
-            if len(vertices) >= 3 or (arcs and len(vertices) >= 2):
-                options.append(Option("C", tr("Close")))
-            last = vertices[-1][0]
-            message = tr("Specify end point of arc") if arcs else tr("Specify next point")
-            answer = yield ctx.point(message, base=last, options=options, optional=True)
-            if answer is None:
-                return
-            if answer in ("A", "L"):
-                arcs = answer == "A"
+    start = yield ctx.point(tr("Specify start point"))
+    # Each vertex with the bulge of the segment leaving it.
+    vertices: list[tuple[Point, float]] = [(start, 0.0)]
+    # The direction each segment ends in, for the next tangent arc.
+    directions: list[float] = []
+    arcs = False
+    while True:
+        options = [Option("L", tr("Line")) if arcs else Option("A", tr("Arc"))]
+        options.append(Option("U", tr("Undo")))
+        closes = len(vertices) >= 3 or (arcs and len(vertices) >= 2)
+        if closes:
+            options.append(Option("C", tr("Close")))
+        last = vertices[-1][0]
+        message = tr("Specify end point of arc") if arcs else tr("Specify next point")
+        answer = yield ctx.point(message, base=last, options=options, optional=True)
+        if answer is None and closed:
+            if not closes:
+                ctx.message(tr("The outline needs three points."))
                 continue
-            if answer == "U":
-                if len(vertices) == 1:
-                    ctx.message(tr("All segments already undone."))
-                    continue
-                # The next segment sets the new last vertex's bulge again.
-                vertices.pop()
-                directions.pop()
-                show(vertices, False)
+            answer = "C"
+        if answer is None:
+            return shown
+        if answer in ("A", "L"):
+            arcs = answer == "A"
+            continue
+        if answer == "U":
+            if len(vertices) == 1:
+                ctx.message(tr("All segments already undone."))
                 continue
-            end = vertices[0][0] if answer == "C" else answer
-            try:
-                if arcs:
-                    heading = directions[-1] if directions else 0.0
-                    bulge, direction = CadArc.tangent_bulge(last, heading, end)
-                else:
-                    bulge, direction = 0.0, CadLine(last, end).direction
-            except InvalidGeometryError:
-                ctx.message(
-                    tr("No arc tangent to the last segment reaches that point.")
-                    if arcs and end != last
-                    else tr("The two points must differ.")
-                )
-                continue
-            vertices[-1] = (last, bulge)
-            if answer == "C":
-                show(vertices, True)
-                return
-            vertices.append((end, 0.0))
-            directions.append(direction)
+            # The next segment sets the new last vertex's bulge again.
+            vertices.pop()
+            directions.pop()
             show(vertices, False)
-    finally:
-        # Esc keeps what was drawn, as one undo step.
-        document.end_group()
+            continue
+        end = vertices[0][0] if answer == "C" else answer
+        try:
+            if arcs:
+                heading = directions[-1] if directions else 0.0
+                bulge, direction = CadArc.tangent_bulge(last, heading, end)
+            else:
+                bulge, direction = 0.0, CadLine(last, end).direction
+        except InvalidGeometryError:
+            ctx.message(
+                tr("No arc tangent to the last segment reaches that point.")
+                if arcs and end != last
+                else tr("The two points must differ.")
+            )
+            continue
+        vertices[-1] = (last, bulge)
+        if answer == "C":
+            show(vertices, True)
+            return shown
+        vertices.append((end, 0.0))
+        directions.append(direction)
+        show(vertices, False)
 
 
 def circle(ctx: CommandContext) -> CommandScript:
