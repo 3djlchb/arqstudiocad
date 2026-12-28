@@ -5,12 +5,12 @@ import math
 
 import pytest
 from PySide6.QtCore import QPointF
-from PySide6.QtGui import QFont, QImage, QTransform
+from PySide6.QtGui import QFont, QImage, QPainter, QTransform
 from pytestqt.qtbot import QtBot
 
 from arqstudiocad.core import CadApplication, CadDocument, CadView
 from arqstudiocad.ui import viewport as viewport_module
-from arqstudiocad.ui.overlay import Outlines, Overlay, Stroke, to_core
+from arqstudiocad.ui.overlay import Outlines, Overlay, Stroke, paint, to_core
 from arqstudiocad.ui.viewport import MANY_OUTLINES, SELECTED, Viewport
 
 BLUE = (30, 144, 255, 255)
@@ -105,8 +105,8 @@ def test_many_look_as_one_stroke_each(
         assert bool(outlines(overlay)) == (many < len(ids))
         image = QImage(640, 480, QImage.Format.Format_RGBA8888_Premultiplied)
         image.fill(0)
-        painter = viewport_module.QPainter(image)
-        viewport_module.paint_overlay(painter, overlay)
+        painter = QPainter(image)
+        paint(painter, overlay)
         painter.end()
         return image
 
