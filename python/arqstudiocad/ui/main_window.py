@@ -1617,6 +1617,7 @@ class MainWindow(QMainWindow):
             else:
                 self.reset_palettes()
             self.workspaces.remember_default()
+        self.auto_hide.watch()
 
     def _arrangement_restored(self) -> None:
         self._palettes_placed = True
