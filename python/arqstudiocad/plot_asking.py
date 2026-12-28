@@ -1,8 +1,8 @@
 """What the Plot window and its command say to each other (ADR 0074 D1): what
 is chosen in it, what it may do in the drawing, and what it has to warn of."""
 
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Literal
 
@@ -12,7 +12,7 @@ from arqstudiocad.layout_making import paper_name
 from arqstudiocad.layout_viewports import scale_text
 from arqstudiocad.plot_styles import PlotStyleLibrary
 from arqstudiocad.plot_table_tools import TableTools
-from arqstudiocad.plotting import PlotSettings, as_the_sheet
+from arqstudiocad.plotting import PlotSettings, as_the_sheet, page_settings
 
 #: How far out of the paper, in millimeters, is still on it.
 SLACK = 0.05
@@ -30,12 +30,15 @@ class PlotChoices:
     opens: bool = False
     #: Whether what was changed is kept in the layout.
     keeps: bool = True
+    #: Whether several sheets go to a PDF each.
+    apart: bool = False
 
 
 @dataclass(frozen=True, slots=True)
 class PlotDraft:
     """What is chosen in the window."""
 
+    #: Those of the sheet that is seen.
     settings: PlotSettings
     path: Path
     #: None before the window was ever shown: those of the last time.
@@ -44,6 +47,18 @@ class PlotDraft:
     enlarged: bool = False
     #: Why what was asked could not be done.
     problem: str = ""
+    #: The layout that is seen; None: the one the window was opened for.
+    layout: int | None = None
+    #: How others are plotted, those that were seen before.
+    others: Mapping[int, PlotSettings] = field(default_factory=dict)
+    #: The layouts to plot; None: the one that is seen, no list being shown.
+    sheets: tuple[int, ...] | None = None
+
+    def how(self, sheet: CadLayout) -> PlotSettings:
+        """How ``sheet`` is plotted: as was chosen, or as its page says."""
+        how = self.settings if sheet.id == self.layout else self.others.get(sheet.id)
+        how = page_settings(sheet) if how is None else how
+        return replace(how, layers=self.choices is None or self.choices.layers)
 
 
 #: What the window closed for: to make the PDF, or to pick in the drawing the
@@ -57,8 +72,10 @@ class PlotTools:
 
     #: What it may do with the plot style tables.
     styles: TableTools
-    #: Keeps the settings in the layout, and says what was kept.
-    keep: Callable[[PlotSettings], str]
+    #: Keeps the settings in a layout, and says what was kept.
+    keep: Callable[[int, PlotSettings], str]
+    #: Keeps how a layout is plotted as a page setup by a name, and says so.
+    add_setup: Callable[[int, str, PlotSettings], str]
 
 
 #: What a warning offers to do about it.

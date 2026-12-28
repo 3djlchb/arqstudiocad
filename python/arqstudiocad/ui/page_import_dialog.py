@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
 from arqstudiocad.core import CadDocument, CadLayout
 from arqstudiocad.i18n import tr
 from arqstudiocad.page_setups import find_setup, summary
-from arqstudiocad.ui.dialog_look import Check, dialog_sheet
+from arqstudiocad.ui.dialog_look import Check, Ticks, dialog_sheet
 
 
 class PageImportDialog(QDialog):
@@ -41,6 +41,7 @@ class PageImportDialog(QDialog):
         self.all.clicked.connect(self._tick_all)
         rows.addWidget(self.all)
         self.list = QListWidget(self)
+        self.list.setItemDelegate(Ticks(self.list))
         self.list.setAccessibleName(tr("Page setups"))
         for setup in setups:
             lines = [setup.name, summary(setup)]
