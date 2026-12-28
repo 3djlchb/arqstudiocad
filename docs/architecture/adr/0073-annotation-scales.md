@@ -579,10 +579,10 @@ What each delivery settled as it was made.
   selected or asks for it, is one undo step, and none when nothing moved. It is
   Synchronize Positions in the ribbon and in Modify › Annotative Object Scale.
   On the paper it says there is no current scale.
-- **Checked** with local copies of three real drawings, up to 88 annotative
-  objects in one. At each of their scales every object was moved by its grip:
-  it moved there, and stayed where it was at all the others. ANNORESET put all
-  of them together, and undo gave back every place.
+- **Checked** with local copies of two real drawings, one with 16 annotative
+  objects at three scales and one with 88 at four. At each scale every object
+  was moved by its grip: it moved there, and stayed where it was at the others.
+  ANNORESET put all of them together, and undo gave back every place.
 - **Checked in ProgeCAD 2026,** with a drawing made here, as DWG and as DXF, and
   the real one with 88 annotative objects, as DWG, moved here at one scale.
   Texts, paragraphs and dimensions are moved at that scale and stay at the
