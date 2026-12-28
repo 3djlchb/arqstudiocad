@@ -79,6 +79,10 @@ unchanged.
 ([ADR 0069](0069-tables.md)); the first release is 04.19, its exit
 criterion below unchanged.
 
+*Amended 2026-12-28 (maintainer):* 04.19 is External references
+([ADR 0026](0026-external-reference-loading.md)) and 04.20 Images; the
+first release is 04.21, its exit criterion below unchanged.
+
 Its exit criterion, beyond master plan §14:
 
 - OpenGL drawing black on the Intel UHD 630 fixed, or excluded with the
@@ -109,6 +113,13 @@ basic 2D commands, in the order architecture uses them *(maintainer,
 Each with its Spanish name, as every command (ADR 0016). Milestone 02.15,
 owned booleans ([ADR 0033](0033-owned-booleans-milestone.md)), keeps its
 number.
+
+*Amended 2026-12-28 (maintainer):* the commands of AutoCAD's still missing
+have milestones of their own, after the ones phase 02 has gained since:
+02.30 More drawing commands (XLINE, POLYGON, MLINE, REVCLOUD), 02.31 More
+editing commands (ALIGN, LENGTHEN, PEDIT), 02.32 Inquiry and quick
+selection (AREA, LIST, QSELECT), 02.33 Draw order, wipeouts and groups
+(DRAWORDER, WIPEOUT, GROUP) and 02.34 WBLOCK.
 
 ### D5 — Free Geometry becomes phase 05
 
