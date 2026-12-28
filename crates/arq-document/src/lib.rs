@@ -105,6 +105,7 @@ mod matching;
 mod measuring;
 mod model;
 mod named_views;
+mod object_scales;
 mod ocs;
 mod pattern_file;
 mod pattern_objects;
@@ -230,6 +231,7 @@ pub use lineweights::{Lineweight, LineweightSetting};
 pub use matching::MatchSettings;
 pub use measuring::{SolidMeasures, Unmeasured};
 pub use named_views::NamedView;
+pub use object_scales::{HeldScale, ObjectScales, ScalesChanged};
 pub use pattern_file::{
     PatternDefinition, PatternFile, PatternProblem, PatternProblemKind, parse_pattern_file,
     pattern_file_text,
