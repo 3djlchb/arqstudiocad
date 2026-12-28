@@ -55,6 +55,18 @@ fn a_page_is_as_large_as_its_paper() {
 }
 
 #[test]
+fn a_fill_leaves_its_holes_clear_when_told() {
+    let mut file = PdfFile::new("", "");
+    let mut page = file.page((100.0, 100.0), false, true);
+    let path = [PlotStep::Move([1.0, 2.0]), PlotStep::Close];
+    page.fill(RED, &path, PlotInside::Odd);
+    page.fill(RED, &path, PlotInside::Any);
+    page.finish();
+    let (pdf, _) = file.finish();
+    assert!(texts(&pdf)[0].ends_with("rg\n1 2 m\nh\nf*\n1 2 m\nh\nf\n"));
+}
+
+#[test]
 fn a_color_is_said_once_and_again_after_a_clip() {
     let mut file = PdfFile::new("", "");
     let mut page = file.page((100.0, 100.0), false, true);

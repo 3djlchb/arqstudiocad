@@ -76,6 +76,14 @@ fn what_is_drawn_goes_inside_the_margins() {
     };
     let placed = place(&sheet(), &centred).unwrap();
     assert_eq!(at(&placed, 50.0, 50.0), (10.0, 70.0));
+    // Where the height is what is short, it is what fits.
+    let wide = PlotSetup {
+        paper: Some((440.0, 110.0)),
+        ..centred
+    };
+    let placed = place(&sheet(), &wide).unwrap();
+    assert_eq!(placed.scale, 1.0);
+    assert_eq!(at(&placed, 50.0, 50.0), (160.0, 20.0));
 }
 
 #[test]
