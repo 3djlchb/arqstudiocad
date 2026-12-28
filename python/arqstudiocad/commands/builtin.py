@@ -52,6 +52,7 @@ from arqstudiocad.commands.layouts import LAYOUT_COMMANDS
 from arqstudiocad.commands.matchprop import MATCHPROP_COMMAND
 from arqstudiocad.commands.modify import MODIFY_COMMANDS
 from arqstudiocad.commands.object_scales import OBJECT_SCALE_COMMANDS
+from arqstudiocad.commands.plot_styles import PLOT_STYLE_COMMANDS
 from arqstudiocad.commands.points import POINT_COMMANDS, multiple_command
 from arqstudiocad.commands.scales import SCALE_COMMANDS
 from arqstudiocad.commands.solids import SOLID_COMMANDS
@@ -647,6 +648,7 @@ def builtin_registry() -> CommandRegistry:
             *VIEWPORT_COMMANDS,
             *VIEWPORT_LAYER_COMMANDS,
             *LAYOUT_COMMANDS,
+            *PLOT_STYLE_COMMANDS,
             *DYNAMIC_INPUT_COMMANDS,
             *GRID_COMMANDS,
             *UNITS_COMMANDS,

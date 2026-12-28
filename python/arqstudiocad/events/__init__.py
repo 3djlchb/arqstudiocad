@@ -52,6 +52,7 @@ __all__ = [
     "MenuBarChanged",
     "NavigationDisplayChanged",
     "OptionsChanged",
+    "PlotStylesChanged",
     "SelectionChanged",
     "Subscription",
     "TransparencyDisplayChanged",
@@ -440,6 +441,12 @@ class OptionsChanged(Event):
     (``"language"``, ``"theme"``, ``"right_click"``)."""
 
     keys: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class PlotStylesChanged(Event):
+    """The user's plot style tables changed: one was brought in (ADR 0074
+    D2). What shows a sheet as plotted reads them again."""
 
 
 type Handler[E: Event] = Callable[[E], None]

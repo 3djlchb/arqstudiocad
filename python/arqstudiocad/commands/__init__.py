@@ -56,6 +56,7 @@ from arqstudiocad.i18n import (
 )
 from arqstudiocad.layout_making import DEFAULT_PAPER, ChosenLayouts, GivenPaper, Picture
 from arqstudiocad.object_scales import ObjectScalesEdit
+from arqstudiocad.plot_styles import PlotStyleLibrary
 from arqstudiocad.points import (
     SPATIAL_SNAPS,
     PointSyntaxError,
@@ -461,6 +462,11 @@ class UiServices(Protocol):
         ``suggested`` (ADR 0069 D8); None if it was cancelled."""
         ...
 
+    def choose_plot_style_files(self) -> list[Path]:
+        """The ``.ctb`` files to bring to the user's plot style tables, one
+        or several of a folder (ADR 0074 D2); none if it was cancelled."""
+        ...
+
     def choose_mass_report_path(self, suggested: str) -> Path | None:
         """Where to write MASSPROP's analysis, a ``.mpr`` file as
         AutoCAD's, starting from ``suggested``; None if it was cancelled."""
@@ -798,6 +804,8 @@ class CommandContext:
     #: The paper of a new layout, and of those without one: the user's
     #: (ADR 0072 D6).
     layout_paper: Callable[[], GivenPaper] = lambda: DEFAULT_PAPER
+    #: The plot style tables there are: ours and the user's (ADR 0074 D2).
+    plot_styles: PlotStyleLibrary = field(default_factory=PlotStyleLibrary)
 
     def message(self, text: str) -> None:
         """A line for the command window's history."""

@@ -426,3 +426,51 @@ fn the_papers_are_known_by_their_size() {
         assert_eq!(paper_of(paper.size), Some(&paper).copied().as_ref());
     }
 }
+
+#[test]
+fn a_layout_names_a_plot_style_table_and_is_shown_with_it() {
+    let (mut doc, id) = with_sheet();
+    let other = doc.add_layout("A-02", None).unwrap();
+    let before = doc.layout(id).unwrap().page;
+    assert!(before.plot_styles.is_empty() && !before.plot_styles_shown);
+    doc.set_plot_styles(&[id, other], " Láminas 1-100.ctb ")
+        .unwrap();
+    doc.show_plot_styles(id, true).unwrap();
+    and_saved(&doc, |doc, how| {
+        let said = |id| {
+            let page = doc.layout(id).unwrap().page;
+            (page.plot_styles, page.plot_styles_shown)
+        };
+        let name = "Láminas 1-100.ctb".to_owned();
+        assert_eq!(said(id), (name.clone(), true), "{how}");
+        assert_eq!(said(other), (name, false), "{how}");
+        let page = doc.layout(id).unwrap().page;
+        assert_eq!(
+            (page.size, page.paper),
+            (before.size, before.paper),
+            "{how}"
+        );
+    });
+    // A page given later to one without it leaves it shown.
+    doc.show_plot_styles(other, true).unwrap();
+    doc.set_page(other, A3).unwrap();
+    assert!(doc.layout(other).unwrap().page.plot_styles_shown);
+    doc.set_plot_styles(&[id], "").unwrap();
+    doc.show_plot_styles(id, false).unwrap();
+    assert_eq!(doc.layout(id).unwrap().page, before);
+}
+
+#[test]
+fn a_tables_name_that_is_no_files_or_a_layout_that_is_not_changes_nothing() {
+    let (mut doc, id) = with_sheet();
+    let before = doc.layout(id).unwrap();
+    for wrong in ["C:\\tables\\a.ctb", "../a.ctb", "a\n.ctb", &"a".repeat(256)] {
+        assert_eq!(
+            doc.set_plot_styles(&[id], wrong),
+            Err(DocumentError::InvalidTableName(wrong.to_owned()))
+        );
+    }
+    assert!(doc.set_plot_styles(&[id, 999_999], "a.ctb").is_err());
+    assert!(doc.show_plot_styles(999_999, true).is_err());
+    assert_eq!(doc.layout(id).unwrap(), before);
+}

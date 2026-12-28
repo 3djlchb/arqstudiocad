@@ -11,7 +11,7 @@
 
 use std::sync::Arc;
 
-use arq_core::{CadChangeSet, Document, LayoutId, LayoutViewport, Page, Sight};
+use arq_core::{CadChangeSet, Document, LayoutId, LayoutViewport, Page, PlotStyleTable, Sight};
 use arq_geometry::{Bounds2, HatchArea, Point2};
 
 use crate::camera::Camera;
@@ -152,6 +152,8 @@ pub struct SheetScene {
     /// The model as the windows see it, one for each different way.
     scenes: Vec<Scene>,
     windows: Vec<SheetWindow>,
+    /// The table it is seen with, as it will be plotted (ADR 0074 D4).
+    plot_styles: Option<Arc<PlotStyleTable>>,
 }
 
 /// How a window sees the model.
@@ -161,18 +163,29 @@ impl SheetScene {
     /// The sheet of `layout`; `None` when there is no such layout. `page`
     /// is the paper it is shown with when the drawing gives it none.
     pub fn build(doc: &Document, layout: LayoutId, page: &Page) -> Option<Self> {
-        let paper = Scene::build_seen(
-            doc,
-            View::Top,
-            VisualStyle::Wireframe,
-            doc.sheet_sight(layout)?,
-        );
+        Self::build_plotted(doc, layout, page, None)
+    }
+
+    /// The same, in the colors and widths of `plot_styles`, as it will be
+    /// plotted (ADR 0074 D4); in the drawing's own without a table.
+    pub fn build_plotted(
+        doc: &Document,
+        layout: LayoutId,
+        page: &Page,
+        plot_styles: Option<Arc<PlotStyleTable>>,
+    ) -> Option<Self> {
+        let sight = Sight {
+            plot_styles: plot_styles.clone(),
+            ..doc.sheet_sight(layout)?
+        };
+        let paper = Scene::build_seen(doc, View::Top, VisualStyle::Wireframe, sight);
         let mut sheet = Self {
             layout,
             page: page_of(doc, layout, page)?,
             paper,
             scenes: Vec::new(),
             windows: Vec::new(),
+            plot_styles,
         };
         sheet.look_again(doc, Vec::new());
         Some(sheet)
@@ -181,8 +194,22 @@ impl SheetScene {
     /// Brings it up to date after `changes`; whether anything it shows
     /// changed. `false` as well when its layout is gone: it stays as it was.
     pub fn update(&mut self, doc: &Document, changes: &CadChangeSet, page: &Page) -> bool {
+        let plot_styles = self.plot_styles.clone();
+        self.update_plotted(doc, changes, page, plot_styles)
+    }
+
+    /// The same, shown from now on in the colors and widths of
+    /// `plot_styles`, or in the drawing's own: what is seen otherwise is
+    /// built once, not for the changes and again for the table.
+    pub fn update_plotted(
+        &mut self,
+        doc: &Document,
+        changes: &CadChangeSet,
+        page: &Page,
+        plot_styles: Option<Arc<PlotStyleTable>>,
+    ) -> bool {
         if changes.is_empty() {
-            return false;
+            return self.set_plot_styles(doc, plot_styles);
         }
         let Some(sight) = doc.sheet_sight(self.layout) else {
             return false;
@@ -190,19 +217,55 @@ impl SheetScene {
         if let Some(page) = page_of(doc, self.layout, page) {
             self.page = page;
         }
-        if *self.paper.sight() == sight {
+        self.plot_styles = plot_styles;
+        if !self.see_paper(doc, sight) {
             self.paper.update(doc, changes);
-        } else {
-            let glyphs = self.paper.complex_glyphs();
-            self.paper = Scene::build_seen(doc, View::Top, VisualStyle::Wireframe, sight);
-            self.paper.set_complex_glyphs(glyphs);
         }
         let mut kept = std::mem::take(&mut self.scenes);
+        kept.retain(|s| s.visual_style().lit() || s.sight().plot_styles == self.plot_styles);
         for scene in &mut kept {
             scene.update(doc, changes);
         }
         self.look_again(doc, kept);
         true
+    }
+
+    /// Sees the paper's own objects as `sight` says, with the table it has;
+    /// whether they were seen otherwise.
+    fn see_paper(&mut self, doc: &Document, sight: Sight) -> bool {
+        let sight = Sight {
+            plot_styles: self.plot_styles.clone(),
+            ..sight
+        };
+        if *self.paper.sight() == sight {
+            return false;
+        }
+        let glyphs = self.paper.complex_glyphs();
+        self.paper = Scene::build_seen(doc, View::Top, VisualStyle::Wireframe, sight);
+        self.paper.set_complex_glyphs(glyphs);
+        true
+    }
+
+    /// Shows it in the colors and widths of `table`, as it will be plotted
+    /// (ADR 0074 D4), or in the drawing's own; whether it was shown
+    /// otherwise. `doc` must be the one it shows, up to date.
+    pub fn set_plot_styles(&mut self, doc: &Document, table: Option<Arc<PlotStyleTable>>) -> bool {
+        if self.plot_styles == table {
+            return false;
+        }
+        let Some(sight) = doc.sheet_sight(self.layout) else {
+            return false;
+        };
+        self.plot_styles = table;
+        self.see_paper(doc, sight);
+        let kept = std::mem::take(&mut self.scenes);
+        self.look_again(doc, kept);
+        true
+    }
+
+    /// The table it is shown with, if any.
+    pub fn plot_styles(&self) -> Option<&Arc<PlotStyleTable>> {
+        self.plot_styles.as_ref()
     }
 
     /// Reads the windows again, each with the scene of `kept` that sees the
@@ -215,7 +278,14 @@ impl SheetScene {
         self.windows = viewports
             .into_iter()
             .filter_map(|viewport| window(doc, viewport, paper_linetypes))
-            .map(|(mut window, look)| {
+            .map(|(mut window, mut look)| {
+                // Lit faces are a picture: they keep their colors, as every
+                // program plots them. A table of blacks would leave a blot.
+                if let Some((_, style, sight)) = &mut look
+                    && !style.lit()
+                {
+                    sight.plot_styles.clone_from(&self.plot_styles);
+                }
                 window.scene = look.map(|look| {
                     let alike = |s: &Scene| {
                         (s.view(), s.visual_style(), s.sight()) == (look.0, look.1, &look.2)
@@ -635,3 +705,7 @@ pub fn render_sheet(frame: &SheetFrame<'_>) -> Image {
 #[cfg(test)]
 #[path = "sheet_tests.rs"]
 pub(crate) mod tests;
+
+#[cfg(test)]
+#[path = "sheet_plotted_tests.rs"]
+mod plotted_tests;

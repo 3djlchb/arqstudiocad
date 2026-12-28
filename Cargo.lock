@@ -102,6 +102,7 @@ dependencies = [
  "acadrust",
  "arq-geometry",
  "arq-kernel",
+ "flate2",
  "proptest",
  "tempfile",
 ]

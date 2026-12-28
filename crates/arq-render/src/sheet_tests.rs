@@ -47,7 +47,7 @@ pub(crate) fn camera() -> Camera {
     Camera::at((100.0, 50.0), 2.0, 420, 220)
 }
 
-fn painted(sheet: &SheetScene) -> Image {
+pub(crate) fn painted(sheet: &SheetScene) -> Image {
     render_sheet(&sheet.frame(&camera(), Style::default(), &DESK, Vec::new(), 1.0))
 }
 
