@@ -1033,7 +1033,7 @@ class MainWindow(QMainWindow):
             if name == "OPEN":
                 self._file_menu.addMenu(self.recent_menu)
         self._file_menu.addSeparator()
-        for name in ("PLOT", "PREVIEW"):
+        for name in ("PLOT", "PREVIEW", "PUBLISH"):
             self._file_menu.addAction(self.command_actions[name])
         self._file_menu.addSeparator()
         self._start_page_action = self._file_menu.addAction("")

@@ -42,6 +42,9 @@ class PlotSettings:
 
     #: The page's width and height in millimeters; None, the sheet's own.
     paper: tuple[float, float] | None = None
+    #: What of the page stays free, left, bottom, right and top in
+    #: millimeters; None, as the sheet's.
+    margins: tuple[float, float, float, float] | None = None
     area: Area = "layout"
     #: Millimeters of paper for each of the sheet; None, as large as fits.
     scale: float | None = 1.0
@@ -131,7 +134,14 @@ def _plain(how: PlotSettings) -> PlotSettings:
     without what the page does not keep."""
     if as_the_sheet(how):
         how = replace(how, scale=1.0, offset=(0.0, 0.0))
-    return replace(how, layers=True)
+    # A whole sheet goes corner on corner, whatever its margins.
+    margins = None if how.area == "layout" else how.margins
+    return replace(how, margins=margins, layers=True)
+
+
+def alike(one: PlotSettings, other: PlotSettings) -> bool:
+    """Whether a sheet is plotted the same with both, but for the layers."""
+    return _plain(one) == _plain(other)
 
 
 def is_kept(sheet: CadLayout, how: PlotSettings) -> bool:
@@ -185,7 +195,7 @@ def draw(
         zoom,
         corner,
         paper=how.paper,
-        margins=None if page is None else page.margins,
+        margins=how.margins if page is None else page.margins,
         on_sheet=None if page is None else page.on_sheet,
         area=how.area,
         scale=how.scale,
@@ -218,6 +228,7 @@ def plot(
                 each.layout,
                 given=look.given,
                 paper=how.paper,
+                margins=how.margins,
                 area=how.area,
                 scale=how.scale,
                 offset=how.offset,
@@ -302,6 +313,7 @@ __all__ = [
     "PlotSettings",
     "PlotSheet",
     "PlottedFile",
+    "alike",
     "as_the_sheet",
     "draw",
     "file_part",

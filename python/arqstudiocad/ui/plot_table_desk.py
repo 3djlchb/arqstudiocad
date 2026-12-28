@@ -3,6 +3,8 @@ brings them in, makes them, opens their manager, and edits one in the place of
 its settings, its sheet following each change."""
 
 from collections.abc import Callable, Sequence
+from dataclasses import replace
+from functools import partial
 from pathlib import Path
 
 from PySide6.QtCore import QObject
@@ -54,6 +56,11 @@ class TableDesk(QObject):
     def edited(self) -> CadPlotStyles | None:
         """The table being edited, as it is now."""
         return None if self.editor is None else self.editor.table
+
+    def sheet_is(self, layout: int) -> None:
+        """The sheet in the window is another now."""
+        self._tools = replace(self._tools, layout=layout)
+        self._colors = None
 
     # Editing one
 
@@ -114,10 +121,12 @@ class TableDesk(QObject):
         if self._worker is None:
             self._worker = QtWorker(self, workers=1, name="arq-sheet-colors")
         document, look = self._tools.document, self._tools.look
-        self._worker.run(lambda: preview(document, layout, None, look).colors, self._counted)
+        self._worker.run(
+            lambda: preview(document, layout, None, look).colors, partial(self._counted, layout)
+        )
 
-    def _counted(self, outcome: Outcome) -> None:
-        if outcome.error is None:
+    def _counted(self, layout: int, outcome: Outcome) -> None:
+        if outcome.error is None and layout == self._tools.layout:
             self._colors = outcome.value
             self._show_colors()
 

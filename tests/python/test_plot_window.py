@@ -154,7 +154,7 @@ def test_the_window_may_change_the_drawing_meanwhile(tmp_path: Path) -> None:
     def changing(draft: PlotDraft, tools: PlotTools) -> None:
         everywhere = tools.styles.use_everywhere
         assert everywhere is not None
-        said.append(tools.keep(replace(draft.settings, upside_down=True)))
+        said.append(tools.keep(layout, replace(draft.settings, upside_down=True)))
         said.append(everywhere("grayscale.ctb"))
 
     answers(ui, changing)
@@ -219,15 +219,20 @@ class Tools:
 
     def __init__(self, folder: Path) -> None:
         self.tables = PlotStyleLibrary(folder)
-        self.kept: list[PlotSettings] = []
+        self.kept: list[tuple[int, PlotSettings]] = []
+        self.setups: list[tuple[int, str, PlotSettings]] = []
         self.everywhere: list[str] = []
         self.renamed: list[tuple[str, str]] = []
         self.told = 0
 
     def of(self, document: CadDocument, layout: int) -> PlotTools:
-        def keeps(how: PlotSettings) -> str:
-            self.kept.append(how)
+        def keeps(sheet: int, how: PlotSettings) -> str:
+            self.kept.append((sheet, how))
             return "kept"
+
+        def adds(sheet: int, name: str, how: PlotSettings) -> str:
+            self.setups.append((sheet, name, how))
+            return f"{name} made"
 
         def everywhere(name: str) -> str:
             self.everywhere.append(name)
@@ -243,7 +248,7 @@ class Tools:
         styles = TableTools(
             document, layout, self.tables, look, told, renamed, lambda name: name, everywhere
         )
-        return PlotTools(styles, keeps)
+        return PlotTools(styles, keeps, adds)
 
 
 def window(
@@ -471,7 +476,9 @@ def test_applying_and_giving_it_to_every_layout(qtbot: QtBot, tmp_path: Path) ->
     assert tools.everywhere == ["monochrome.ctb"]
     assert dialog.fields.note.text() == "monochrome.ctb everywhere"
     dialog.apply.click()
-    assert tools.kept == [dialog.fields.settings] and dialog.said.text() == "kept"
+    assert (
+        tools.kept == [(dialog._sheet.id, dialog.fields.settings)] and dialog.said.text() == "kept"
+    )
     dialog.fields.upside_down.click()
     assert dialog.said.text() == "", "changed since"
     choose(dialog.fields.table, "")
@@ -608,7 +615,7 @@ def test_the_window_remembers_its_choices(
 
     def ask(_d: Any, _s: Any, draft: PlotDraft, *_more: Any) -> PlotAnswer:
         seen.append(draft)
-        return "make", replace(draft, choices=PlotChoices(False, True, False))
+        return "make", replace(draft, choices=PlotChoices(False, True, False, True))
 
     monkeypatch.setattr(plot_dialog, "ask_plot", ask)
     nothing = cast(Any, None)
@@ -616,4 +623,4 @@ def test_the_window_remembers_its_choices(
     for _ in range(2):
         QtUiServices(parent, settings=settings).plot(nothing, nothing, draft, nothing)
         settings.sync()
-    assert [each.choices for each in seen] == [PlotChoices(), PlotChoices(False, True, False)]
+    assert [each.choices for each in seen] == [PlotChoices(), PlotChoices(False, True, False, True)]

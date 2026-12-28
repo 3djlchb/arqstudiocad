@@ -110,6 +110,9 @@ def help_texts() -> dict[str, str]:
             "beside a view of how it comes out."
         ),
         "PREVIEW": tr("Shows the layout large, as it will be plotted, and plots it from there."),
+        "PUBLISH": tr(
+            "Makes a PDF of all the layouts, or of those you tick: one file, or one each."
+        ),
         "UNDO": tr("Reverses the last action."),
         "REDO": tr("Restores the last action undone."),
         "LINE": tr(

@@ -8,7 +8,7 @@ Colors come from the palette, so both themes have it."""
 import math
 from collections.abc import Callable
 
-from PySide6.QtCore import QPointF, QRect, Qt
+from PySide6.QtCore import QModelIndex, QPersistentModelIndex, QPointF, QRect, Qt
 from PySide6.QtGui import (
     QColor,
     QFont,
@@ -31,8 +31,10 @@ from PySide6.QtWidgets import (
     QLayout,
     QPushButton,
     QStyle,
+    QStyledItemDelegate,
     QStyleOptionButton,
     QStyleOptionSpinBox,
+    QStyleOptionViewItem,
     QVBoxLayout,
     QWidget,
 )
@@ -252,20 +254,47 @@ class Check(QCheckBox):
         self.initStyleOption(option)
         box = self.style().subElementRect(QStyle.SubElement.SE_CheckBoxIndicator, option, self)
         painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(QPen(self.palette().highlightedText().color(), 1.6))
-        at = QPointF(box.topLeft())
-        w, h = box.width(), box.height()
-        painter.drawPolyline(
-            QPolygonF(
-                [
-                    at + QPointF(w * 0.24, h * 0.52),
-                    at + QPointF(w * 0.43, h * 0.71),
-                    at + QPointF(w * 0.77, h * 0.31),
-                ]
-            )
-        )
+        draw_tick(painter, box, self.palette())
         painter.end()
+
+
+def draw_tick(painter: QPainter, box: QRect, palette: QPalette) -> None:
+    """The tick of a filled square."""
+    painter.save()
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setPen(QPen(palette.highlightedText().color(), 1.6))
+    at = QPointF(box.topLeft())
+    w, h = box.width(), box.height()
+    painter.drawPolyline(
+        QPolygonF(
+            [
+                at + QPointF(w * 0.24, h * 0.52),
+                at + QPointF(w * 0.43, h * 0.71),
+                at + QPointF(w * 0.77, h * 0.31),
+            ]
+        )
+    )
+    painter.restore()
+
+
+class Ticks(QStyledItemDelegate):
+    """The rows of a list whose squares have their tick too."""
+
+    def paint(
+        self,
+        painter: QPainter,
+        option: QStyleOptionViewItem,
+        index: QModelIndex | QPersistentModelIndex,
+    ) -> None:
+        super().paint(painter, option, index)
+        # An item says it as a number, whatever it was given.
+        if index.data(Qt.ItemDataRole.CheckStateRole) in (2, Qt.CheckState.Checked):
+            now = QStyleOptionViewItem(option)
+            self.initStyleOption(now, index)
+            style = now.widget.style()
+            which = QStyle.SubElement.SE_ItemViewItemCheckIndicator
+            box = style.subElementRect(which, now, now.widget)
+            draw_tick(painter, box, now.palette)
 
 
 class Fieldset(QGroupBox):

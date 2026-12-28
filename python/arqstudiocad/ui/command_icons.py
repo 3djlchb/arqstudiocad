@@ -146,6 +146,7 @@ _OTHER_ICONS = {
     "PAGESETUP": ("icons_layouts", "layout-page"),
     "PLOT": ("icons_layouts", "layout-plot"),
     "PREVIEW": ("icons_layouts", "layout-preview"),
+    "PUBLISH": ("icons_layouts", "layout-plot"),
     "ASPLOTTED": ("icons_layouts", "layout-plotted"),
     "STYLESMANAGER": ("icons_layouts", "layout-plot-styles"),
     "MVIEW": ("icons_layouts", "viewport-rectangular"),

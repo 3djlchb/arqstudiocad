@@ -3,7 +3,7 @@ view of its sheet; and -PLOT, asked on the command line as AutoCAD's, for who
 types and for scripts (ADR 0074 D1). The device is always the PDF, so it is
 not asked."""
 
-from collections.abc import Generator
+from collections.abc import Generator, Sequence
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
@@ -20,12 +20,14 @@ from arqstudiocad.commands import (
 from arqstudiocad.commands.layouts import drawing_of, typed_page, which_layout
 from arqstudiocad.commands.plot_styles import typed_table
 from arqstudiocad.commands.plot_tables import look_of, table_tools
-from arqstudiocad.core import CadDocument, CadLayout
+from arqstudiocad.core import CadDocument, CadLayout, CadPlottedSheet
 from arqstudiocad.events import Drag
 from arqstudiocad.i18n import tr
 from arqstudiocad.layout_making import page_text
 from arqstudiocad.layout_viewports import front_layout
-from arqstudiocad.plot_asking import PlotDraft, PlotTools
+from arqstudiocad.page_setups import find_setup
+from arqstudiocad.plot_asking import PlotChoices, PlotDraft, PlotTools
+from arqstudiocad.plot_sheets import files_of, setup_of
 from arqstudiocad.plot_styles import sheet_of
 from arqstudiocad.plotting import (
     Area,
@@ -46,48 +48,84 @@ from arqstudiocad.plotting import (
 type Asking[T] = Generator[Prompt | Background, Any, T]
 
 
-def plot_window(ctx: CommandContext, enlarged: bool = False) -> CommandScript:
-    """PLOT, and with ``enlarged`` PREVIEW: the layout in front. The window
-    closes to pick in the drawing, and comes back as it was; also when the PDF
-    could not be made, saying why."""
+def plot_window(ctx: CommandContext, enlarged: bool = False, every: bool = False) -> CommandScript:
+    """PLOT, with ``enlarged`` PREVIEW and with ``every`` PUBLISH: the layout
+    in front, or all of them. The window closes to pick in the drawing, and
+    comes back as it was; also when the PDF could not be made, saying why."""
     if ctx.ui is None:
         yield from plot_typed(ctx)
         return
     document = drawing_of(ctx)
     sheet = front_layout(document)
+    if every:
+        if not document.layouts:
+            raise CommandCancelledError(tr("The drawing has no layouts to plot."))
+        sheet = sheet or document.layouts[0]
     if sheet is None:
         raise CommandCancelledError(
             tr("The model is not plotted yet: choose the tab of a layout, and plot that.")
         )
-
-    def kept(how: PlotSettings) -> str:
-        return _keep(ctx, document, sheet.id, how)
-
-    tools = PlotTools(table_tools(ctx, document, sheet), kept)
-    draft = PlotDraft(page_settings(sheet), suggested_path(document, sheet), enlarged=enlarged)
+    tools = PlotTools(
+        table_tools(ctx, document, sheet),
+        partial(_keep, ctx, document),
+        partial(_add_setup, ctx, document),
+    )
+    draft = PlotDraft(
+        page_settings(sheet),
+        suggested_path(document, None if every else sheet),
+        enlarged=enlarged,
+        sheets=tuple(each.id for each in document.layouts) if every else None,
+    )
     while True:
         answer = ctx.ui.plot(document, sheet, draft, tools)
         if answer is None:
             raise CommandCancelledError()
         way, draft = answer
+        if draft.layout is None:
+            draft = replace(draft, layout=sheet.id)
+        # The one that is seen now, as it is now.
+        assert draft.layout is not None
+        sheet = sheet_of(document, draft.layout) or sheet
         if way == "pick":
             area = yield from pick_box(ctx, document, sheet)
             # Large and in the middle, as one that is picked is wanted.
             settings = replace(draft.settings, area=area, scale=None, offset=None)
             draft = replace(draft, settings=settings, enlarged=False)
             continue
+        wanted = (sheet.id,) if draft.sheets is None else draft.sheets
+        jobs = [(each, draft.how(each)) for each in document.layouts if each.id in wanted]
+        choices = draft.choices or PlotChoices()
         try:
-            yield from plot_to(ctx, document, sheet, draft.settings, draft.path)
+            files = yield from plot_to(ctx, document, jobs, draft.path, choices.apart)
         except CommandCancelledError as error:
             draft = replace(draft, problem=str(error))
             continue
         break
-    if draft.choices is not None and draft.choices.keeps:
-        said = _keep(ctx, document, sheet.id, draft.settings, whole=False)
-        if said:
-            ctx.message(said)
-    if draft.choices is not None and draft.choices.opens:
-        ctx.ui.open_file(draft.path)
+    if draft.choices is None:
+        return
+    if choices.keeps:
+        document.begin_group("PLOT")
+        try:
+            said = [_keep(ctx, document, each.id, how, whole=False) for each, how in jobs]
+        finally:
+            document.end_group()
+        for text in filter(None, said):
+            ctx.message(text)
+    if choices.opens:
+        ctx.ui.open_file(files[0])
+
+
+def _add_setup(
+    ctx: CommandContext, document: CadDocument, layout: int, name: str, how: PlotSettings
+) -> str:
+    """Keeps how the layout is plotted as the page setup ``name``."""
+    sheet = sheet_of(document, layout)
+    assert sheet is not None
+    page = setup_of(sheet, how, ctx.layout_paper()).core()
+    there = find_setup(document, name)
+    old = None if there is None else there.name
+    ctx.session.edit(document, lambda d: d.put_page_setup(name, page, old))
+    return tr("{name} made.", name=name)
 
 
 def _keep(
@@ -103,6 +141,10 @@ def _keep(
         sheet = sheet_of(document, layout) or sheet
     if is_kept(sheet, how):
         return tr("Settings kept in {name}.", name=sheet.name) if whole else ""
+    if is_kept(sheet, replace(how, margins=None)):
+        return tr(
+            "Settings kept in {name}, but for the margins: its page has its own.", name=sheet.name
+        )
     if how.paper is not None:
         return tr(
             "The plot styles and the options were kept in {name}. The other paper was not, nor "
@@ -129,7 +171,7 @@ def plot_typed(ctx: CommandContext) -> CommandScript:
     path = yield from _file(ctx, suggested_path(document, sheet))
     if not (yield from _yes_no(ctx, tr("Proceed with plot"), True)):
         raise CommandCancelledError()
-    yield from plot_to(ctx, document, sheet, settings, path)
+    yield from plot_to(ctx, document, [(sheet, settings)], path)
 
 
 def _detailed(
@@ -265,54 +307,93 @@ def _file(ctx: CommandContext, suggested: Path) -> Asking[Path]:
 
 
 def plot_to(
-    ctx: CommandContext, document: CadDocument, sheet: CadLayout, how: PlotSettings, path: Path
-) -> CommandScript:
-    """Plots ``sheet`` to ``path``, and says what was done and what the user
-    has to know of it."""
-    table = ctx.plot_styles.find(how.plot_styles) if how.styled else None
+    ctx: CommandContext,
+    document: CadDocument,
+    jobs: Sequence[tuple[CadLayout, PlotSettings]],
+    path: Path,
+    apart: bool = False,
+) -> Generator[Prompt | Background, Any, list[Path]]:
+    """Plots each sheet as it is said to ``path``, a page each, or to a file
+    each when ``apart``; says what was done and what the user has to know of
+    it. The files it made."""
     look = look_of(ctx, document)
-    page = PlotSheet(sheet.id, how, table)
-    title = f"{Path(document.name).stem} - {sheet.name}"
+    pages = [
+        PlotSheet(sheet.id, how, ctx.plot_styles.find(how.plot_styles) if how.styled else None)
+        for sheet, how in jobs
+    ]
+    names = [sheet.name for sheet, _ in jobs]
+    files = files_of(path, names, apart)
+    stem = Path(document.name).stem
+    done = 0
 
-    def work() -> PlottedFile:
-        made = plot(document, [page], look, title)
-        write(path, made)
+    def told(_pages: int) -> None:
+        nonlocal done
+        done += 1
+
+    def work() -> list[PlottedFile]:
+        made = []
+        # All of them first: when one cannot be, none is written.
+        for number in range(len(files)):
+            own = pages if len(files) == 1 else [pages[number]]
+            title = f"{stem} - {names[number]}" if len(own) == 1 else stem
+            made.append(plot(document, own, look, title, told))
+        for file, each in zip(files, made, strict=True):
+            writing.append(file)
+            write(file, each)
         return made
 
+    writing: list[Path] = []
+    message = (
+        tr("Plotting {name}…", name=names[0])
+        if len(jobs) == 1
+        else tr("Plotting {count} sheets…", count=len(jobs))
+    )
     try:
-        made = yield ctx.background(work, tr("Plotting {name}…", name=sheet.name))
+        made = yield ctx.background(work, message)
     except ValueError as error:
         raise CommandCancelledError(
-            tr("The layout {name} has nothing to plot with these settings.", name=sheet.name)
+            tr("The layout {name} has nothing to plot with these settings.", name=names[done])
         ) from error
     except OSError as error:
         raise CommandCancelledError(
             tr(
                 "{name} could not be written. Is it open in another program? {reason}",
-                name=path.name,
+                name=writing[-1].name,
                 reason=str(error),
             )
         ) from error
-    done = made.sheets[0]
-    ctx.message(
-        tr(
-            "Plotted {name}: {page}, scale {scale}.",
-            name=str(path),
-            page=page_text(done.paper),
-            scale=scale_text(done.scale),
-        )
-    )
-    if not done.fits:
-        ctx.message(tr("Part of the layout is off the paper."))
-    if done.missing:
+    sheets = [sheet for each in made for sheet in each.sheets]
+    if len(jobs) == 1:
         ctx.message(
             tr(
-                "Objects not drawn yet, plotted as a dashed box: {count}.",
-                count=done.missing,
+                "Plotted {name}: {page}, scale {scale}.",
+                name=str(path),
+                page=page_text(sheets[0].paper),
+                scale=scale_text(sheets[0].scale),
             )
         )
-    if how.styled:
-        _say_table(ctx, how.plot_styles)
+    elif apart:
+        text = tr("Plotted to {folder}: {count} PDFs.", folder=str(path.parent), count=len(files))
+        ctx.message(text)
+    else:
+        ctx.message(tr("Plotted {name}: {count} sheets.", name=str(path), count=len(jobs)))
+    _say_sheets(ctx, names, sheets)
+    tables = {how.plot_styles.casefold(): how.plot_styles for _, how in jobs if how.styled}
+    for name in tables.values():
+        _say_table(ctx, name)
+    return files
+
+
+def _say_sheets(ctx: CommandContext, names: list[str], sheets: list[CadPlottedSheet]) -> None:
+    """What the user has to know of what was plotted."""
+    off = [name for name, sheet in zip(names, sheets, strict=True) if not sheet.fits]
+    if off and len(names) == 1:
+        ctx.message(tr("Part of the layout is off the paper."))
+    elif off:
+        ctx.message(tr("Part of these layouts is off the paper: {names}.", names=", ".join(off)))
+    missing = sum(sheet.missing for sheet in sheets)
+    if missing:
+        ctx.message(tr("Objects not drawn yet, plotted as a dashed box: {count}.", count=missing))
 
 
 def _say_table(ctx: CommandContext, name: str) -> None:

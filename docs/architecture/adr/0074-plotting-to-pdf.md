@@ -218,6 +218,27 @@ As programmed (delivery 5):
 - Choosing a page setup here sets the window, not the sheet. When its area does
   not exist there, as Layout in the model, it takes the extents.
 
+As programmed (delivery 6):
+
+- **The group Page Setup** comes first in the window: the ones with a name, and
+  Add, which keeps what is chosen as one. Its name is shown while the settings
+  are what it says; a layout that uses one opens with it.
+- One that some layout uses is not written over from here, since it would change
+  that layout too: that is done in the manager, which says how many (D11).
+- A page setup's own margins count here when it plots a part of the sheet; they
+  are not kept in the layout, and it is said.
+- **Several Sheets** unfolds at the right of the view. Each sheet keeps what was
+  chosen for it until the PDF is made. Keeping the changes of all is one undo
+  step.
+- **All of them are made before any is written:** when one has nothing to plot,
+  no file changes, and the window comes back saying which.
+- One for each: `House-A-02.pdf`, beside each other. The files that exist are
+  asked for in one question.
+- The Model in the list waits for the delivery that plots it.
+- On the development machine, five sheets of 60,000 lines go to one PDF in
+  0.6 s, one in 0.1 s; start-up takes what it did. To be measured on the
+  reference machine, not in use until the end of January 2027.
+
 ### D7 — The PDF (I6)
 
 - **Lines are lines**, at their true width, and circles stay round however
