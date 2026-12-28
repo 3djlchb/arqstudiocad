@@ -24,7 +24,7 @@ use std::sync::{Arc as Shared, OnceLock};
 use std::thread::{self, ScopedJoinHandle};
 
 use acadrust::EntityType;
-use acadrust::entities::{BoundaryEdge, Ellipse, Hatch, Insert, LwPolyline, Spline};
+use acadrust::entities::{BoundaryEdge, BoundaryPath, Ellipse, Hatch, Insert, LwPolyline, Spline};
 use acadrust::types::{Matrix4, Transform, Vector2, Vector3};
 use arq_geometry::{
     Arc, BandVertex, Bounds2, Circle, Geometry2, HatchArea, HatchGradient, HatchPattern, Line,
@@ -2419,93 +2419,92 @@ fn ccw_range(start: f64, end: f64, counter_clockwise: bool) -> (f64, f64) {
 /// The curves of each path of `h`'s boundary, as entities like it in world
 /// coordinates; a polyline keeps the hatch's plane.
 pub(crate) fn boundary_parts(h: &Hatch, n: PlanNormal) -> Vec<Vec<EntityType>> {
+    h.paths.iter().map(|path| path_parts(path, h, n)).collect()
+}
+
+/// The curves of `path`, one of those of `h`, as [`boundary_parts`] gives
+/// them.
+pub(crate) fn path_parts(path: &BoundaryPath, h: &Hatch, n: PlanNormal) -> Vec<EntityType> {
     let world = |p: Vector2| {
         let (x, y, z) = n.map_point(p.x, p.y, h.elevation);
         Vector3::new(x, y, z)
     };
-    let mut paths = Vec::with_capacity(h.paths.len());
-    for path in &h.paths {
-        let mut parts = Vec::with_capacity(path.edges.len());
-        for edge in &path.edges {
-            match edge {
-                BoundaryEdge::Line(l) => {
-                    let mut line =
-                        acadrust::entities::Line::from_points(world(l.start), world(l.end));
-                    line.common = h.common.clone();
-                    parts.push(EntityType::Line(line));
+    let mut parts = Vec::with_capacity(path.edges.len());
+    for edge in &path.edges {
+        match edge {
+            BoundaryEdge::Line(l) => {
+                let mut line = acadrust::entities::Line::from_points(world(l.start), world(l.end));
+                line.common = h.common.clone();
+                parts.push(EntityType::Line(line));
+            }
+            // A whole turn, as AutoCAD stores a circular boundary (0° to
+            // 360°): a circle, which an arc cannot be.
+            BoundaryEdge::CircularArc(a) if (a.end_angle - a.start_angle).abs() >= TAU - 1e-9 => {
+                let mut circle = acadrust::entities::Circle::new();
+                circle.common = h.common.clone();
+                circle.center = world(a.center);
+                circle.radius = a.radius;
+                parts.push(EntityType::Circle(circle));
+            }
+            BoundaryEdge::CircularArc(a) => {
+                let (start, end) = ccw_range(a.start_angle, a.end_angle, a.counter_clockwise);
+                let (start, end) = n.map_arc(start, end);
+                let mut arc = acadrust::entities::Arc::new();
+                arc.common = h.common.clone();
+                arc.center = world(a.center);
+                arc.radius = a.radius;
+                arc.start_angle = start;
+                arc.end_angle = end;
+                parts.push(EntityType::Arc(arc));
+            }
+            BoundaryEdge::EllipticArc(a) => {
+                // Mirroring the center and the axis and keeping the
+                // normal draws the same points (the minor axis is the
+                // normal crossed with the major one).
+                let (start, end) = ccw_range(a.start_angle, a.end_angle, a.counter_clockwise);
+                let axis = world(a.major_axis_endpoint) - world(Vector2::new(0.0, 0.0));
+                let mut ellipse = Ellipse::new();
+                ellipse.common = h.common.clone();
+                ellipse.center = world(a.center);
+                ellipse.major_axis = axis;
+                ellipse.minor_axis_ratio = a.minor_axis_ratio;
+                ellipse.start_parameter = start;
+                ellipse.end_parameter = end;
+                ellipse.normal = h.normal;
+                parts.push(EntityType::Ellipse(ellipse));
+            }
+            BoundaryEdge::Spline(s) if s.control_points.len() >= 2 => {
+                // A boundary control point holds its weight in z.
+                let points = s
+                    .control_points
+                    .iter()
+                    .map(|p| world(Vector2::new(p.x, p.y)))
+                    .collect();
+                let mut spline = Spline::from_control_points(s.degree, points);
+                spline.common = h.common.clone();
+                spline.knots = s.knots.clone();
+                spline.flags.periodic = s.periodic;
+                if s.rational {
+                    spline.flags.rational = true;
+                    spline.weights = s.control_points.iter().map(|p| p.z).collect();
                 }
-                // A whole turn, as AutoCAD stores a circular boundary (0° to
-                // 360°): a circle, which an arc cannot be.
-                BoundaryEdge::CircularArc(a)
-                    if (a.end_angle - a.start_angle).abs() >= TAU - 1e-9 =>
-                {
-                    let mut circle = acadrust::entities::Circle::new();
-                    circle.common = h.common.clone();
-                    circle.center = world(a.center);
-                    circle.radius = a.radius;
-                    parts.push(EntityType::Circle(circle));
+                parts.push(EntityType::Spline(spline));
+            }
+            BoundaryEdge::Spline(_) => {}
+            BoundaryEdge::Polyline(p) => {
+                let mut polyline = LwPolyline::new();
+                polyline.common = h.common.clone();
+                for v in &p.vertices {
+                    polyline.add_point_with_bulge(Vector2::new(v.x, v.y), v.z);
                 }
-                BoundaryEdge::CircularArc(a) => {
-                    let (start, end) = ccw_range(a.start_angle, a.end_angle, a.counter_clockwise);
-                    let (start, end) = n.map_arc(start, end);
-                    let mut arc = acadrust::entities::Arc::new();
-                    arc.common = h.common.clone();
-                    arc.center = world(a.center);
-                    arc.radius = a.radius;
-                    arc.start_angle = start;
-                    arc.end_angle = end;
-                    parts.push(EntityType::Arc(arc));
-                }
-                BoundaryEdge::EllipticArc(a) => {
-                    // Mirroring the center and the axis and keeping the
-                    // normal draws the same points (the minor axis is the
-                    // normal crossed with the major one).
-                    let (start, end) = ccw_range(a.start_angle, a.end_angle, a.counter_clockwise);
-                    let axis = world(a.major_axis_endpoint) - world(Vector2::new(0.0, 0.0));
-                    let mut ellipse = Ellipse::new();
-                    ellipse.common = h.common.clone();
-                    ellipse.center = world(a.center);
-                    ellipse.major_axis = axis;
-                    ellipse.minor_axis_ratio = a.minor_axis_ratio;
-                    ellipse.start_parameter = start;
-                    ellipse.end_parameter = end;
-                    ellipse.normal = h.normal;
-                    parts.push(EntityType::Ellipse(ellipse));
-                }
-                BoundaryEdge::Spline(s) if s.control_points.len() >= 2 => {
-                    // A boundary control point holds its weight in z.
-                    let points = s
-                        .control_points
-                        .iter()
-                        .map(|p| world(Vector2::new(p.x, p.y)))
-                        .collect();
-                    let mut spline = Spline::from_control_points(s.degree, points);
-                    spline.common = h.common.clone();
-                    spline.knots = s.knots.clone();
-                    spline.flags.periodic = s.periodic;
-                    if s.rational {
-                        spline.flags.rational = true;
-                        spline.weights = s.control_points.iter().map(|p| p.z).collect();
-                    }
-                    parts.push(EntityType::Spline(spline));
-                }
-                BoundaryEdge::Spline(_) => {}
-                BoundaryEdge::Polyline(p) => {
-                    let mut polyline = LwPolyline::new();
-                    polyline.common = h.common.clone();
-                    for v in &p.vertices {
-                        polyline.add_point_with_bulge(Vector2::new(v.x, v.y), v.z);
-                    }
-                    polyline.is_closed = p.is_closed;
-                    polyline.elevation = h.elevation;
-                    polyline.normal = h.normal;
-                    parts.push(EntityType::LwPolyline(polyline));
-                }
+                polyline.is_closed = p.is_closed;
+                polyline.elevation = h.elevation;
+                polyline.normal = h.normal;
+                parts.push(EntityType::LwPolyline(polyline));
             }
         }
-        paths.push(parts);
     }
-    paths
+    parts
 }
 
 /// The OCS of `normal` to world: AutoCAD's arbitrary axis algorithm.
