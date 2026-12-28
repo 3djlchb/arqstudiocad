@@ -41,9 +41,11 @@ from arqstudiocad.page_setups import (
     plotted_text,
     users,
 )
+from arqstudiocad.paths import sheet_template
 from arqstudiocad.plot_styles import PlotStyleLibrary
 from arqstudiocad.plot_table_tools import TableTools
 from arqstudiocad.plotting import PlotLook, PlotSettings, draw, page_settings, preview
+from arqstudiocad.sheet_templates import SheetTemplates, TemplateTools
 from arqstudiocad.ui import page_setups_dialog, page_view
 from arqstudiocad.ui.page_import_dialog import PageImportDialog
 from arqstudiocad.ui.page_setup_editor import PageSetupEditor
@@ -72,6 +74,7 @@ class World:
         self.drawing: Path | None = None
         self.files: list[Path] = []
         self.gone: list[int] = []
+        self.templates = SheetTemplates(folder / "templates")
 
     def tools(self) -> PageTools:
         def report(changes: CadChangeSet) -> CadChangeSet:
@@ -105,11 +108,17 @@ class World:
             show_whole=whole,
             read=self.application.open_document,
             let_go=let_go,
+            templates=TemplateTools(self.application, self.templates, sheet_template("en")),
         )
 
     def manager(self, qtbot: QtBot) -> PageSetupsDialog:
         dialog = PageSetupsDialog(
-            self.document, self.first, self.tools(), lambda: self.files, lambda: self.drawing
+            self.document,
+            self.first,
+            self.tools(),
+            lambda: self.files,
+            lambda: self.drawing,
+            lambda: self.drawing,
         )
         qtbot.addWidget(dialog)
         dialog.show()
@@ -388,7 +397,7 @@ def test_viewports_that_are_cut_are_fitted_if_wanted(qtbot: QtBot, world: World)
     assert not dialog.fit.isHidden()
     dialog.leave.click()
     assert dialog.notice_bar.isHidden() and document.viewports_cut(world.first)
-    dialog._say("Another thing.")
+    dialog.say("Another thing.")
     assert dialog.fit.isHidden() and dialog.leave.isHidden()
     dialog.everywhere.click()
     assert dialog.notice.text().startswith("1 viewport"), "of the other, whose paper changed"
@@ -505,7 +514,7 @@ def test_what_the_core_refuses_is_said_and_undone(qtbot: QtBot, world: World) ->
     def refused(document: CadDocument) -> CadChangeSet:
         return document.use_page_setup([world.first], "Nobody")
 
-    dialog._do("One", "done", made, refused)
+    dialog.do("One", "done", made, refused)
     assert "Nobody" in dialog.notice.text() and not world.document.page_setups
     assert world.document.undo_history == steps and not world.document.in_group
     assert not world.reported
@@ -702,7 +711,7 @@ def test_the_windows_go_on_after_picking(
     edits(monkeypatch, change)
     dialog.add.click()
     asked = dialog.asked
-    assert asked is not None and not world.document.page_setups, "nothing is made yet"
+    assert isinstance(asked, PageAsked) and not world.document.page_setups, "nothing is made yet"
     assert (asked.layout, asked.draft.typed, asked.draft.use) == (world.second, "Part", True)
     again = world.manager(qtbot)
     opened = edits(monkeypatch, lambda _editor: None)

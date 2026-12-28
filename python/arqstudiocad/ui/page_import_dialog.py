@@ -1,4 +1,5 @@
-"""The window of another drawing's page setups to bring here (ADR 0074 D11)."""
+"""The windows of what another drawing has to bring here: its page setups
+(ADR 0074 D11), or its layouts as templates (D12)."""
 
 from collections.abc import Sequence
 
@@ -19,37 +20,33 @@ from arqstudiocad.page_setups import find_setup, summary
 from arqstudiocad.ui.dialog_look import Check, Ticks, dialog_sheet
 
 
-class PageImportDialog(QDialog):
-    """Those ``setups`` of the drawing called ``name``, to bring to
-    ``document``; all of them are ticked."""
+class ImportDialog(QDialog):
+    """``entries``, the name of each and what is said of it, to choose among;
+    all of them are ticked."""
 
     def __init__(
         self,
-        document: CadDocument,
-        name: str,
-        setups: Sequence[CadLayout],
+        title: str,
+        heading: str,
+        entries: Sequence[tuple[str, Sequence[str]]],
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self.setObjectName("page_import")
-        self.setWindowTitle(tr("Import Page Setups"))
+        self.setWindowTitle(title)
         self.setStyleSheet(dialog_sheet(self.palette(), self.fontMetrics().height()))
         rows = QVBoxLayout(self)
-        rows.addWidget(QLabel(tr("Page setups of {name}", name=name), self))
+        rows.addWidget(QLabel(heading, self))
         self.all = Check(tr("All"), self)
         self.all.setChecked(True)
         self.all.clicked.connect(self._tick_all)
         rows.addWidget(self.all)
         self.list = QListWidget(self)
         self.list.setItemDelegate(Ticks(self.list))
-        self.list.setAccessibleName(tr("Page setups"))
-        for setup in setups:
-            lines = [setup.name, summary(setup)]
-            if find_setup(document, setup.name) is not None:
-                free = document.free_setup_name(setup.name)
-                lines.append(tr("There is one already: it comes in as {name}", name=free))
+        self.list.setAccessibleName(heading)
+        for name, lines in entries:
             item = QListWidgetItem("\n".join(lines), self.list)
-            item.setData(Qt.ItemDataRole.UserRole, setup.name)
+            item.setData(Qt.ItemDataRole.UserRole, name)
             item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
             item.setCheckState(Qt.CheckState.Checked)
         self.list.itemChanged.connect(self._refresh)
@@ -83,3 +80,25 @@ class PageImportDialog(QDialog):
             for item in items
             if item.checkState() == Qt.CheckState.Checked
         ]
+
+
+class PageImportDialog(ImportDialog):
+    """Those ``setups`` of the drawing called ``name``, to bring to
+    ``document``."""
+
+    def __init__(
+        self,
+        document: CadDocument,
+        name: str,
+        setups: Sequence[CadLayout],
+        parent: QWidget | None = None,
+    ) -> None:
+        rows = []
+        for setup in setups:
+            lines = [setup.name, summary(setup)]
+            if find_setup(document, setup.name) is not None:
+                free = document.free_setup_name(setup.name)
+                lines.append(tr("There is one already: it comes in as {name}", name=free))
+            rows.append((setup.name, lines))
+        heading = tr("Page setups of {name}", name=name)
+        super().__init__(tr("Import Page Setups"), heading, rows, parent)

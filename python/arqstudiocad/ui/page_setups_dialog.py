@@ -37,6 +37,7 @@ from arqstudiocad.page_setups import (
     sheets_text,
     users,
 )
+from arqstudiocad.sheet_templates import SheetAsked
 from arqstudiocad.ui.background import QtWorker
 from arqstudiocad.ui.dialog_look import Check, Choice, Fieldset, dialog_sheet
 from arqstudiocad.ui.page_import_dialog import PageImportDialog
@@ -44,9 +45,10 @@ from arqstudiocad.ui.page_setup_editor import PageSetupEditor
 from arqstudiocad.ui.page_view import PageView
 from arqstudiocad.ui.plot_side import WarningMark, line_across
 from arqstudiocad.ui.plot_view import PlotView
+from arqstudiocad.ui.sheet_templates_group import SheetTemplatesGroup
 
 #: The window as it opens, and the view of the sheet, in pixels.
-SIZE, SEEN = (960, 520), (320, 230)
+SIZE, SEEN = (960, 690), (320, 210)
 #: The columns of the list.
 NAME, PAPER, USED = range(3)
 #: Before the one the layout uses, and before the others.
@@ -65,6 +67,7 @@ class PageSetupsDialog(QDialog):
         tools: PageTools,
         choose_tables: Callable[[], list[Path]],
         choose_drawing: Callable[[], Path | None],
+        choose_sheets: Callable[[], Path | None],
         for_new: bool = False,
         parent: QWidget | None = None,
     ) -> None:
@@ -74,9 +77,10 @@ class PageSetupsDialog(QDialog):
         self.setStyleSheet(dialog_sheet(self.palette(), self.fontMetrics().height()))
         self._document, self._tools = document, tools
         self._choose_tables, self._choose_drawing = choose_tables, choose_drawing
+        self._choose_sheets = choose_sheets
         self._sheet = sheet
         #: What it closed for, when it goes on after picking in the drawing.
-        self.asked: PageAsked | None = None
+        self.asked: PageAsked | SheetAsked | None = None
         #: The layouts some viewport of is cut now, and what was printed of
         #: each before.
         self._cut: dict[int, CadBounds2] = {}
@@ -111,6 +115,19 @@ class PageSetupsDialog(QDialog):
         body.addWidget(self._list_group(), 1)
         body.addWidget(self._seen_group())
         rows.addLayout(body, 1)
+        #: The templates of sheets (D12).
+        self.templates = SheetTemplatesGroup(
+            self,
+            self._document,
+            self._tools,
+            self._choose_tables,
+            self._choose_sheets,
+            self,
+        )
+        under = QHBoxLayout()
+        under.setContentsMargins(12, 0, 12, 8)
+        under.addWidget(self.templates)
+        rows.addLayout(under)
         rows.addWidget(line_across(self))
         foot = QHBoxLayout()
         foot.setContentsMargins(12, 11, 12, 11)
@@ -293,7 +310,7 @@ class PageSetupsDialog(QDialog):
         try:
             self._seen.show(self._sheet, page)
         except CadError as error:
-            self._say(str(error))
+            self.say(str(error))
         self.use.setEnabled(name != now)
         self.everywhere.setEnabled(
             bool(name) and len(users(self._document, name)) < len(self._document.layouts)
@@ -303,12 +320,12 @@ class PageSetupsDialog(QDialog):
     def _choose_layout(self, index: int) -> None:
         self._sheet = self.layouts.itemData(index)
         self._tools.bring_to_front(self._sheet)
-        self._say("")
+        self.say("")
         self._fill(self._named(self._sheet))
 
     # What it does in the drawing
 
-    def _say(self, text: str, warned: bool = True) -> None:
+    def say(self, text: str, warned: bool = True) -> None:
         self.notice.setText(text)
         self.notice_bar.setHidden(not text)
         self._mark.setVisible(warned)
@@ -325,12 +342,12 @@ class PageSetupsDialog(QDialog):
         except CadError as error:
             if document.in_group:
                 document.cancel_group()
-            self._say(str(error))
+            self.say(str(error))
             return False
         self._tools.report(document.end_group())
         return True
 
-    def _do(self, chosen: str, said: str, *changes: Change) -> None:
+    def do(self, chosen: str, said: str, *changes: Change) -> None:
         """Does them, says what came of it and shows ``chosen``."""
         before = {each.id: each for each in self._document.layouts}
         if self._step(changes):
@@ -356,19 +373,19 @@ class PageSetupsDialog(QDialog):
                 if count == 1
                 else tr("{count} viewports are partly out of what is printed.", count=count)
             )
-        self._say(said, warned=bool(self._cut))
+        self.say(said, warned=bool(self._cut))
 
     def _fit(self) -> None:
         """Moves and trims them, at the scale they have."""
         cut, self._cut = self._cut, {}
         if self._step(partial(_fit_in, layout, was) for layout, was in cut.items()):
             self._seen.forget()
-            self._say(tr("The viewports fit on the paper, at the scale they had."), warned=False)
+            self.say(tr("The viewports fit on the paper, at the scale they had."), warned=False)
             self._show_chosen()
 
     def _leave(self) -> None:
         self._cut = {}
-        self._say("")
+        self.say("")
 
     def _use(self) -> None:
         name = self.chosen
@@ -385,7 +402,7 @@ class PageSetupsDialog(QDialog):
             said = tr("{layout} uses {name}.", layout=self.sheet.name, name=name)
         else:
             said = tr("{layout} has its own settings.", layout=self.sheet.name)
-        self._do(name, said, lambda d: d.use_page_setup(given, name))
+        self.do(name, said, lambda d: d.use_page_setup(given, name))
 
     def _take(self) -> None:
         """The one double-clicked: used; the layout's own settings are to be
@@ -429,13 +446,13 @@ class PageSetupsDialog(QDialog):
         page, layout = draft.page.core(), self._sheet
         name = draft.typed
         if name is None:
-            self._do("", "", lambda d: d.change_page([layout], page))
+            self.do("", "", lambda d: d.change_page([layout], page))
         elif draft.name:
             old, said = draft.name, tr("{name} changed.", name=name)
-            self._do(name, said, lambda d: d.put_page_setup(name, page, old))
+            self.do(name, said, lambda d: d.put_page_setup(name, page, old))
         elif draft.use:
             said = tr("{layout} uses {name}.", layout=self.sheet.name, name=name)
-            self._do(
+            self.do(
                 name,
                 said,
                 lambda d: d.put_page_setup(name, page),
@@ -443,7 +460,7 @@ class PageSetupsDialog(QDialog):
             )
         else:
             said = tr("{name} made.", name=name)
-            self._do(name, said, lambda d: d.put_page_setup(name, page))
+            self.do(name, said, lambda d: d.put_page_setup(name, page))
 
     def _remove(self) -> None:
         name = self.chosen
@@ -453,34 +470,38 @@ class PageSetupsDialog(QDialog):
             question.append(tr("The layouts that use it keep their paper and their settings."))
         answer = QMessageBox.question(self, tr("Remove Page Setup"), " ".join(question))
         if answer == QMessageBox.StandardButton.Yes:
-            self._do("", tr("{name} removed.", name=name), lambda d: d.remove_page_setup(name))
+            self.do("", tr("{name} removed.", name=name), lambda d: d.remove_page_setup(name))
 
     # Those of another drawing
 
     def _import(self) -> None:
         path = self._choose_drawing()
-        if path is None:
-            return
-        self._say(tr("Reading {name}…", name=path.name), warned=False)
+        if path is not None:
+            self.read(path, self._bring)
+
+    def read(self, path: Path, then: Callable[[str, CadDocument], None]) -> None:
+        """Reads the drawing ``path`` and has ``then`` take what it wants of
+        it, called as it is."""
+        self.say(tr("Reading {name}…", name=path.name), warned=False)
         self.setEnabled(False)
 
         def read() -> None:
             self._source = self._tools.read(path)
 
-        self._reader.run(read, lambda outcome: self._read(path, outcome))
+        self._reader.run(read, lambda outcome: self._read(path, outcome, then))
 
-    def _read(self, path: Path, outcome: Outcome) -> None:
+    def _read(self, path: Path, outcome: Outcome, then: Callable[[str, CadDocument], None]) -> None:
         if not self.isVisible():
             return
         self.setEnabled(True)
         source, self._source = self._source, None
         if source is None:
             reason = str(outcome.error)
-            self._say(tr("{name} cannot be read: {reason}", name=path.name, reason=reason))
+            self.say(tr("{name} cannot be read: {reason}", name=path.name, reason=reason))
             return
         try:
-            self._say("")
-            self._bring(path.name, source)
+            self.say("")
+            then(path.name, source)
         finally:
             self._tools.let_go(source)
 
@@ -488,14 +509,14 @@ class PageSetupsDialog(QDialog):
         self._cut = {}
         setups = source.page_setups
         if not setups:
-            self._say(tr("{name} has no page setups.", name=name))
+            self.say(tr("{name} has no page setups.", name=name))
             return
         dialog = PageImportDialog(self._document, name, setups, self)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         brought, changes = self._document.bring_page_setups(source, dialog.chosen)
         self._tools.report(changes)
-        self._say(tr("Page setups imported: {names}.", names=", ".join(brought)), warned=False)
+        self.say(tr("Page setups imported: {names}.", names=", ".join(brought)), warned=False)
         self._fill(brought[-1])
 
     # Opening and closing it
@@ -506,8 +527,14 @@ class PageSetupsDialog(QDialog):
         self._fill(asked.chosen)
         QTimer.singleShot(0, self, lambda: self._edit(asked.draft))
 
+    def leave_for(self, asked: SheetAsked) -> None:
+        """Closes to make a sheet with a template."""
+        self.asked = asked
+        self.accept()
+
     def done(self, result: int) -> None:
         self.view.close_down()
+        self.templates.close_down()
         self._reader.shutdown()
         source, self._source = self._source, None
         if source is not None:

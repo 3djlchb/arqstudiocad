@@ -81,6 +81,7 @@ if TYPE_CHECKING:
     from arqstudiocad.plot_asking import PlotAnswer, PlotDraft, PlotTools
     from arqstudiocad.plot_table_tools import TableTools
     from arqstudiocad.plotting import Glyphs
+    from arqstudiocad.sheet_templates import SheetAsked
 
 log = logging.getLogger(__name__)
 
@@ -628,7 +629,9 @@ class UiServices(Protocol):
         D6); None if it was cancelled."""
         ...
 
-    def choose_layouts(self, source: CadDocument, draw: DrawLayout) -> ChosenLayouts | None:
+    def choose_layouts(
+        self, source: CadDocument, own: Sequence[Path], draw: DrawLayout
+    ) -> ChosenLayouts | None:
         """The layouts to bring from ``source``, by the picture ``draw``
         gives of each, or whose are wanted instead; None if it was
         cancelled."""
@@ -640,7 +643,7 @@ class UiServices(Protocol):
         sheet: CadLayout,
         tools: "PageTools",
         asked: "PageAsked | None",
-    ) -> "PageAsked | None":
+    ) -> "PageAsked | SheetAsked | None":
         """The Page Setup Manager, for ``sheet`` first (PAGESETUP, ADR 0074
         D11), or going on with what it ``asked`` for: what it closed for, to be
         picked in the drawing, or None when it is done. ``tools`` is what it
@@ -832,6 +835,9 @@ class CommandContext:
     layout_paper: Callable[[], GivenPaper] = lambda: DEFAULT_PAPER
     #: The plot style tables there are: ours and the user's (ADR 0074 D2).
     plot_styles: PlotStyleLibrary = field(default_factory=PlotStyleLibrary)
+    #: The folder of the user's templates of sheets (ADR 0074 D12); None
+    #: keeps none.
+    sheet_templates: Path | None = None
     #: How wide the default lineweight is, in millimeters: the user's.
     lineweight_default: Callable[[], float] = lambda: 0.25
     #: What the complex linetypes of a drawing draw, to plot it.

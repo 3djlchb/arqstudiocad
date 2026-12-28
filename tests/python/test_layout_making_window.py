@@ -271,8 +271,8 @@ def picked(dialog: TemplateDialog) -> object:
 def test_the_layouts_of_a_drawing_with_their_picture(qtbot: QtBot, tmp_path: Path) -> None:
     source = CadApplication().open_document(sheet_file(tmp_path))
     source.add_layout("B", *A4)
-    asked: list[tuple[int, Callable[[Picture | None], None]]] = []
-    dialog = TemplateDialog(source, lambda layout, show: asked.append((layout, show)))
+    asked: list[tuple[object, Callable[[Picture | None], None]]] = []
+    dialog = TemplateDialog(source, [], lambda layout, show: asked.append((layout, show)))
     qtbot.addWidget(dialog)
     assert dialog.list.count() == 2
     assert dialog.list.item(0).text() == "Layout1\nA3, landscape, 420 x 297 mm"
@@ -303,8 +303,8 @@ def test_the_layouts_of_a_drawing_with_their_picture(qtbot: QtBot, tmp_path: Pat
 
 def test_our_sheets_say_no_file(qtbot: QtBot) -> None:
     source = CadApplication().open_document(sheet_template("en"))
-    asked: list[tuple[int, Callable[[Picture | None], None]]] = []
-    dialog = TemplateDialog(source, lambda layout, show: asked.append((layout, show)))
+    asked: list[tuple[object, Callable[[Picture | None], None]]] = []
+    dialog = TemplateDialog(source, [], lambda layout, show: asked.append((layout, show)))
     qtbot.addWidget(dialog)
     assert dialog.windowTitle() == "Layout from Template"
     assert dialog.included_button.isHidden(), "these are they"

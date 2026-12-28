@@ -5,6 +5,7 @@ what the windows may do in the drawing. Nothing is shown here."""
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from arqstudiocad.core import CadChangeSet, CadDocument, CadLayout, CadPage
 from arqstudiocad.i18n import tr
@@ -17,6 +18,9 @@ from arqstudiocad.plotting import (
     page_settings,
     scale_text,
 )
+
+if TYPE_CHECKING:
+    from arqstudiocad.sheet_templates import TemplateTools
 
 #: What a name cannot have, as any of the drawing's.
 FORBIDDEN = '<>/\\":;?*|,=`'
@@ -125,6 +129,8 @@ class PageTools:
     #: Opens another drawing to read it, on any thread, and lets go of it.
     read: Callable[[Path], CadDocument]
     let_go: Callable[[CadDocument], None]
+    #: The templates of sheets there are.
+    templates: "TemplateTools"
 
 
 def find_setup(document: CadDocument, name: str, of_model: bool = False) -> CadLayout | None:

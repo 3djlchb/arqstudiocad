@@ -398,7 +398,9 @@ class QuietUi:
         self.asked.append("layout template")
         return self.layout_template
 
-    def choose_layouts(self, source: CadDocument, draw: DrawLayout) -> ChosenLayouts | None:
+    def choose_layouts(
+        self, source: CadDocument, own: Sequence[Path], draw: DrawLayout
+    ) -> ChosenLayouts | None:
         self.asked.append("layouts")
         return self.layouts_answer(source, draw)
 

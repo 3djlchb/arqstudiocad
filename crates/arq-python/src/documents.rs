@@ -1713,6 +1713,19 @@ impl CadDocument {
             .map(|(made, changes)| (made.id, made.left_out, CadChangeSet(changes)))
     }
 
+    /// The template of the user's the sheet of ``layout`` was made with, by
+    /// its name; `None` when none is said.
+    fn sheet_template(&self, layout: u64) -> PyResult<Option<String>> {
+        self.read(|cad| cad.document().sheet_template(layout))
+    }
+
+    /// Says that the sheets of ``layouts`` were made with the template
+    /// ``name``, or with none: one undo step. Raises when there is no such
+    /// layout.
+    fn set_sheet_template(&self, layouts: Vec<u64>, name: Option<&str>) -> PyResult<CadChangeSet> {
+        self.change(|cad| cad.set_sheet_template(&layouts, name))
+    }
+
     /// Brings the tab of a layout to the front, or Model's with `None`: the
     /// one the drawing opens on once saved. Not an edit, as the views are
     /// not (ADR 0072 D1). Raises when there is no such layout.

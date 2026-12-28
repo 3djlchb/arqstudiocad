@@ -3,6 +3,7 @@ of their page (ADR 0072 D6): their names, their papers, and pictures of
 them."""
 
 from collections.abc import Callable, Iterable, Mapping
+from pathlib import Path
 from typing import Literal
 
 from arqstudiocad.core import CadDocument, CadLayout, CadView
@@ -26,12 +27,13 @@ PICTURE_PAPER = (255, 255, 255)
 #: A picture: its width and height in pixels, and them, RGBA.
 type Picture = tuple[int, int, bytes]
 #: Asks for the picture of a layout, told when it is drawn; None if it cannot be.
-type DrawLayout = Callable[[int, Callable[[Picture | None], None]], None]
+type DrawLayout = Callable[[int | Path, Callable[[Picture | None], None]], None]
 #: How large they are drawn, in pixels.
 PICTURE = (220, 160)
-#: What is chosen of a template: some of its layouts, or the layouts of
+#: What is chosen of a template: some of its layouts, and the user's own
+#: templates by their file (ADR 0074 D12); or the layouts of
 #: another drawing, or those shipped with the application.
-type ChosenLayouts = list[int] | Literal["another", "included"]
+type ChosenLayouts = list[int | Path] | Literal["another", "included"]
 
 
 def is_included(template: CadDocument) -> bool:

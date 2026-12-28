@@ -2,6 +2,8 @@
 with its picture, its name and its paper."""
 
 from collections import deque
+from collections.abc import Sequence
+from pathlib import Path
 from typing import Literal
 
 from PySide6.QtCore import QSize, Qt
@@ -30,11 +32,16 @@ from arqstudiocad.layout_making import (
 
 
 class TemplateDialog(QDialog):
-    """The layouts of ``source``; several may be chosen. Their pictures come
+    """The user's templates, the files ``own``, and the layouts of ``source``;
+    several may be chosen. Their pictures come
     one after another while it is open, each asked of ``draw``."""
 
     def __init__(
-        self, source: CadDocument, draw: DrawLayout, parent: QWidget | None = None
+        self,
+        source: CadDocument,
+        own: Sequence[Path],
+        draw: DrawLayout,
+        parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self.setObjectName("layout_template")
@@ -57,12 +64,17 @@ class TemplateDialog(QDialog):
         empty.fill(Qt.GlobalColor.transparent)
         self._draw = draw
         self._undrawn: deque[QListWidgetItem] = deque()
+        rows: list[tuple[str, str, int | Path]] = [
+            (each.stem, tr("My template"), each) for each in own
+        ]
         for layout in source.layouts:
             size = layout.paper_size
             page = tr("without a paper") if size is None else page_text(size)
-            item = QListWidgetItem(f"{layout.name}\n{page}")
+            rows.append((layout.name, page, layout.id))
+        for name, page, what in rows:
+            item = QListWidgetItem(f"{name}\n{page}")
             item.setTextAlignment(Qt.AlignmentFlag.AlignHCenter)
-            item.setData(Qt.ItemDataRole.UserRole, layout.id)
+            item.setData(Qt.ItemDataRole.UserRole, what)
             item.setIcon(QIcon(empty))
             self.list.addItem(item)
             self._undrawn.append(item)
@@ -85,9 +97,9 @@ class TemplateDialog(QDialog):
         self.included_button.setHidden(ours)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
-        rows = QVBoxLayout(self)
-        rows.addWidget(self.list, 1)
-        rows.addWidget(buttons)
+        body = QVBoxLayout(self)
+        body.addWidget(self.list, 1)
+        body.addWidget(buttons)
         self.resize(780, 640)
         self._refresh()
         self.finished.connect(lambda _result: self._undrawn.clear())
@@ -127,8 +139,11 @@ class TemplateDialog(QDialog):
 
 
 def choose_layouts(
-    source: CadDocument, draw: DrawLayout, parent: QWidget | None = None
+    source: CadDocument,
+    own: Sequence[Path],
+    draw: DrawLayout,
+    parent: QWidget | None = None,
 ) -> ChosenLayouts | None:
     """The layouts chosen, or whose instead; None if cancelled."""
-    dialog = TemplateDialog(source, draw, parent)
+    dialog = TemplateDialog(source, own, draw, parent)
     return dialog.chosen if dialog.exec() == QDialog.DialogCode.Accepted else None

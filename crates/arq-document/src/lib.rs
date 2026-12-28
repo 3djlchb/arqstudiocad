@@ -135,6 +135,7 @@ mod scale_list;
 mod scale_places;
 mod scales;
 mod seen;
+mod sheet_template;
 mod sheets;
 mod solid;
 mod table_beside;

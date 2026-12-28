@@ -317,6 +317,8 @@ impl Document {
         let done = self.copy_onto(&ids);
         self.bring_to_front(front)?;
         self.enter_viewport(entered)?;
+        let template = self.sheet_template(id);
+        self.set_sheet_template(made, template.as_deref())?;
         Ok(Brought {
             id: made,
             left_out: done?,
@@ -391,6 +393,7 @@ impl Document {
             self.enlist_viewport(to.value(), made);
             self.bring_annotation_scale(source, from.value(), to.value());
         }
+        self.set_sheet_template(made, source.sheet_template(id).as_deref())?;
         Ok(Brought { id: made, left_out })
     }
 

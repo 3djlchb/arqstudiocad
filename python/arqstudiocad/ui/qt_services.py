@@ -50,6 +50,7 @@ if TYPE_CHECKING:
     from arqstudiocad.pattern_drafts import PatternDraft
     from arqstudiocad.plot_asking import PlotAnswer, PlotChoices, PlotDraft, PlotTools
     from arqstudiocad.plot_table_tools import TableTools
+    from arqstudiocad.sheet_templates import SheetAsked
 
     type ShowHatchPatterns = Callable[[PatternDraft | None], PatternDraft | Filling | bool]
 
@@ -278,10 +279,12 @@ class QtUiServices:
         )
         return self._remember(path)
 
-    def choose_layouts(self, source: CadDocument, draw: DrawLayout) -> ChosenLayouts | None:
+    def choose_layouts(
+        self, source: CadDocument, own: Sequence[Path], draw: DrawLayout
+    ) -> ChosenLayouts | None:
         from arqstudiocad.ui.template_dialog import choose_layouts
 
-        return choose_layouts(source, draw, self._parent)
+        return choose_layouts(source, own, draw, self._parent)
 
     def page_setups(
         self,
@@ -289,7 +292,7 @@ class QtUiServices:
         sheet: CadLayout,
         tools: "PageTools",
         asked: "PageAsked | None",
-    ) -> "PageAsked | None":
+    ) -> "PageAsked | SheetAsked | None":
         # Not at start-up, as what plots.
         from arqstudiocad.ui.page_setups_dialog import PageSetupsDialog
 
@@ -299,6 +302,7 @@ class QtUiServices:
             tools,
             self.choose_plot_style_files,
             self._choose_setups_path,
+            self.choose_layout_template_path,
             self.wants_page_setup(),
             self._parent,
         )
