@@ -22,6 +22,7 @@ mod apparent;
 mod camera;
 mod gpu;
 mod gpu_bench;
+mod gpu_cut;
 mod gpu_image;
 mod gpu_overlay;
 mod gpu_probe;
@@ -42,7 +43,9 @@ mod scene;
 mod shade;
 mod shade_cpu;
 mod shading;
+mod sheet;
 mod thumbnail;
+mod turned;
 mod view;
 mod visual_style;
 
@@ -66,6 +69,7 @@ pub use outline::{
 pub use overlay::{Overlay, OverlayItem, OverlayLabel};
 pub use raster::{Image, Style, preview, render, render_hatch, render_over};
 pub use scene::Scene;
+pub use sheet::{Desk, SheetFrame, SheetLayer, SheetScene, SheetWindow, render_sheet};
 pub use thumbnail::{BMP_SIZE, PNG_SIZE, dib, png, thumbnail};
 pub use view::{Direction, Projection, View};
 pub use visual_style::VisualStyle;

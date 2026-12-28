@@ -13,6 +13,9 @@ pub struct LineweightDisplay {
     pub scale: f64,
     /// Physical pixels per logical pixel (Qt's device pixel ratio).
     pub pixel_ratio: f64,
+    /// Whether they are as wide as on the paper of a sheet, and so grow
+    /// with the zoom ([`Self::on_paper`]).
+    pub paper: bool,
 }
 
 impl Default for LineweightDisplay {
@@ -21,6 +24,7 @@ impl Default for LineweightDisplay {
             default_mm: 0.25,
             scale: 1.0,
             pixel_ratio: 1.0,
+            paper: false,
         }
     }
 }
@@ -29,6 +33,28 @@ impl Default for LineweightDisplay {
 const PIXELS_PER_MM: f64 = 96.0 / 25.4;
 
 impl LineweightDisplay {
+    /// As they are on paper seen `pixels_per_mm` large (ADR 0072 D3): each
+    /// as wide as it is plotted, growing with the zoom. `default_mm` is the
+    /// width of `Default`.
+    pub fn on_paper(default_mm: f64, pixels_per_mm: f64) -> Self {
+        Self {
+            default_mm,
+            scale: pixels_per_mm / PIXELS_PER_MM,
+            pixel_ratio: 1.0,
+            paper: true,
+        }
+    }
+
+    /// The same, its scale one of a few: four each time it doubles. The
+    /// shaded styles' lines are built again for each scale.
+    #[must_use]
+    pub(crate) fn stepped(self) -> Self {
+        Self {
+            scale: ((self.scale.log2() * 4.0).round() / 4.0).exp2(),
+            ..self
+        }
+    }
+
     /// The width `lineweight` is drawn, in physical pixels: at least one,
     /// as AutoCAD shows a lineweight of 0.
     pub fn pixels(&self, lineweight: Lineweight) -> u32 {
@@ -36,8 +62,10 @@ impl LineweightDisplay {
         let px = (mm * PIXELS_PER_MM * self.scale * self.pixel_ratio).round();
         if px.is_finite() && px > 1.0 {
             // A lineweight is at most 2.11 mm: a few dozen pixels at most,
-            // even at 400 % on a screen of ratio 3.
-            px.min(255.0) as u32
+            // even at 400 % on a screen of ratio 3. On paper seen from very
+            // close it goes on growing, to more than any screen shows.
+            let most = if self.paper { 65_535.0 } else { 255.0 };
+            px.min(most) as u32
         } else {
             1
         }

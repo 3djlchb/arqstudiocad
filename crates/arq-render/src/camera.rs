@@ -18,6 +18,9 @@ pub struct Camera {
     scale: f64,
     width: u32,
     height: u32,
+    /// The height of the whole view this one shows a part of: what is
+    /// drawn as large as a part of the view goes by it (PDSIZE).
+    whole: u32,
 }
 
 impl Camera {
@@ -28,7 +31,33 @@ impl Camera {
             scale: 1.0,
             width: width.max(1),
             height: height.max(1),
+            whole: height.max(1),
         }
+    }
+
+    /// One `width` × `height` that shows `center` at its middle, `scale`
+    /// pixels a model unit.
+    pub fn at(center: (f64, f64), scale: f64, width: u32, height: u32) -> Self {
+        Self {
+            center,
+            scale: scale.clamp(MIN_SCALE, MAX_SCALE),
+            ..Self::new(width, height)
+        }
+    }
+
+    /// The same, a part of a view `height` pixels high.
+    #[must_use]
+    pub fn within(self, height: u32) -> Self {
+        Self {
+            whole: height.max(1),
+            ..self
+        }
+    }
+
+    /// The height in pixels of the whole view it shows a part of; its own
+    /// when it is whole.
+    pub fn whole_height(&self) -> u32 {
+        self.whole
     }
 
     /// The size in pixels.
@@ -50,12 +79,13 @@ impl Camera {
     pub fn resize(&mut self, width: u32, height: u32) {
         self.width = width.max(1);
         self.height = height.max(1);
+        self.whole = self.height;
     }
 
     /// What this one sees in the pixels from `(left, top)` on, `width` ×
     /// `height` of them: each where it was, to the pixel.
     pub fn part(&self, left: u32, top: u32, width: u32, height: u32) -> Self {
-        let mut part = Self::new(width, height);
+        let mut part = Self::new(width, height).within(self.whole);
         let middle = |start: u32, size: u32| f64::from(start) + f64::from(size) / 2.0;
         part.scale = self.scale;
         part.center = self.to_world(middle(left, part.width), middle(top, part.height));

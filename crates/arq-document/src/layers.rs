@@ -97,6 +97,24 @@ impl Layer {
     pub fn is_plottable(&self) -> bool {
         self.plottable
     }
+
+    /// This layer as `look` says it looks (ADR 0072 D8).
+    pub(crate) fn looking(mut self, look: &crate::seen::LayerLook) -> Self {
+        self.frozen |= look.frozen;
+        if let Some(color) = look.color {
+            self.color = color;
+        }
+        if let Some(linetype) = &look.linetype {
+            self.linetype.clone_from(linetype);
+        }
+        if let Some(lineweight) = look.lineweight {
+            self.drawn_lineweight = lineweight;
+        }
+        if let Some(transparency) = look.transparency {
+            self.drawn_transparency = transparency;
+        }
+        self
+    }
 }
 
 pub(crate) fn read_layer(l: &CodecLayer) -> Layer {

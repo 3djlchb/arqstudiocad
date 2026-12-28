@@ -10,6 +10,7 @@ use crate::arc::Arc;
 use crate::bounds::Bounds2;
 use crate::hatch::{Islands, PatternLine, PatternStroke, depth_at, strokes_of};
 use crate::point::Point2;
+use crate::transform::Transform2;
 
 /// Steps an arc of the boundary takes per full turn when it is filled: a
 /// wide polyline's (`band.rs`), fine to a sagitta of 0.03% of the radius.
@@ -80,6 +81,23 @@ impl HatchArea {
         self.bounds
     }
 
+    /// The same area moved, turned, scaled or mirrored; `None` when it goes
+    /// out of reach.
+    pub fn transformed(&self, t: Transform2) -> Option<Self> {
+        let side = if t.is_reflection() { -1.0 } else { 1.0 };
+        let loops = self
+            .loops
+            .iter()
+            .map(|vertices| {
+                vertices
+                    .iter()
+                    .map(|&(p, bulge)| Some((t.checked_apply_point(p).ok()?, bulge * side)))
+                    .collect::<Option<Vec<_>>>()
+            })
+            .collect::<Option<Vec<_>>>()?;
+        Self::new(loops, self.islands)
+    }
+
     /// Whether `p` lies in it: an island's inside does not.
     pub fn contains(&self, p: Point2) -> bool {
         self.islands.fills(depth_at(&self.loops, p))
@@ -124,6 +142,28 @@ pub struct HatchPattern {
     pub area: std::sync::Arc<HatchArea>,
     /// Its line families, as large and as turned as they are drawn.
     pub lines: Vec<PatternLine>,
+}
+
+impl HatchPattern {
+    /// The same pattern turned by `angle` radians about `center`; `None`
+    /// when it goes out of reach.
+    pub fn turned(&self, center: Point2, angle: f64) -> Option<Self> {
+        let turn = Transform2::rotation(center, angle).ok()?;
+        let line = |l: &PatternLine| {
+            PatternLine::new(
+                l.angle() + angle,
+                turn.checked_apply_point(l.base()).ok()?,
+                l.along(),
+                l.across(),
+                l.dashes().to_vec(),
+            )
+            .ok()
+        };
+        Some(Self {
+            area: std::sync::Arc::new(self.area.transformed(turn)?),
+            lines: self.lines.iter().map(line).collect::<Option<_>>()?,
+        })
+    }
 }
 
 /// A closed loop's segments: from, to and bulge.

@@ -74,6 +74,7 @@ from arqstudiocad.ui.interface_font import (
     points,
     relative,
 )
+from arqstudiocad.ui.layout_paper import DESK_COLOR, PAPER, PAPERS
 from arqstudiocad.ui.number_format import with_cad_numbers
 from arqstudiocad.ui.options_widgets import ColorField, CrosshairPreview, color_value
 from arqstudiocad.ui.theme import THEMES, Theme, theme_title
@@ -148,6 +149,14 @@ class Options:
     #: in percent. Shown while a drawing's LWDISPLAY is on.
     lineweight_default: float = LINEWEIGHT_DEFAULT_MM
     lineweight_scale: int = LINEWEIGHT_SCALE
+    #: Layouts (ADR 0072 D3): the color around the paper, whether the paper
+    #: and its shadow, and the edge of its printable area, are shown; and
+    #: the paper of a layout the drawing gives none, one of
+    #: ``layout_paper.PAPERS``.
+    layout_background: str = DESK_COLOR
+    layout_paper_shown: bool = True
+    layout_margins_shown: bool = True
+    layout_paper: str = PAPER
     #: What draws the viewports (ADR 0034 D5): the graphics card (automatic,
     #: the CPU, or a card's name) and its graphics API (automatic or a
     #: backend); and whether the graphics card antialiases.
@@ -207,6 +216,10 @@ SECTIONS: dict[str, tuple[str, ...]] = {
         "block_editor_background",
         "lineweight_default",
         "lineweight_scale",
+        "layout_background",
+        "layout_paper_shown",
+        "layout_margins_shown",
+        "layout_paper",
     ),
     "font": ("font_family", "font_size", "font_sections"),
     "user_preferences": (
@@ -235,6 +248,8 @@ SWITCHES = (
     "autosnap_tooltip",
     "aperture_box",
     "lasso",
+    "layout_paper_shown",
+    "layout_margins_shown",
 )
 #: The settings kept under ``options/``; language and theme keep their own
 #: keys, shared with the Tools menu (ADR 0029 D5).
@@ -339,6 +354,8 @@ def checked(name: str, saved: object) -> Any:
             return None
         low, high = LINEWEIGHT_SCALES
         return percent if low <= percent <= high else None
+    if name == "layout_paper":
+        return saved if saved in PAPERS else None
     if name == "renderer":
         return saved if saved in renderer_settings() else None
     if name == "graphics_card":
@@ -353,7 +370,7 @@ def checked(name: str, saved: object) -> Any:
             return False
         return None
     color = color_value(saved) if isinstance(saved, str) else None
-    if name == "block_editor_background" and not color:
+    if name in ("block_editor_background", "layout_background") and not color:
         return None
     return color
 
@@ -691,7 +708,31 @@ class OptionsDialog(QDialog):
             ],
             [self.lineweight_help],
         )
-        self._helps.append(self.lineweight_help)
+        self.layouts_group = QGroupBox()
+        self.layout_background_label = QLabel()
+        self.layout_background = ColorField(lambda: QColor(DESK_COLOR), required=True)
+        self.layout_paper_shown = QCheckBox()
+        self.layout_margins_shown = QCheckBox()
+        for box in (self.layout_paper_shown, self.layout_margins_shown):
+            box.toggled.connect(self._changed)
+        self.layout_paper_label = QLabel()
+        self.layout_paper = Dropdown("options.layout_paper")
+        self.layout_paper.setObjectName("layout_paper")
+        self.layout_paper.currentIndexChanged.connect(self._changed)
+        self.layouts_help = QLabel()
+        self.layouts_help.setWordWrap(True)
+        self._group(
+            rows,
+            self.layouts_group,
+            [
+                (None, self.layout_paper_shown),
+                (None, self.layout_margins_shown),
+                (self.layout_background_label, self.layout_background),
+                (self.layout_paper_label, self.layout_paper),
+            ],
+            [self.layouts_help],
+        )
+        self._helps += [self.lineweight_help, self.layouts_help]
         self._helps += [self.size_help, self.preview_caption]
         for field in self._color_fields():
             field.changed.connect(self._changed)
@@ -999,6 +1040,14 @@ class OptionsDialog(QDialog):
                 "status bar (LWDISPLAY)."
             )
         )
+        self.layouts_group.setTitle(tr("Layouts"))
+        self.layout_paper_shown.setText(tr("Display the paper and its shadow"))
+        self.layout_margins_shown.setText(tr("Display the printable area"))
+        self.layout_background_label.setText(tr("Color around the paper"))
+        self.layout_paper_label.setText(tr("Paper of a layout without one"))
+        self.layouts_help.setText(
+            tr("The drawing is not changed: a layout without a paper is only shown on this one.")
+        )
         self.autosnap_group.setTitle(tr("AutoSnap settings"))
         self.autosnap_marker.setText(tr("Marker"))
         self.autosnap_magnet.setText(tr("Magnet"))
@@ -1120,6 +1169,15 @@ class OptionsDialog(QDialog):
                 max(0, self.lineweight_default.findData(self.pending.lineweight_default))
             )
             self.lineweight_scale.setValue(self.pending.lineweight_scale)
+            self.layout_paper_shown.setChecked(self.pending.layout_paper_shown)
+            self.layout_margins_shown.setChecked(self.pending.layout_margins_shown)
+            self.layout_paper.clear()
+            for key, (width, height) in PAPERS.items():
+                size = f"{width:g} \N{MULTIPLICATION SIGN} {height:g} mm"
+                self.layout_paper.addItem(f"{key} ({size})", key)
+            self.layout_paper.setCurrentIndex(
+                max(0, self.layout_paper.findData(self.pending.layout_paper))
+            )
             self._fill_cards()
             self.antialias.setChecked(self.pending.antialias)
             self.autosnap_marker.setChecked(self.pending.autosnap_marker)
@@ -1313,6 +1371,7 @@ class OptionsDialog(QDialog):
             id(self.marker_color): "marker_color",
             id(self.command_line_color): "command_line_color",
             id(self.block_editor_background): "block_editor_background",
+            id(self.layout_background): "layout_background",
         }
         return names[id(field)]
 
@@ -1344,6 +1403,7 @@ class OptionsDialog(QDialog):
         during = self.during_command.currentData()
         kind = self.crosshair_type.currentData()
         lineweight = self.lineweight_default.currentData()
+        paper = self.layout_paper.currentData()
         renderer = self.renderer.currentData()
         card = self.card.currentData()
         colors: dict[str, Any] = {
@@ -1365,6 +1425,9 @@ class OptionsDialog(QDialog):
                 float(lineweight) if lineweight is not None else self.pending.lineweight_default
             ),
             lineweight_scale=self.lineweight_scale.value(),
+            layout_paper_shown=self.layout_paper_shown.isChecked(),
+            layout_margins_shown=self.layout_margins_shown.isChecked(),
+            layout_paper=paper if paper in PAPERS else self.pending.layout_paper,
             graphics_card=str(card) if card else self.pending.graphics_card,
             renderer=renderer if renderer in renderer_settings() else self.pending.renderer,
             antialias=self.antialias.isChecked(),

@@ -39,6 +39,7 @@ use crate::hatch_shapes::{
 };
 use crate::lineweights::{Lineweight, LineweightSetting};
 use crate::ocs::{PlanNormal, plan_normal};
+use crate::seen::{LayerLooks, Sight};
 use crate::translate::{codec_bounds, color_from_codec, handle, plan_of, text_layout};
 use crate::transparency::{Transparency, TransparencySetting};
 
@@ -499,13 +500,12 @@ impl Document {
             .collect()
     }
 
-    /// [`Self::drawing_all`], each entity with its own style
-    /// ([`Self::model_space_styles`]): in one walk of model space, for a
-    /// viewport's scene.
-    pub fn drawing_all_with_styles(&self) -> Vec<(EntityStyle<'_>, Vec<DrawItem>)> {
-        let painter = Painter::new(self);
-        self.cad()
-            .model_space_entities()
+    /// What every entity of the space `sight` is of draws, in drawing
+    /// order, each with its own style ([`Self::styles_in`]): in one walk,
+    /// for a viewport's scene.
+    pub fn drawing_all_with_styles(&self, sight: &Sight) -> Vec<(EntityStyle<'_>, Vec<DrawItem>)> {
+        let painter = Painter::seeing(self, &sight.layers);
+        self.entities_in(sight.space)
             .map(|e| {
                 let mut out = Vec::new();
                 painter.emit(e, &Context::top(), &mut out);
@@ -514,11 +514,31 @@ impl Document {
             .collect()
     }
 
+    /// [`Self::drawing`], its layers as `looks` shows them (ADR 0072 D8).
+    pub fn drawing_seen(&self, id: EntityId, looks: &LayerLooks) -> Option<Vec<DrawItem>> {
+        let entity = self.cad().get_entity(handle(id))?;
+        let mut out = Vec::new();
+        Painter::seeing(self, looks).emit(entity, &Context::top(), &mut out);
+        Some(out)
+    }
+
+    /// [`Self::space_drawing`], its layers as `looks` shows them.
+    pub fn space_drawing_seen(&self, id: EntityId, looks: &LayerLooks) -> Option<Vec<SpaceItem>> {
+        let entity = self.cad().get_entity(handle(id))?;
+        Some(Painter::seeing(self, looks).in_space().space_of(entity))
+    }
+
+    /// [`Self::shaded`], its layers as `looks` shows them.
+    pub fn shaded_seen(&self, id: EntityId, looks: &LayerLooks) -> Option<crate::faces::Shaded> {
+        let entity = self.cad().get_entity(handle(id))?;
+        Some(Painter::seeing(self, looks).shaded().shaded_of(entity))
+    }
+
     /// What one entity draws placed in space (ADR 0030), visible parts
     /// only; `None` if no entity has this id.
     pub fn space_drawing(&self, id: EntityId) -> Option<Vec<SpaceItem>> {
         let entity = self.cad().get_entity(handle(id))?;
-        Some(Painter::in_space(self).space_of(entity))
+        Some(Painter::new(self).in_space().space_of(entity))
     }
 
     /// What the entities `ids` draw placed in space, each visible part,
@@ -526,29 +546,28 @@ impl Document {
     /// all: the layer table is read once (Apparent intersection's
     /// candidates, milestone 02.16).
     pub fn space_drawing_of(&self, ids: &[EntityId]) -> Vec<SpaceItem> {
-        let painter = Painter::in_space(self);
+        let painter = Painter::new(self).in_space();
         ids.iter()
             .filter_map(|&id| self.cad().get_entity(handle(id)))
             .flat_map(|entity| painter.space_of(entity))
             .collect()
     }
 
-    /// What every model-space entity draws placed in space, in drawing
-    /// order.
-    pub fn space_drawing_all(&self) -> Vec<(EntityId, Vec<SpaceItem>)> {
-        let painter = Painter::in_space(self);
-        self.cad()
-            .model_space_entities()
+    /// What every entity of the space `sight` is of draws placed in space,
+    /// in drawing order.
+    pub fn space_drawing_all(&self, sight: &Sight) -> Vec<(EntityId, Vec<SpaceItem>)> {
+        let painter = Painter::seeing(self, &sight.layers).in_space();
+        self.entities_in(sight.space)
             .map(|e| (e.as_entity().handle().value(), painter.space_of(e)))
             .collect()
     }
 
-    /// What every model-space entity draws placed in space and the faces it
-    /// shows, in drawing order, for the shaded visual styles (ADR 0057).
-    pub fn shaded_all(&self) -> Vec<(EntityId, crate::faces::Shaded)> {
-        let painter = Painter::shaded(self);
-        self.cad()
-            .model_space_entities()
+    /// What every entity of the space `sight` is of draws placed in space
+    /// and the faces it shows, in drawing order, for the shaded visual
+    /// styles (ADR 0057).
+    pub fn shaded_all(&self, sight: &Sight) -> Vec<(EntityId, crate::faces::Shaded)> {
+        let painter = Painter::seeing(self, &sight.layers).shaded();
+        self.entities_in(sight.space)
             .map(|e| (e.as_entity().handle().value(), painter.shaded_of(e)))
             .collect()
     }
@@ -557,7 +576,7 @@ impl Document {
     /// [`Document::shaded_all`]; `None` if no entity has this id.
     pub fn shaded(&self, id: EntityId) -> Option<crate::faces::Shaded> {
         let entity = self.cad().get_entity(handle(id))?;
-        Some(Painter::shaded(self).shaded_of(entity))
+        Some(Painter::new(self).shaded().shaded_of(entity))
     }
 
     /// What to draw for model-space entities selected by a caller's broad
@@ -589,7 +608,12 @@ impl Context {
 
 impl<'a> Painter<'a> {
     fn new(doc: &'a Document) -> Self {
-        let all = doc.layers_uncounted();
+        Self::seeing(doc, &LayerLooks::default())
+    }
+
+    /// A painter to which the layers look as `looks` says.
+    fn seeing(doc: &'a Document, looks: &LayerLooks) -> Self {
+        let all = doc.layers_seen(looks);
         let layer_linetypes = all
             .iter()
             .map(|l| {
@@ -626,20 +650,20 @@ impl<'a> Painter<'a> {
         }
     }
 
-    /// A painter that places what it draws in space.
-    fn in_space(doc: &'a Document) -> Self {
+    /// This painter placing what it draws in space.
+    fn in_space(self) -> Self {
         Self {
             space: Some(RefCell::default()),
-            ..Self::new(doc)
+            ..self
         }
     }
 
-    /// A painter that places what it draws in space, and gathers faces
+    /// This painter placing what it draws in space, and gathering faces
     /// for the shaded visual styles.
-    fn shaded(doc: &'a Document) -> Self {
+    fn shaded(self) -> Self {
         Self {
             faces: Some(RefCell::default()),
-            ..Self::in_space(doc)
+            ..self.in_space()
         }
     }
 
@@ -1078,9 +1102,17 @@ impl<'a> Painter<'a> {
                     }
                 }
             }
+            // A window's edge on the paper; one clipped to a shape has that
+            // object for its edge (ADR 0072 D4).
+            EntityType::Viewport(v) => {
+                if v.clip_boundary_handle.is_null() && self.doc.is_window(v) {
+                    for shape in frame(v) {
+                        push(shape);
+                    }
+                }
+            }
             // Nothing to draw in plan.
-            EntityType::Viewport(_)
-            | EntityType::XLine(_)
+            EntityType::XLine(_)
             | EntityType::Ray(_)
             | EntityType::Block(_)
             | EntityType::BlockEnd(_)
@@ -1575,6 +1607,18 @@ fn xref_marker(label: &str, base: Vector3, t: &Transform, color: Color, out: &mu
             },
         );
     }
+}
+
+/// The four sides of a viewport on its sheet.
+fn frame(v: &acadrust::entities::Viewport) -> Vec<Shape> {
+    let (x, y) = (v.width.abs() / 2.0, v.height.abs() / 2.0);
+    let corners = [(-x, -y), (x, -y), (x, y), (-x, y)].map(|(dx, dy)| {
+        // Each on its own, so the sides meet to the last bit.
+        (v.center.x + dx, v.center.y + dy)
+    });
+    (0..4)
+        .filter_map(|i| segment(corners[i], corners[(i + 1) % 4]))
+        .collect()
 }
 
 /// A segment, or a point when both ends coincide.

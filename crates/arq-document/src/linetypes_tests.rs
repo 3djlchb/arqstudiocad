@@ -216,7 +216,7 @@ fn an_entitys_linetype_reads_the_same_without_building_the_entity() {
         })
         .collect();
     let read: Vec<_> = doc
-        .model_space_styles()
+        .styles_in(crate::Space::Model)
         .map(|o| {
             (
                 o.id,

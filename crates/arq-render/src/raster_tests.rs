@@ -15,6 +15,7 @@ const DARK: Style = Style {
     background: [33, 40, 48],
     lineweights: None,
     transparency: true,
+    linetypes: 1.0,
 };
 
 fn p(x: f64, y: f64) -> Point2 {
@@ -195,6 +196,7 @@ fn colors_and_a_light_background() {
         background: [250, 250, 250],
         lineweights: None,
         transparency: true,
+        linetypes: 1.0,
     };
     let img = render(&scene_of(&cad), &camera(), light);
     assert_eq!(pixel(&img, 50, 39), [255, 0, 0]);
@@ -641,6 +643,7 @@ fn an_ellipse_draws_the_pixels_its_chords_drew() {
         background: [250, 250, 250],
         lineweights: None,
         transparency: true,
+        linetypes: 1.0,
     };
     for style in [DARK, light] {
         assert_eq!(
@@ -690,6 +693,7 @@ fn a_spline_draws_the_pixels_its_chords_drew() {
         background: [250, 250, 250],
         lineweights: None,
         transparency: true,
+        linetypes: 1.0,
     };
     for style in [DARK, light] {
         assert_eq!(
@@ -818,6 +822,7 @@ fn a_drawing_paints_the_pixels_tiny_skia_painted() {
                 background: [255, 255, 255],
                 lineweights: None,
                 transparency: true,
+                linetypes: 1.0,
             },
         ] {
             let expected = TinySkia::render(&scene, &camera, style);
@@ -968,8 +973,10 @@ const SHOWN: Style = Style {
         default_mm: 0.25,
         scale: 1.0,
         pixel_ratio: 1.0,
+        paper: false,
     }),
     transparency: true,
+    linetypes: 1.0,
 };
 
 /// The rows lit in column `x`.
@@ -1086,7 +1093,7 @@ fn a_point_on_a_wide_layer_is_still_drawn_as_its_cross() {
     std::fs::remove_file(&path).unwrap();
     let own: Vec<_> = cad
         .document()
-        .model_space_styles()
+        .styles_in(arq_core::Space::Model)
         .map(|s| s.lineweight)
         .collect();
     assert_eq!(own, [arq_core::LineweightSetting::Hundredths(211)]);

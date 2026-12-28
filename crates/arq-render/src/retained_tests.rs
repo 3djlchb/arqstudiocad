@@ -9,6 +9,7 @@ const DARK: Style = Style {
     background: [33, 40, 48],
     lineweights: None,
     transparency: true,
+    linetypes: 1.0,
 };
 
 fn p(x: f64, y: f64) -> Point2 {
@@ -217,6 +218,7 @@ fn it_serves_until_the_scene_the_zoom_or_the_view_moves_on() {
         background: [250, 250, 250],
         lineweights: None,
         transparency: true,
+        linetypes: 1.0,
     };
     assert!(
         !r.serves(&scene, &cam, light),
