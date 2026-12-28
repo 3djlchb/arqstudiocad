@@ -19,8 +19,9 @@ details of each boundary are in the
 │   typed API, conversions, exceptions, GIL policy                     │
 ├──────────────────────────────────────────────────────────────────────┤
 │ Core — Rust              crates/arq-core, arq-document, arq-geometry, │
-│   arq-kernel, arq-render: geometry, B-rep solids, documents,         │
-│   entities, transactions, undo, queries, render representation       │
+│   arq-kernel, arq-render, arq-plot: geometry, B-rep solids,          │
+│   documents, entities, transactions, undo, queries, render           │
+│   representation, plotting to PDF                                    │
 ├───────────────────────────────────┬──────────────────────────────────┤
 │ Format adapters                   │ External engines                 │
 │   DWG/DXF: AcadRust in            │   Blender/Cycles, FFmpeg, FEM…   │
@@ -56,6 +57,7 @@ A format or engine library lives behind a contract of ours, in one place:
 | DWG/DXF (AcadRust) | `crates/arq-document` | read with diagnostics, write to an explicit version, capabilities, round-trip validation (ADR 0017 D4) |
 | Own internal model | `crates/arq-document` (02.6) | ADR 0018 D2; `.ascad` reserved (D5) |
 | Rendering on the CPU (tiny-skia) | `crates/arq-render` | scene from change sets, camera, image (ADR 0013) |
+| PDF (pdf-writer) | `crates/arq-plot` | the scene of a sheet written as a page, at its size (ADR 0074 D10) |
 | IFC (IfcOpenShell), 3DM, Blender | not yet | phase 06, 09 |
 
 When an adapter grows beyond its crate it moves to its own crate
@@ -77,6 +79,7 @@ is not moved for the sake of the layout (maintainer, 2026-10-13).
 | `crates/arq-spatial` | R*-tree in `arq-core::spatial_index` (ADR 0021) | if a crate other than `arq-core` needs the index |
 | `crates/arq-transactions` | `arq-core` history | if other models (IFC) need the same transactions |
 | `crates/arq-render` | `crates/arq-render` | — |
+| — | `crates/arq-plot` (sheets to PDF, ADR 0074 D10) | — |
 | `crates/arq-interop` | — | when a second exchange format (IFC, 3DM) arrives |
 | `crates/arq-python` | `crates/arq-python` | — |
 | `apps/desktop` | `python/arqstudiocad/ui` + `application.py` | with packaging work (phase 12), if useful |

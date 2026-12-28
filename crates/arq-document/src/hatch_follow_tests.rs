@@ -714,6 +714,38 @@ fn turned_with_its_boundary_it_is_there_already() {
 }
 
 #[test]
+fn a_circle_takes_its_loop_where_it_goes_and_to_its_size() {
+    let entities = vec![square(0.0, 0.0, 10.0), circle(1.0, 2.0, 2.0)];
+    let (mut doc, ids, id) = hatched(entities, (9.0, 9.0));
+    let around = |radius: f64| 400.0 - PI * radius * radius;
+    let square = [-10.0, -10.0, 10.0, 10.0];
+    let filled = |radius| [square[0], square[1], square[2], square[3], around(radius)];
+    let holds_at = |doc: &Document, at: Point2, radius: f64| {
+        let hole = &doc.areas_of_hatch(id)[0].loops[1].vertices;
+        let on = |far: f64| Point2::new(at.x() + far * radius, at.y()).unwrap();
+        holds(hole, on(0.99)) && holds(hole, on(-0.99)) && !holds(hole, on(1.01))
+    };
+    assert!(holds_at(&doc, p(1.0, 2.0), 2.0));
+    moved(&mut doc, &ids[1..], -4.0, 3.0);
+    assert!(holds_at(&doc, p(-3.0, 5.0), 2.0));
+    assert_fills(&doc, id, filled(2.0));
+    // Twice its size.
+    let larger = Transform2::scaling(p(-3.0, 5.0), 2.0).unwrap();
+    transformed(&mut doc, &ids[1..], larger);
+    assert!(holds_at(&doc, p(-3.0, 5.0), 4.0));
+    assert_fills(&doc, id, filled(4.0));
+    // Turned around another point, and in a mirror.
+    let turned = Transform2::rotation(p(0.0, 0.0), -PI / 2.0).unwrap();
+    transformed(&mut doc, &ids[1..], turned);
+    assert!(holds_at(&doc, p(5.0, 3.0), 4.0));
+    let across = Transform2::mirror(Line::new(p(0.0, 0.0), p(0.0, 1.0)).unwrap());
+    transformed(&mut doc, &ids[1..], across);
+    assert!(holds_at(&doc, p(-5.0, 3.0), 4.0));
+    assert_fills(&doc, id, filled(4.0));
+    assert!(doc.is_hatch_associative(id));
+}
+
+#[test]
 fn a_gap_grows_with_its_boundary() {
     let mut entities = walls(0.0);
     entities[3] = line((0.0, 10.0), (0.0, 0.5));

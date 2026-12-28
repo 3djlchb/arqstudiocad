@@ -1,8 +1,8 @@
 """What a unit of the model is, asked once when the scales of a layout need it
 and the drawing does not say it, or says what cannot be (ADR 0072 D5, P3):
-each choice with how large the model would be. What is said is kept for the
-scales alone; the drawing's own units are not touched, though they may be
-corrected from here."""
+each choice with how large the model would be. What is said is kept for
+all that measures paper or a real thing (ADR 0073 D10); the drawing's own
+units are not touched, though they may be corrected from here."""
 
 import math
 from typing import Literal
@@ -18,13 +18,13 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from arqstudiocad.core import CadDocument
+from arqstudiocad.core import CadDocument, unit_millimetres
 from arqstudiocad.i18n import tr
 from arqstudiocad.layout_viewports import SCALE_UNITS, unit_names
 from arqstudiocad.ui.number_format import format_number
 
-#: How many millimeters each unit is, and how it is written.
-SIZES = {4: (1.0, "mm"), 5: (10.0, "cm"), 6: (1000.0, "m"), 2: (304.8, "ft"), 1: (25.4, "in")}
+#: How each unit is written.
+SHORT = {4: "mm", 5: "cm", 6: "m", 2: "ft", 1: "in"}
 #: How long the plan of a building usually is, in millimeters.
 USUAL = 20_000.0
 
@@ -34,7 +34,10 @@ def likely_unit(longest: float) -> int:
     nearest to the size of a building."""
     if longest <= 0.0:
         return 4
-    return min((6, 5, 4), key=lambda unit: abs(math.log(longest * SIZES[unit][0] / USUAL)))
+    return min(
+        (6, 5, 4),
+        key=lambda unit: abs(math.log(longest * (unit_millimetres(unit) or 1.0) / USUAL)),
+    )
 
 
 class ScaleUnitDialog(QDialog):
@@ -61,13 +64,17 @@ class ScaleUnitDialog(QDialog):
             grid.addWidget(button, row, 0)
             if max(size) > 0.0:
                 across, up = (format_number(round(side, 2)) for side in size)
-                short = SIZES[unit][1]
+                short = SHORT[unit]
                 shown = tr("The model is {size}", size=f"{across} x {up} {short}")
                 grid.addWidget(QLabel(shown, self), row, 1)
         grid.setColumnStretch(1, 1)
         layout.addLayout(grid)
         note = QLabel(
-            tr("It is kept with the drawing, for its layouts only: its units do not change."), self
+            tr(
+                "It is kept with the drawing, for its scales, hatches and new layouts: "
+                "its units do not change."
+            ),
+            self,
         )
         note.setWordWrap(True)
         layout.addWidget(note)

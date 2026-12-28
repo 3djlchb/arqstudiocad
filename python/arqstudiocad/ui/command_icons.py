@@ -143,6 +143,8 @@ _OTHER_ICONS = {
     "LAYOUTNEW": ("icons_layouts", "layout-new"),
     "LAYOUT T": ("icons_layouts", "layout-template"),
     "PAGESETUP": ("icons_layouts", "layout-page"),
+    "ASPLOTTED": ("icons_layouts", "layout-plotted"),
+    "STYLESMANAGER": ("icons_layouts", "layout-plot-styles"),
     "MVIEW": ("icons_layouts", "viewport-rectangular"),
     "MVIEW NE": ("icons_layouts", "viewport-new"),
     "MVIEW P": ("icons_layouts", "viewport-polygonal"),
@@ -161,6 +163,11 @@ _OTHER_ICONS = {
     "PALETTES": ("icons_view", "active-palettes"),
     # Manage: Drawing and Interface.
     "UNITS": ("icons_manage", "units"),
+    "SCALELISTEDIT": ("icons_manage", "scale-list"),
+    # Annotate: Annotation Scaling (ADR 0073 D6).
+    "AIOBJECTSCALEADD": ("icons_annotate", "object-scale-add"),
+    "AIOBJECTSCALEREMOVE": ("icons_annotate", "object-scale-remove"),
+    "OBJECTSCALE": ("icons_annotate", "object-scales"),
     "RIBBONTABS": ("icons_manage", "ribbon-tab-order"),
     # Interface Settings (ADR 0055) and its pages' commands, their own
     # drawings (maintainer, 2026-12-14, proposal A of each).
@@ -373,6 +380,7 @@ _DRAFTING_ICONS = {
     "DYN": "dynamic-input-18.svg",
     "LWT": "lineweight-18.svg",
     "TRANSPARENCY": "transparency-18.svg",
+    "ANNOALL": "annotations-18.svg",
 }
 #: The icons' sides: small buttons, menus and classic toolbars; large ribbon
 #: buttons (Open CAD Studio's ``SMALL_ICON`` and ``LARGE_ICON``).

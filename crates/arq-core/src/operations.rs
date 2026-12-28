@@ -1198,7 +1198,7 @@ impl CadDocument {
     /// HATCHEDIT: hatch `id` fills `areas` from now on; one undo step, or
     /// none when it does already.
     pub fn change_hatch_area(&mut self, id: EntityId, areas: &[FoundArea]) -> CadResult<ChangeSet> {
-        self.edit_entities("HATCHEDIT", &[id], |doc, _| {
+        self.edit_entity("HATCHEDIT", id, |doc| {
             doc.change_hatch_area(id, areas)?;
             Ok(())
         })
@@ -1539,7 +1539,7 @@ impl CadDocument {
         vertex_index: usize,
         point: Point2,
     ) -> CadResult<ChangeSet> {
-        self.edit_entities("GRIP", &[id], |doc, _| {
+        self.edit_entity("GRIP", id, |doc| {
             Ok(doc.set_polyline_vertex(id, vertex_index, point)?)
         })
     }
@@ -1567,7 +1567,7 @@ impl CadDocument {
         index: usize,
         point: Point2,
     ) -> CadResult<ChangeSet> {
-        self.edit_entities("GRIP", &[id], |doc, _| {
+        self.edit_entity("GRIP", id, |doc| {
             Ok(doc.set_dimension_grip(id, index, point)?)
         })
     }
@@ -1581,8 +1581,7 @@ impl CadDocument {
         point: Point2,
     ) -> CadResult<Vec<arq_document::Shape>> {
         let doc = self.document();
-        let entity = doc.entity(id).ok_or(CadError::EntityNotFound(id))?;
-        check_unlocked(doc, &entity)?;
+        check_editable(doc, id)?;
         Ok(doc.dimension_grip_shapes(id, index, point)?)
     }
 
@@ -1594,9 +1593,11 @@ impl CadDocument {
         index: usize,
         point: Point2,
     ) -> CadResult<ChangeSet> {
-        self.edit_entities("GRIP", &[id], |doc, _| {
-            Ok(doc.set_spline_point(id, index, point)?)
-        })
+        self.edit_entity(
+            "GRIP",
+            id,
+            |doc| Ok(doc.set_spline_point(id, index, point)?),
+        )
     }
 
     /// Explodes selected block references into their transformed contents,
@@ -1682,6 +1683,21 @@ impl CadDocument {
                 edit(doc, &e)?;
             }
             Ok(())
+        })?;
+        Ok(summary)
+    }
+
+    /// `edit` of entity `id` alone, unless it is on a locked layer, as one
+    /// undo step named `name`.
+    fn edit_entity(
+        &mut self,
+        name: &str,
+        id: EntityId,
+        edit: impl FnOnce(&mut Document) -> CadResult<()>,
+    ) -> CadResult<ChangeSet> {
+        let ((), summary) = self.transact(name, |doc| {
+            check_editable(doc, id)?;
+            edit(doc)
         })?;
         Ok(summary)
     }
@@ -1844,7 +1860,7 @@ impl CadDocument {
         texts: &[(usize, usize, String)],
         add_row: bool,
     ) -> CadResult<ChangeSet> {
-        self.edit_entities("TABLEDIT", &[id], |doc, _| {
+        self.edit_entity("TABLEDIT", id, |doc| {
             doc.set_table_cells(id, texts, add_row)?;
             Ok(())
         })
@@ -1853,7 +1869,7 @@ impl CadDocument {
     /// Changes a table's rows, columns or cells (ADR 0069 D5): one undo step,
     /// or none when nothing changes.
     pub fn edit_table(&mut self, id: EntityId, edit: &TableEdit) -> CadResult<ChangeSet> {
-        self.edit_entities("TABLEDIT", &[id], |doc, _| {
+        self.edit_entity("TABLEDIT", id, |doc| {
             doc.edit_table(id, edit)?;
             Ok(())
         })
@@ -1867,7 +1883,7 @@ impl CadDocument {
         index: usize,
         point: Point2,
     ) -> CadResult<ChangeSet> {
-        self.edit_entities("GRIP", &[id], |doc, _| {
+        self.edit_entity("GRIP", id, |doc| {
             doc.set_table_grip(id, index, point)?;
             Ok(())
         })
@@ -1882,8 +1898,7 @@ impl CadDocument {
         point: Point2,
     ) -> CadResult<Vec<[Point2; 2]>> {
         let doc = self.document();
-        let entity = doc.entity(id).ok_or(CadError::EntityNotFound(id))?;
-        check_unlocked(doc, &entity)?;
+        check_editable(doc, id)?;
         Ok(doc.table_grip_lines(id, index, point)?)
     }
 
@@ -2119,7 +2134,7 @@ fn stretch_regions(
 }
 
 /// `ids` without repeats, in first-seen order.
-fn distinct(ids: &[EntityId]) -> Vec<EntityId> {
+pub(crate) fn distinct(ids: &[EntityId]) -> Vec<EntityId> {
     let mut seen = std::collections::HashSet::new();
     ids.iter().copied().filter(|id| seen.insert(*id)).collect()
 }
@@ -2433,15 +2448,26 @@ fn by_height(pieces: &[Piece], tol: Tolerance) -> Vec<Vec<Piece>> {
     levels
 }
 
-fn check_unlocked(doc: &Document, e: &Entity) -> CadResult<()> {
+pub(crate) fn check_unlocked(doc: &Document, e: &Entity) -> CadResult<()> {
+    check_layer_unlocked(doc, e.id(), e.layer())
+}
+
+/// An error unless entity `id` exists and is not on a locked layer. Only its
+/// style is read: a table's or a dimension's box is known only by drawing
+/// all it holds.
+fn check_editable(doc: &Document, id: EntityId) -> CadResult<()> {
+    let style = doc.entity_style(id).ok_or(CadError::EntityNotFound(id))?;
+    check_layer_unlocked(doc, id, style.layer)
+}
+
+/// An error if entity `id` is on `layer` and this is locked.
+fn check_layer_unlocked(doc: &Document, id: EntityId, layer: &str) -> CadResult<()> {
     if doc
-        .layer_by_name_uncounted(e.layer())
+        .layer_by_name_uncounted(layer)
         .is_some_and(|l| l.is_locked())
     {
         return Err(CadError::InvalidOperation(format!(
-            "entity {} is on locked layer {}",
-            e.id(),
-            e.layer()
+            "entity {id} is on locked layer {layer}"
         )));
     }
     Ok(())

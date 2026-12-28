@@ -359,7 +359,7 @@ def test_the_format_menu_follows_insert(window: MainWindow) -> None:
     names.pop(1)
     styles = ["STYLE", "DIMSTYLE", "TABLESTYLE"]
     assert names[:7] == ["LAYER", "LINETYPE", *styles, "HATCHPATTERNS", "RENAME"]
-    assert names[7:] == ["", "PTYPE", "UNITS"]
+    assert names[7:] == ["", "PTYPE", "UNITS", "SCALELISTEDIT"]
     assert actions[8].isSeparator()
     assert window.command_actions["UNITS"].text() == "&Units…"
 
@@ -374,9 +374,11 @@ def test_file_offers_the_drawing_utilities(window: MainWindow) -> None:
 def test_the_manage_tab_has_a_drawing_group(window: MainWindow) -> None:
     groups = {g.group.name: g for g in ribbon_groups(window)}
     drawing = groups["drawing"]
-    assert drawing.group.commands == ("UNITS",) and "UNITS" in drawing.group.large
-    (button,) = drawing.buttons
-    assert button.defaultAction() is window.command_actions["UNITS"]
+    assert drawing.group.commands == ("UNITS", "SCALELISTEDIT")
+    assert drawing.group.large == {"UNITS"}
+    assert [button.defaultAction() for button in drawing.buttons] == [
+        window.command_actions[name] for name in drawing.group.commands
+    ]
 
 
 def test_the_manage_tab_has_interface_then_drawing() -> None:

@@ -1031,6 +1031,27 @@ fn viewports_are_made_and_changed_in_a_step() {
 }
 
 #[test]
+fn the_list_of_scales_is_undone() {
+    let mut cad = CadDocument::new();
+    let before = cad.document().scale_list();
+    let mut rows = cad.document().usual_scale_rows();
+    rows.truncate(3);
+    cad.set_scale_list(&rows).unwrap();
+    assert_eq!(cad.undo_name(), Some("SCALELISTEDIT"));
+    let after = cad.document().scale_list();
+    assert_eq!(after.scales.len(), 3);
+    cad.undo().unwrap();
+    assert_eq!(cad.document().scale_list(), before);
+    cad.redo().unwrap();
+    assert_eq!(cad.document().scale_list(), after);
+    // Refused, it is no step.
+    rows.push(rows[0].clone());
+    assert!(cad.set_scale_list(&rows).is_err());
+    assert_eq!(cad.document().scale_list(), after);
+    assert_eq!(cad.undo_names().len(), 1);
+}
+
+#[test]
 fn the_unit_of_the_scales_is_undone() {
     let mut cad = CadDocument::new();
     cad.set_scale_unit(Some(6)).unwrap();
@@ -1039,6 +1060,16 @@ fn the_unit_of_the_scales_is_undone() {
     assert_eq!(cad.document().scale_unit(), None);
     cad.redo().unwrap();
     assert_eq!(cad.document().scale_unit(), Some(6));
+    // Choosing the units replaces it, in the same step: undone, it is back.
+    let mut units = cad.document().units();
+    units.insertion_units = 5;
+    cad.set_units(units).unwrap();
+    assert_eq!(cad.document().model_unit(), Some(10.0));
+    cad.undo().unwrap();
+    assert_eq!(cad.document().scale_unit(), Some(6));
+    assert_eq!(cad.document().model_unit(), Some(1000.0));
+    cad.redo().unwrap();
+    assert_eq!(cad.document().model_unit(), Some(10.0));
 }
 
 fn layout_names(cad: &CadDocument) -> Vec<String> {
@@ -1127,4 +1158,27 @@ fn the_objects_of_a_layout_undone_are_found_no_more() {
     cad.redo().unwrap();
     assert_eq!(cad.document().space_in_front(), Space::Layout(copy.id));
     assert_eq!(cad.pick(p(60.0, 50.0), 0.5).unwrap(), found);
+}
+
+#[test]
+fn a_plot_style_table_for_every_layout_is_one_undo_step() {
+    let mut cad = CadDocument::new();
+    cad.add_layout("A-02", None).unwrap();
+    let ids: Vec<_> = cad.document().layouts().iter().map(|l| l.id).collect();
+    let named = |cad: &CadDocument| {
+        let layouts = cad.document().layouts().into_iter();
+        layouts
+            .map(|l| (l.page.plot_styles, l.page.plot_styles_shown))
+            .collect::<Vec<_>>()
+    };
+    let before = named(&cad);
+    let changes = cad.set_plot_styles(&ids, "monochrome.ctb").unwrap();
+    assert!(changes.document_changed());
+    cad.show_plot_styles(ids[0], true).unwrap();
+    let after = named(&cad);
+    assert!(after.iter().all(|(name, _)| name == "monochrome.ctb"));
+    assert!(after[0].1 && !after[1].1);
+    cad.undo().unwrap();
+    cad.undo().unwrap();
+    assert_eq!(named(&cad), before);
 }

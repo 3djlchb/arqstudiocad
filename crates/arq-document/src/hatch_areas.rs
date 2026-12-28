@@ -203,7 +203,7 @@ pub(crate) struct TextBox {
 pub(crate) struct Sides {
     /// Chains of runs, each at its height, and of which object.
     pub(crate) chains: Vec<(f64, Vec<Run>, EntityId)>,
-    ellipses: Vec<Ellipse>,
+    pub(crate) ellipses: Vec<Ellipse>,
     pub(crate) texts: Vec<TextBox>,
 }
 

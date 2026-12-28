@@ -23,6 +23,7 @@ from arqstudiocad.commands import (
     Option,
     Prompt,
 )
+from arqstudiocad.commands.annotation_scales import ANNOTATION_SCALE_COMMANDS
 from arqstudiocad.commands.arraying import ARRAY_COMMAND, PATH_ARRAY_COMMAND, POLAR_ARRAY_COMMAND
 from arqstudiocad.commands.blocks import BLOCK_COMMANDS, close_block_editor, save_block
 from arqstudiocad.commands.boundary import BOUNDARY_COMMANDS
@@ -50,7 +51,11 @@ from arqstudiocad.commands.layers import LAYER_COMMANDS
 from arqstudiocad.commands.layouts import LAYOUT_COMMANDS
 from arqstudiocad.commands.matchprop import MATCHPROP_COMMAND
 from arqstudiocad.commands.modify import MODIFY_COMMANDS
+from arqstudiocad.commands.object_scales import OBJECT_SCALE_COMMANDS
+from arqstudiocad.commands.plot_command import PLOT_COMMANDS
+from arqstudiocad.commands.plot_styles import PLOT_STYLE_COMMANDS
 from arqstudiocad.commands.points import POINT_COMMANDS, multiple_command
+from arqstudiocad.commands.scales import SCALE_COMMANDS
 from arqstudiocad.commands.solids import SOLID_COMMANDS
 from arqstudiocad.commands.spline import SPLINE_COMMAND
 from arqstudiocad.commands.stretch import STRETCH_COMMAND
@@ -644,9 +649,14 @@ def builtin_registry() -> CommandRegistry:
             *VIEWPORT_COMMANDS,
             *VIEWPORT_LAYER_COMMANDS,
             *LAYOUT_COMMANDS,
+            *PLOT_STYLE_COMMANDS,
+            *PLOT_COMMANDS,
             *DYNAMIC_INPUT_COMMANDS,
             *GRID_COMMANDS,
             *UNITS_COMMANDS,
+            *SCALE_COMMANDS,
+            *ANNOTATION_SCALE_COMMANDS,
+            *OBJECT_SCALE_COMMANDS,
             *POINT_COMMANDS,
             *BOUNDARY_COMMANDS,
             *HATCH_COMMANDS,

@@ -3793,6 +3793,37 @@ fn cells_written_together_are_one_undo_step() {
 }
 
 #[test]
+fn editing_one_entity_names_the_missing_and_the_locked() {
+    let mut cad = CadDocument::new();
+    let (line, _) = cad.add_line(p(0.0, 0.0), p(1.0, 0.0)).unwrap();
+    let layer = cad.document().current_layer().id();
+    cad.set_layer_locked(layer, true).unwrap();
+    let missing = line + 1_000;
+    let edits: [fn(&mut CadDocument, EntityId) -> CadError; 8] = [
+        |cad, id| cad.change_hatch_area(id, &[]).unwrap_err(),
+        |cad, id| cad.set_polyline_vertex(id, 0, p(5.0, 5.0)).unwrap_err(),
+        |cad, id| cad.set_dimension_grip(id, 0, p(5.0, 5.0)).unwrap_err(),
+        |cad, id| cad.dimension_grip_preview(id, 0, p(5.0, 5.0)).unwrap_err(),
+        |cad, id| cad.set_spline_point(id, 0, p(5.0, 5.0)).unwrap_err(),
+        |cad, id| cad.set_table_cells(id, &[], false).unwrap_err(),
+        |cad, id| cad.set_table_grip(id, 0, p(5.0, 5.0)).unwrap_err(),
+        |cad, id| cad.table_grip_preview(id, 0, p(5.0, 5.0)).unwrap_err(),
+    ];
+    for (i, edit) in edits.iter().enumerate() {
+        let error = edit(&mut cad, missing);
+        assert!(
+            matches!(error, CadError::EntityNotFound(id) if id == missing),
+            "{i}: {error}"
+        );
+        let error = edit(&mut cad, line).to_string();
+        assert!(
+            error.contains(&format!("entity {line} is on locked layer 0")),
+            "{i}: {error}"
+        );
+    }
+}
+
+#[test]
 fn a_table_edited_is_one_undo_step() {
     let mut cad = CadDocument::new();
     let spec = TableSpec {

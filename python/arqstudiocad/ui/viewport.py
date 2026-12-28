@@ -132,6 +132,7 @@ from arqstudiocad.core import (
     CadError,
     CadGridSnap,
     CadGrip,
+    CadPlotStyles,
     CadRectangle,
     CadSnap,
     CadSpline,
@@ -549,6 +550,7 @@ class Viewport(QWidget):
         viewport: int | None = None,
         layout: int | None = None,
         paper: GivenPaper | None = None,
+        plot_styles: Callable[[CadDocument, int], CadPlotStyles | None] | None = None,
     ) -> None:
         super().__init__(parent)
         self.document = document
@@ -567,7 +569,11 @@ class Viewport(QWidget):
         #: one of several (ADR 0052 D4).
         self._current = True
         self._framed = False
-        self.view = CadView(document, 1, 1, viewport, layout, paper)
+        #: Finds the plot style table a sheet is seen with, None for the
+        #: drawing's own colors (ADR 0074 D4), and the one found last.
+        self._plot_styles = plot_styles
+        self._table = self._find_table()
+        self.view = CadView(document, 1, 1, viewport, layout, paper, self._table)
         #: Behind the model seen through a viewport maximized, its tab's
         #: color; and whether one is (ADR 0072 D4).
         self._model_background = self.view.background
@@ -1228,6 +1234,19 @@ class Viewport(QWidget):
         self.view.set_desk(background, PAPER_COLOR, paper, margins)
         self._redraw()
 
+    def _find_table(self) -> CadPlotStyles | None:
+        if self.layout_id is None or self._plot_styles is None:
+            return None
+        return self._plot_styles(self.document, self.layout_id)
+
+    def follow_plot_styles(self) -> None:
+        """Follows a change of the user's plot style tables themselves; the
+        drawing's, :meth:`apply` follows."""
+        if not self.on_sheet or self._behind or self._find_table() == self._table:
+            return
+        self._behind = True
+        self.set_in_front(self._in_front)
+
     def set_in_front(self, on: bool) -> None:
         """Whether its tab is in front. Behind, a sheet leaves the changes of
         the drawing for when it comes back: each one costs the scenes of all
@@ -1235,7 +1254,8 @@ class Viewport(QWidget):
         self._in_front = on
         if on and self._behind:
             self._behind = False
-            self.view.rebuild()
+            self._table = self._find_table()
+            self.view.rebuild(self._table)
             self.view.set_linetype_glyphs(linetype_shape_glyphs(self.document))
             self._hover = None
             self._redraw()
@@ -1253,7 +1273,10 @@ class Viewport(QWidget):
         if not self._in_front:
             self._behind = True
             return
-        changed = changes is not self._told and self.view.update(changes)
+        changed = False
+        if changes is not self._told:
+            self._table = self._find_table()
+            changed = self.view.update(changes, self._table)
         self._follow_maximized()
         if (
             changes.document_changed
@@ -2270,6 +2293,13 @@ class Viewport(QWidget):
         changes."""
         if self.view.transparency != shown:
             self.view.transparency = shown
+            self._redraw()
+
+    def show_annotations(self) -> None:
+        """Draws the model's annotations and linetypes for the drawing's
+        current scale (ADR 0073 D5, D8); drawn again only when they are
+        seen otherwise."""
+        if self.document.is_open and self.view.show_annotations():
             self._redraw()
 
     def show_lineweights(self) -> None:

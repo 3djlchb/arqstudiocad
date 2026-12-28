@@ -12,7 +12,11 @@
 //! | `block_tables` | `CadBlockTable` |
 //! | `info` | `CadEntityInfo`, `CadLayerInfo` |
 //! | `changes` | `CadChangeSet`, `CadGroup` |
+//! | `scales` | `CadScaleList`, `CadScale` |
+//! | `annotation` | `CadAnnotations`, `CadAnnotationScale`: at which scale annotations are seen |
+//! | `object_scales` | `CadObjectScales`, `CadScalesChange`: the scales of the objects themselves |
 //! | `hatching` | hatch patterns: `.pat` files, tiles, the strokes inside a boundary |
+//! | `plot_styles` | `CadPlotStyles`: a plot style table, `.ctb` |
 //! | `view` | `CadView`: the document rendered on the CPU for the viewport |
 //!
 //! Two rules keep it safe across threads: never run Python code while a
@@ -21,6 +25,7 @@
 
 use pyo3::prelude::*;
 
+mod annotation;
 mod block_tables;
 mod changes;
 mod dimension_styles;
@@ -31,6 +36,10 @@ mod grid_snap;
 mod hatching;
 mod info;
 mod layouts;
+mod object_scales;
+mod plot_styles;
+mod plotting;
+mod scales;
 mod table_styles;
 mod text_styles;
 mod units;
@@ -52,6 +61,30 @@ fn table_functions() -> Vec<(&'static str, usize, Option<usize>)> {
     arq_core::table_functions().collect()
 }
 
+/// How many millimetres the unit INSUNITS numbers `code` is; None for 0, no
+/// unit, and for a number it does not have.
+#[pyfunction]
+fn unit_millimetres(code: i16) -> Option<f64> {
+    arq_core::unit_millimetres(code)
+}
+
+/// A usual scale as a drawing in the unit INSUNITS numbers `code` has it: its
+/// name, and how many units of the paper, in millimetres or inches, are how
+/// many of the drawing. None as `unit_millimetres`.
+#[pyfunction]
+fn sample_scale(code: i16) -> Option<(&'static str, f64, f64)> {
+    arq_core::sample_scale(code)
+}
+
+/// The usual scales as a drawing in the unit INSUNITS numbers `code` has
+/// them, as `sample_scale`; none for a code that is no unit.
+#[pyfunction]
+fn usual_scales_in(code: i16) -> Vec<(String, f64, f64)> {
+    let usual = arq_core::usual_scales_in(code);
+    let row = |r: arq_core::ScaleRow| (r.name, r.paper, r.drawing);
+    usual.into_iter().map(row).collect()
+}
+
 /// `text` in the built-in font, as segments `((x0, y0), (x1, y1))` whose
 /// capital letters are 1 high, starting at the origin on the baseline:
 /// what draws a complex linetype's text.
@@ -66,12 +99,20 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(set_writer, m)?)?;
     m.add_function(wrap_pyfunction!(table_functions, m)?)?;
     m.add_function(wrap_pyfunction!(text_strokes, m)?)?;
+    m.add_function(wrap_pyfunction!(unit_millimetres, m)?)?;
+    m.add_function(wrap_pyfunction!(sample_scale, m)?)?;
+    m.add_function(wrap_pyfunction!(usual_scales_in, m)?)?;
     errors::register(m)?;
     gpu::register(m)?;
     hatching::register(m)?;
     documents::register(m)?;
     info::register(m)?;
     layouts::register(m)?;
+    plot_styles::register(m)?;
+    plotting::register(m)?;
+    scales::register(m)?;
+    annotation::register(m)?;
+    object_scales::register(m)?;
     grid_snap::register(m)?;
     units::register(m)?;
     text_styles::register(m)?;

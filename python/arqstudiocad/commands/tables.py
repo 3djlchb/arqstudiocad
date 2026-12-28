@@ -24,9 +24,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from arqstudiocad.block_table_setup import blocks_in, swapped, table_rows
 from arqstudiocad.block_tables import PICTURE, TEMPLATES, TEXT, template_table
-from arqstudiocad.budget_export import ExcelUnavailableError
 from arqstudiocad.commands import (
     Background,
     Command,
@@ -41,7 +39,6 @@ from arqstudiocad.events import Drag
 from arqstudiocad.i18n import tr
 from arqstudiocad.points import NO_SNAP
 from arqstudiocad.table_designs import USUAL
-from arqstudiocad.table_export import SUFFIXES, export_table, table_name
 from arqstudiocad.tables import MOST_COLUMNS, MOST_ROWS, Point, TableDialogState, TableShape
 
 COLUMNS = "TABLE_COLUMNS"
@@ -403,6 +400,9 @@ def _is_table(document: CadDocument, entity: int) -> bool:
 
 
 def _export(ctx: CommandContext, table: int) -> CommandScript:
+    from arqstudiocad.budget_export import ExcelUnavailableError
+    from arqstudiocad.table_export import SUFFIXES, export_table, table_name
+
     document = ctx.document()
     suggested = f"{Path(document.name).stem} - {table_name(document, table)}.xlsx"
     if ctx.ui is not None:
@@ -430,6 +430,7 @@ def block_of_row(table: int, block: str) -> Command:
     """BLOCKTABLE choosing another block for the row of ``block``, as a
     double click on its picture starts it. The table shows each one picked;
     the choice is one undo step, and none if it is cancelled."""
+    from arqstudiocad.block_table_setup import blocks_in, swapped, table_rows
 
     def run(ctx: CommandContext) -> CommandScript:
         yield from ()

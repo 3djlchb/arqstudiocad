@@ -36,7 +36,6 @@ from PySide6.QtGui import (
     QDragMoveEvent,
     QDropEvent,
     QFont,
-    QIcon,
     QPainter,
     QPaintEvent,
     QPen,
@@ -73,11 +72,11 @@ from arqstudiocad.ui.palette_layout import (
     FLOAT,
     LEFT,
     LOCATIONS,
-    PANEL_MODES,
     RIGHT,
     STACK,
     TAB,
     TOP,
+    Palette,
 )
 from arqstudiocad.ui.palette_preview import PalettePreview
 
@@ -107,18 +106,6 @@ def location_titles() -> dict[str, str]:
 def location_names() -> dict[str, str]:
     """The sides in full, as the buttons' tips and the sizes name them."""
     return {RIGHT: tr("Right"), LEFT: tr("Left"), TOP: tr("Top"), BOTTOM: tr("Bottom")}
-
-
-@dataclass(frozen=True)
-class Palette:
-    """A palette the dialog lists: its name (``layers``), its dock, its
-    icon for the current theme and the modes it may take."""
-
-    name: str
-    dock: QDockWidget
-    icon: Callable[[], QIcon]
-    modes: tuple[str, ...] = PANEL_MODES
-    locations: tuple[str, ...] = LOCATIONS
 
 
 @dataclass(frozen=True)

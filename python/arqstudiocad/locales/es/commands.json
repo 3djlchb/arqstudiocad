@@ -17,11 +17,20 @@
     "-EDITSOMB",
     "-EDITSOMBREADO"
   ],
+  "-OBJECTSCALE": [
+    "-ESCALAOBJETO"
+  ],
+  "-PLOT": [
+    "-TRAZAR"
+  ],
   "-PURGE": [
     "-LIMPIA"
   ],
   "-RENAME": [
     "-CAMBIANOM"
+  ],
+  "-SCALELISTEDIT": [
+    "-LISTAESCALAS"
   ],
   "-TABLE": [
     "-TABLA"
@@ -38,9 +47,12 @@
   "3DORBIT": [
     "3DORBITA"
   ],
+  "AIOBJECTSCALEADD": [],
+  "AIOBJECTSCALEREMOVE": [],
   "ALIASEDIT": [
     "EDITALIAS"
   ],
+  "ANNOALLVISIBLE": [],
   "ARC": [
     "ARCO"
   ],
@@ -54,6 +66,9 @@
     "MATRIZRECTANG",
     "MATRIZ",
     "-MATRIZ"
+  ],
+  "ASPLOTTED": [
+    "COMOSEIMPRIME"
   ],
   "BCLOSE": [
     "CERRARBLOQUE"
@@ -91,6 +106,7 @@
   "BUDGETEXPORT": [
     "EXPORTARPRESUPUESTO"
   ],
+  "CANNOSCALE": [],
   "CHAMFER": [
     "CHAFLAN"
   ],
@@ -290,6 +306,7 @@
   "MOVE": [
     "DESPLAZA"
   ],
+  "MSLTSCALE": [],
   "MSPACE": [
     "ESPACIOM",
     "EM"
@@ -305,6 +322,9 @@
   "NAVVCUBE": [],
   "NEW": [
     "NUEVO"
+  ],
+  "OBJECTSCALE": [
+    "ESCALAOBJETO"
   ],
   "OFFSET": [
     "EQDIST"
@@ -377,6 +397,9 @@
     "ESCALA",
     "ES"
   ],
+  "SCALELISTEDIT": [
+    "LISTAESCALAS"
+  ],
   "SELECTBLOCK": [
     "SELECBLOQUE"
   ],
@@ -395,6 +418,9 @@
   ],
   "STYLE": [
     "ESTILO"
+  ],
+  "STYLESMANAGER": [
+    "ADMINESTILOS"
   ],
   "SUBTRACT": [
     "DIFERENCIA"

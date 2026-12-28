@@ -102,6 +102,7 @@ dependencies = [
  "acadrust",
  "arq-geometry",
  "arq-kernel",
+ "flate2",
  "proptest",
  "tempfile",
 ]
@@ -121,11 +122,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "arq-plot"
+version = "0.1.0"
+dependencies = [
+ "arq-core",
+ "arq-document",
+ "arq-geometry",
+ "arq-render",
+ "flate2",
+ "pdf-writer",
+]
+
+[[package]]
 name = "arq-python"
 version = "0.1.0"
 dependencies = [
  "arq-core",
  "arq-geometry",
+ "arq-plot",
  "arq-render",
  "pyo3",
 ]
@@ -1107,6 +1121,18 @@ dependencies = [
  "redox_syscall",
  "smallvec",
  "windows-link",
+]
+
+[[package]]
+name = "pdf-writer"
+version = "0.16.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4ebae694e2aa3805ba367e04697e9b41ebe8954ef86ae32b69534f4829899f3d"
+dependencies = [
+ "bitflags",
+ "itoa",
+ "memchr",
+ "ryu",
 ]
 
 [[package]]

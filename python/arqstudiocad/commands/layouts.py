@@ -50,7 +50,7 @@ type Asking[T] = Generator[Prompt | Background, Any, T]
 
 def layout(ctx: CommandContext) -> CommandScript:
     """LAYOUT, with AutoCAD's options."""
-    document = _drawing(ctx)
+    document = drawing_of(ctx)
     options = [
         Option("C", tr("Copy")),
         Option("D", tr("Delete")),
@@ -78,7 +78,7 @@ def layout(ctx: CommandContext) -> CommandScript:
         yield from _with_one(ctx, document, answer)
 
 
-def _drawing(ctx: CommandContext) -> CadDocument:
+def drawing_of(ctx: CommandContext) -> CadDocument:
     document = ctx.document()
     if ctx.session.block_editor_of(document) is not None:
         raise CommandCancelledError(tr("A block has no layouts."))
@@ -94,7 +94,7 @@ def _with_one(ctx: CommandContext, document: CadDocument, answer: str) -> Comman
         "S": tr("Enter layout to make current"),
         "SA": tr("Enter layout to save as template"),
     }
-    chosen = yield from _which(ctx, document, asked[answer])
+    chosen = yield from which_layout(ctx, document, asked[answer])
     if answer == "C":
         message = tr("Enter name for new layout")
         name = yield from _new_name(ctx, document, message, free_name(document, chosen.name))
@@ -111,7 +111,7 @@ def _with_one(ctx: CommandContext, document: CadDocument, answer: str) -> Comman
         yield from save_layout(ctx, document, chosen)
 
 
-def _which(ctx: CommandContext, document: CadDocument, message: str) -> Asking[CadLayout]:
+def which_layout(ctx: CommandContext, document: CadDocument, message: str) -> Asking[CadLayout]:
     front = front_layout(document) or document.layouts[0]
     while True:
         typed = yield ctx.ask(message, default=front.name)
@@ -142,7 +142,7 @@ def _new_name(
 
 def new_layout(ctx: CommandContext) -> CommandScript:
     """LAYOUTNEW: one more layout at once, named after the others."""
-    document = _drawing(ctx)
+    document = drawing_of(ctx)
     yield from make_layout(ctx, document, next_name(document))
 
 
@@ -251,7 +251,7 @@ def from_template(ctx: CommandContext) -> CommandScript:
     """Layouts of ours, with their title block (D7), or of another drawing:
     their paper, their viewports and what is drawn on them. The last drawing
     used is offered first."""
-    document = _drawing(ctx)
+    document = drawing_of(ctx)
     ours = sheet_template(current_language())
     path: Path = ctx.remembered.get(TEMPLATE, ours)
     if not path.is_file():
@@ -305,7 +305,7 @@ def _chosen(ctx: CommandContext, source: CadDocument) -> Asking[ChosenLayouts]:
     if ctx.ui is None:
         for each in source.layouts:
             ctx.message(each.name)
-        return [(yield from _which(ctx, source, tr("Enter layout name"))).id]
+        return [(yield from which_layout(ctx, source, tr("Enter layout name"))).id]
     paper = ctx.layout_paper()
 
     def draw() -> dict[int, Picture]:
@@ -397,14 +397,14 @@ def save_layout(ctx: CommandContext, document: CadDocument, chosen: CadLayout) -
 def pagesetup(ctx: CommandContext) -> CommandScript:
     """PAGESETUP: the paper of the layout in front, which changes behind the
     window as it is chosen; Cancel leaves it as it was."""
-    document = _drawing(ctx)
+    document = drawing_of(ctx)
     sheet = front_layout(document)
     if sheet is None:
         raise CommandCancelledError(tr("Only a layout has a page: choose its tab."))
     if document.entered_viewport is not None:
         ctx.session.enter_viewport(document, None)
     if ctx.ui is None:
-        size = yield from _typed_page(ctx, sheet)
+        size = yield from typed_page(ctx, sheet)
         ctx.session.edit(document, lambda d: d.set_page(sheet.id, size, sheet.margins))
     else:
         control = ctx.ui.view(document)
@@ -433,7 +433,7 @@ def pagesetup(ctx: CommandContext) -> CommandScript:
         ctx.message(tr("Page: {page}.", page=page_text(now.paper_size)))
 
 
-def _typed_page(ctx: CommandContext, sheet: CadLayout) -> Asking[tuple[float, float]]:
+def typed_page(ctx: CommandContext, sheet: CadLayout) -> Asking[tuple[float, float]]:
     """A paper by its name or its size, and which way it lies."""
     now = sheet.paper_size or ctx.layout_paper()[0]
     default = paper_name(now) or f"{now[0]:g}x{now[1]:g}"
@@ -472,8 +472,11 @@ __all__ = [
     "LAYOUT_COMMANDS",
     "copy_layout",
     "delete_layout",
+    "drawing_of",
     "duplicate_layout",
     "from_template",
     "move_layout",
     "rename_layout",
+    "typed_page",
+    "which_layout",
 ]

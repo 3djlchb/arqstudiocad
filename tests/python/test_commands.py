@@ -43,6 +43,7 @@ from arqstudiocad.core import (
     CadError,
     CadHatchLook,
     CadLayout,
+    CadObjectScales,
     CadUnits,
     LossyConversionError,
     SaveNotVerifiedError,
@@ -65,7 +66,9 @@ from arqstudiocad.events import (
 from arqstudiocad.hatch_patterns import HatchPattern
 from arqstudiocad.hatch_settings import Filling
 from arqstudiocad.layout_making import ChosenLayouts, GivenPaper, Picture
+from arqstudiocad.object_scales import ObjectScalesEdit
 from arqstudiocad.pattern_drafts import PatternDraft
+from arqstudiocad.scale_lists import ScaleListEdit
 from arqstudiocad.session import Session
 from arqstudiocad.tables import TableDialogState
 
@@ -217,6 +220,9 @@ class FakeUi:
         self.asked.append(f"export {suggested}")
         return None
 
+    def choose_plot_style_files(self) -> list[Path]:
+        return []
+
     def choose_table_export_path(self, suggested: str) -> Path | None:
         self.asked.append(f"export table {suggested}")
         return None
@@ -344,6 +350,14 @@ class FakeUi:
     def ask_scale_unit(self, document: CadDocument) -> int | Literal["units"] | None:
         self.asked.append("scale unit")
         return self.scale_unit_answer
+
+    def edit_scale_list(self, document: CadDocument) -> ScaleListEdit | None:
+        return None
+
+    def edit_object_scales(
+        self, document: CadDocument, held: CadObjectScales
+    ) -> ObjectScalesEdit | None:
+        return None
 
     def choose_match_settings(self, chosen: frozenset[str]) -> frozenset[str] | None:
         return None

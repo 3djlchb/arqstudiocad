@@ -76,6 +76,45 @@ impl CadLayout {
         &self.0.page.plot_styles
     }
 
+    /// Whether the sheet is seen with that table while working on it, as it
+    /// will be plotted.
+    #[getter]
+    fn plot_styles_shown(&self) -> bool {
+        self.0.page.plot_styles_shown
+    }
+
+    /// Whether it is plotted with that table.
+    #[getter]
+    fn plots_styles(&self) -> bool {
+        self.0.page.options.plot_styles
+    }
+
+    /// Whether its lines are plotted as wide as their lineweights.
+    #[getter]
+    fn plots_lineweights(&self) -> bool {
+        self.0.page.options.lineweights
+    }
+
+    /// Whether the lineweights are reduced with the sheet.
+    #[getter]
+    fn scales_lineweights(&self) -> bool {
+        self.0.page.options.scale_lineweights
+    }
+
+    /// Whether what is translucent is plotted so; `None` when its page does
+    /// not say.
+    #[getter]
+    fn plots_transparency(&self) -> Option<bool> {
+        self.0.page.options.transparency
+    }
+
+    /// Whether the paper's own objects are plotted over what the viewports
+    /// show, else under it.
+    #[getter]
+    fn paper_on_top(&self) -> bool {
+        self.0.page.options.paper_on_top
+    }
+
     fn __repr__(&self) -> String {
         format!("CadLayout(id={}, name={:?})", self.0.id, self.0.name)
     }

@@ -415,9 +415,9 @@ class Spied:
     def __getattr__(self, name: str) -> Any:
         return getattr(self._view, name)
 
-    def update(self, changes: Any) -> bool:
+    def update(self, changes: Any, *rest: Any) -> bool:
         self.updates += 1
-        return bool(self._view.update(changes))
+        return bool(self._view.update(changes, *rest))
 
 
 def test_what_the_view_already_shows_is_not_read_again(qtbot: QtBot, tmp_path: Path) -> None:

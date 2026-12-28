@@ -37,7 +37,6 @@ from arqstudiocad.tool_palettes import (
 )
 from arqstudiocad.ui.block_drag import BLOCK_MIME, dragged_block, dragged_block_source
 from arqstudiocad.ui.command_icons import command_icon, mark_icon
-from arqstudiocad.ui.custom_palettes_page import CustomHooks, CustomPalettesPage
 from arqstudiocad.ui.tool_drag import (
     COMMAND_MIME,
     ENTITIES_MIME,
@@ -50,6 +49,7 @@ from arqstudiocad.ui.tool_palette_view import ToolPaletteDock, command_of_tool, 
 from arqstudiocad.workspaces import group_commands
 
 if TYPE_CHECKING:
+    from arqstudiocad.ui.custom_palettes_page import CustomPalettesPage
     from arqstudiocad.ui.hatch_tool_form import FormHooks
     from arqstudiocad.ui.main_window import MainWindow
 
@@ -429,6 +429,8 @@ class CustomPalettes:
     def page(
         self, changed: Callable[[int | None], None], show_group: Callable[[int], None]
     ) -> CustomPalettesPage:
+        from arqstudiocad.ui.custom_palettes_page import CustomHooks, CustomPalettesPage
+
         return CustomPalettesPage(
             CustomHooks(
                 lambda: self.model,
