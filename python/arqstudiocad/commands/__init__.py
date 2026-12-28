@@ -32,6 +32,7 @@ from arqstudiocad.core import (
     CadDocument,
     CadError,
     CadLayout,
+    CadObjectScales,
     CadUnits,
 )
 from arqstudiocad.currencies import CurrencyRegister
@@ -54,6 +55,7 @@ from arqstudiocad.i18n import (
     tr,
 )
 from arqstudiocad.layout_making import DEFAULT_PAPER, ChosenLayouts, GivenPaper, Picture
+from arqstudiocad.object_scales import ObjectScalesEdit
 from arqstudiocad.plot_styles import PlotStyleLibrary
 from arqstudiocad.points import (
     SPATIAL_SNAPS,
@@ -650,6 +652,14 @@ class UiServices(Protocol):
     def edit_scale_list(self, document: CadDocument) -> ScaleListEdit | None:
         """The drawing's list of scales, edited in its dialog and not yet
         written (SCALELISTEDIT, ADR 0073 D2); None if it was cancelled."""
+        ...
+
+    def edit_object_scales(
+        self, document: CadDocument, held: CadObjectScales
+    ) -> ObjectScalesEdit | None:
+        """The scales of the annotations that have ``held``, edited in their
+        dialog and not yet written (OBJECTSCALE, ADR 0073 D6); None if it was
+        cancelled."""
         ...
 
     def choose_block(self, names: Sequence[str], title: str) -> str | None:
