@@ -1,7 +1,7 @@
 """The window of a drawing's layouts to bring to another (ADR 0072 D6): each
 with its picture, its name and its paper."""
 
-from collections.abc import Mapping
+from collections import deque
 from typing import Literal
 
 from PySide6.QtCore import QSize, Qt
@@ -19,14 +19,22 @@ from PySide6.QtWidgets import (
 
 from arqstudiocad.core import CadDocument
 from arqstudiocad.i18n import tr
-from arqstudiocad.layout_making import ChosenLayouts, Picture, is_included, page_text
+from arqstudiocad.layout_making import (
+    PICTURE,
+    ChosenLayouts,
+    DrawLayout,
+    Picture,
+    is_included,
+    page_text,
+)
 
 
 class TemplateDialog(QDialog):
-    """The layouts of ``source``; several may be chosen."""
+    """The layouts of ``source``; several may be chosen. Their pictures come
+    one after another while it is open, each asked of ``draw``."""
 
     def __init__(
-        self, source: CadDocument, pictures: Mapping[int, Picture], parent: QWidget | None = None
+        self, source: CadDocument, draw: DrawLayout, parent: QWidget | None = None
     ) -> None:
         super().__init__(parent)
         self.setObjectName("layout_template")
@@ -43,20 +51,21 @@ class TemplateDialog(QDialog):
         self.list.setSpacing(8)
         self.list.setWordWrap(True)
         self.list.setAccessibleName(tr("Layouts"))
+        # Its place is kept, so nothing moves when a picture comes.
+        self.list.setIconSize(QSize(*PICTURE))
+        empty = QPixmap(*PICTURE)
+        empty.fill(Qt.GlobalColor.transparent)
+        self._draw = draw
+        self._undrawn: deque[QListWidgetItem] = deque()
         for layout in source.layouts:
             size = layout.paper_size
             page = tr("without a paper") if size is None else page_text(size)
             item = QListWidgetItem(f"{layout.name}\n{page}")
             item.setTextAlignment(Qt.AlignmentFlag.AlignHCenter)
             item.setData(Qt.ItemDataRole.UserRole, layout.id)
-            picture = pictures.get(layout.id)
-            if picture is not None:
-                width, height, pixels = picture
-                form = QImage.Format.Format_RGBA8888_Premultiplied
-                image = QImage(pixels, width, height, 4 * width, form).copy()
-                item.setIcon(QIcon(QPixmap.fromImage(image)))
-                self.list.setIconSize(QSize(width, height))
+            item.setIcon(QIcon(empty))
             self.list.addItem(item)
+            self._undrawn.append(item)
         self.list.setCurrentRow(0)
         self.list.itemSelectionChanged.connect(self._refresh)
         self.list.itemDoubleClicked.connect(lambda _item: self.accept())
@@ -81,6 +90,25 @@ class TemplateDialog(QDialog):
         rows.addWidget(buttons)
         self.resize(780, 640)
         self._refresh()
+        self.finished.connect(lambda _result: self._undrawn.clear())
+        self._draw_next()
+
+    def _draw_next(self) -> None:
+        """One at a time: once the window closes, no more are drawn."""
+        if self._undrawn:
+            item = self._undrawn[0]
+            self._draw(item.data(Qt.ItemDataRole.UserRole), self._show)
+
+    def _show(self, picture: Picture | None) -> None:
+        if not self._undrawn:
+            return  # closed meanwhile
+        item = self._undrawn.popleft()
+        if picture is not None:
+            width, height, pixels = picture
+            form = QImage.Format.Format_RGBA8888_Premultiplied
+            image = QImage(pixels, width, height, 4 * width, form).copy()
+            item.setIcon(QIcon(QPixmap.fromImage(image)))
+        self._draw_next()
 
     def _refresh(self) -> None:
         self.create_button.setEnabled(bool(self.list.selectedItems()))
@@ -99,8 +127,8 @@ class TemplateDialog(QDialog):
 
 
 def choose_layouts(
-    source: CadDocument, pictures: Mapping[int, Picture], parent: QWidget | None = None
+    source: CadDocument, draw: DrawLayout, parent: QWidget | None = None
 ) -> ChosenLayouts | None:
     """The layouts chosen, or whose instead; None if cancelled."""
-    dialog = TemplateDialog(source, pictures, parent)
+    dialog = TemplateDialog(source, draw, parent)
     return dialog.chosen if dialog.exec() == QDialog.DialogCode.Accepted else None

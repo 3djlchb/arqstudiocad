@@ -7,7 +7,7 @@ PAGESETUP (Spanish PREPPAGINA) gives one another paper, seen as it is chosen.
 
 Each is one undo step, whatever it makes."""
 
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from pathlib import Path
 from typing import Any
 
@@ -24,6 +24,7 @@ from arqstudiocad.commands.viewports import settle_unit
 from arqstudiocad.core import CadDocument, CadError, CadLayout
 from arqstudiocad.i18n import current_language, tr
 from arqstudiocad.layout_making import (
+    PICTURE,
     ChosenLayouts,
     GivenPaper,
     Picture,
@@ -40,8 +41,6 @@ from arqstudiocad.layout_making import (
 from arqstudiocad.layout_viewports import front_layout, printable, scale_text
 from arqstudiocad.paths import sheet_template
 
-#: The size of the pictures of a template's layouts, in pixels.
-PICTURE = (220, 160)
 #: Where the last template is remembered.
 TEMPLATE = "LAYOUTTEMPLATE"
 
@@ -308,11 +307,18 @@ def _chosen(ctx: CommandContext, source: CadDocument) -> Asking[ChosenLayouts]:
         return [(yield from _which(ctx, source, tr("Enter layout name"))).id]
     paper = ctx.layout_paper()
 
-    def draw() -> dict[int, Picture]:
-        return {each.id: layout_picture(source, each.id, paper, PICTURE) for each in source.layouts}
+    def draw(layout: int, show: Callable[[Picture | None], None]) -> None:
+        def picture() -> Picture:
+            return layout_picture(source, layout, paper, PICTURE)
 
-    pictures = yield ctx.background(draw, tr("Reading {name}…", name=source.name))
-    chosen = ctx.ui.choose_layouts(source, pictures)
+        if ctx.worker is None:
+            show(picture())
+        else:
+            ctx.worker.run(picture, lambda outcome: show(outcome.value))
+
+    # The window does not wait for them: those of a large drawing with many
+    # sheets take 2 s on the reference machine.
+    chosen = ctx.ui.choose_layouts(source, draw)
     if chosen is None:
         raise CommandCancelledError()
     return chosen

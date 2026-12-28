@@ -1,7 +1,7 @@
 """Interface services for tests: answers decided by the test, never a
 dialog (a modal dialog in a test would wait forever)."""
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Literal
@@ -28,7 +28,7 @@ from arqstudiocad.core import (
 from arqstudiocad.currencies import CurrencyRegister
 from arqstudiocad.hatch_patterns import HatchPattern
 from arqstudiocad.hatch_settings import Filling
-from arqstudiocad.layout_making import ChosenLayouts, GivenPaper, Picture
+from arqstudiocad.layout_making import ChosenLayouts, DrawLayout, GivenPaper
 from arqstudiocad.pattern_drafts import PatternDraft
 from arqstudiocad.scale_lists import ScaleListEdit
 from arqstudiocad.tables import TableDialogState
@@ -128,8 +128,8 @@ class QuietUi:
     #: What a unit of the model is, for the scales (None: cancelled).
     scale_unit_answer: int | Literal["units"] | None = None
     layout_template: Path | None = None
-    layouts_answer: Callable[[CadDocument, Mapping[int, Picture]], ChosenLayouts | None] = (
-        lambda _source, _pictures: None
+    layouts_answer: Callable[[CadDocument, DrawLayout], ChosenLayouts | None] = (
+        lambda _source, _draw: None
     )
     page_answer: Callable[[Callable[[GivenPaper], None]], bool] = lambda _show: False
     #: What the list of scales is left as (None: cancelled).
@@ -387,11 +387,9 @@ class QuietUi:
         self.asked.append("layout template")
         return self.layout_template
 
-    def choose_layouts(
-        self, source: CadDocument, pictures: Mapping[int, Picture]
-    ) -> ChosenLayouts | None:
+    def choose_layouts(self, source: CadDocument, draw: DrawLayout) -> ChosenLayouts | None:
         self.asked.append("layouts")
-        return self.layouts_answer(source, pictures)
+        return self.layouts_answer(source, draw)
 
     def set_page(
         self,
