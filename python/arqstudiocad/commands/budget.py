@@ -12,7 +12,6 @@ from typing import Any
 
 from arqstudiocad.block_codes import code_problem, held_data
 from arqstudiocad.budget import budget_of
-from arqstudiocad.budget_export import SUFFIXES, ExcelUnavailableError, export_budget
 from arqstudiocad.commands import (
     Command,
     CommandCancelledError,
@@ -309,6 +308,8 @@ def export_command(selection_only: bool) -> Command:
 def export_from(ctx: CommandContext, ids: Sequence[int] | None) -> CommandScript:
     """Writes the budget of references ``ids``, or of the whole drawing, to
     a file chosen in the Save dialog, or typed without an interface."""
+    from arqstudiocad.budget_export import SUFFIXES, ExcelUnavailableError, export_budget
+
     document = ctx.document()
     budget = budget_of(document, ids)
     if budget.empty:

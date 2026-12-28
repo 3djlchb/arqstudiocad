@@ -50,8 +50,7 @@ from arqstudiocad.ui.font_sections import font_families
 from arqstudiocad.ui.insert_table_dialog import kind_name
 from arqstudiocad.ui.layers_panel import LINEWEIGHTS, lineweight_label, quick_color_choices, swatch
 from arqstudiocad.ui.layout_paper import PAPERS
-from arqstudiocad.ui.linetype_manager_dialog import current_text
-from arqstudiocad.ui.linetype_preview import linetype_preview
+from arqstudiocad.ui.linetype_preview import current_text, linetype_preview
 from arqstudiocad.ui.list_samples import LINE_SAMPLE, layer_sample, lineweight_sample
 from arqstudiocad.ui.number_format import format_number
 from arqstudiocad.ui.page_dialog import BUTTONS as PAGE_BUTTONS
