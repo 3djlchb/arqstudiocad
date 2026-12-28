@@ -3,10 +3,17 @@
 from collections.abc import Sequence
 
 import pytest
-from PySide6.QtWidgets import QComboBox, QLineEdit, QTreeWidgetItem
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QComboBox, QLineEdit, QTreeWidget, QTreeWidgetItem
 from pytestqt.qtbot import QtBot
 
-from arqstudiocad.ui.property_grid import Choice, Property, PropertyGrid, Section
+from arqstudiocad.ui.property_grid import (
+    KEPT_ROWS,
+    Choice,
+    Property,
+    PropertyGrid,
+    Section,
+)
 
 COLORS = [Choice("Red", 1, (255, 0, 0)), Choice("Green", 3, (0, 255, 0))]
 
@@ -89,6 +96,79 @@ def test_other_rows_are_made_again(grid: PropertyGrid) -> None:
     assert not row(grid, 1, 0).flags() & row(grid, 1, 0).flags().ItemIsEditable
     grid.show_sections("None", [])
     assert grid.sections() == []
+
+
+def test_the_rows_of_a_kind_seen_before_come_back(grid: PropertyGrid) -> None:
+    said: list[object] = []
+    grid.property_edited.connect(lambda key, value: said.append((key, value)))
+    list_, tree = color(grid), grid.tree
+    grid.show_sections("Drawing", [Section("other", "Other", [("Name", "x")])])
+    assert grid.tree is not tree and not tree.isVisible() and grid.tree.isVisible()
+    assert grid.sections() == [("Other", [("Name", "x")])]
+    grid.show_sections("Two", rows("2", 3, note="b"))
+    assert grid.tree is tree and color(grid) is list_, "not made again"
+    assert grid.sections() == [
+        ("Plain", [("Kind", "b")]),
+        ("Own", [("Width", "2"), ("Color", "Green")]),
+    ]
+    assert said == [], "nobody chose anything"
+    list_.setCurrentIndex(0)
+    assert said == [("color", 1)]
+
+
+def test_the_first_rows_go_in_the_tree_there_is(qtbot: QtBot) -> None:
+    grid = PropertyGrid()
+    qtbot.addWidget(grid)
+    first = grid.tree
+    grid.show_sections("One", rows())
+    assert grid.tree is first and len(grid.findChildren(QTreeWidget)) == 1
+
+
+def test_what_was_typed_is_not_given_to_the_next_kind(grid: PropertyGrid) -> None:
+    said: list[object] = []
+    grid.property_edited.connect(lambda key, value: said.append((key, value)))
+    list_ = color(grid)
+    list_.setFocus()
+    list_.setEditText("no color")
+    grid.show_sections("Drawing", [Section("other", "Other", [("Name", "x")])])
+    grid.show_sections("One", rows())
+    assert color(grid) is list_ and list_.currentText() == "Red"
+    assert said == []
+
+
+def test_a_value_being_written_does_not_come_back(grid: PropertyGrid) -> None:
+    def written() -> QLineEdit | None:
+        """The editor of a value; a list's own is inside the list."""
+        only = Qt.FindChildOption.FindDirectChildrenOnly
+        return grid.tree.viewport().findChild(QLineEdit, options=only)
+
+    tree = grid.tree
+    tree.editItem(row(grid, 1, 0), 1)
+    assert written() is not None
+    grid.show_sections("Drawing", [Section("other", "Other", [("Name", "x")])])
+    grid.show_sections("One", rows())
+    assert grid.tree is not tree
+    assert written() is None
+
+
+def test_only_the_last_kinds_are_kept(grid: PropertyGrid) -> None:
+    first = grid.tree
+    for name in range(KEPT_ROWS - 1):
+        grid.show_sections("Other", [Section(str(name), "Other", [("Name", "x")])])
+    grid.show_sections("One", rows())
+    assert grid.tree is first
+    for name in range(KEPT_ROWS):
+        grid.show_sections("Other", [Section(str(name), "Other", [("Name", "x")])])
+    grid.show_sections("One", rows())
+    assert grid.tree is not first
+
+
+def test_a_new_theme_reaches_the_rows_kept(grid: PropertyGrid) -> None:
+    kept = grid.tree
+    kept.setStyleSheet("")
+    grid.show_sections("Drawing", [Section("other", "Other", [("Name", "x")])])
+    grid.restyle()
+    assert kept.styleSheet() == grid.tree.styleSheet() != ""
 
 
 def test_a_value_being_written_goes_with_its_row(grid: PropertyGrid) -> None:
