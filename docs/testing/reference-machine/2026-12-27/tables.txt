@@ -1,0 +1,99 @@
+Tables, up to delivery 7c3 of ADR 0069, on the reference machine, 2026-12-27
+
+LMDE 7, Linux 6.12.122, Intel Core i7-2600, 16 GB, GeForce GT 730 (NV106) on
+nouveau, Mesa 25.0.7 (OpenGL 4.3), X11 (Cinnamon) at 1920 x 1080 and 60 Hz.
+Desktop idle but for the code editor; no browser; Claude Desktop closed. GPU
+care rules: the traps counted after every run, the monitor kept on, no
+screen grabs. Traps: 0 throughout.
+
+Why: every delivery of ADR 0069 left this machine for later. Here are the
+cells and their tools (5), the formulas and subtotals (7), the tables made
+from the blocks (4b, 4c) and blocks in cells (D10). What reading tables
+costs a file is in open-save.txt. The styles' manager, the designs, Excel
+and CSV and conditional formatting come later.
+
+Build: main 0cf82f48. Most of these tools did not exist before, so there is
+nothing to compare them with; the figures are how long the user waits.
+Three rounds, medians of the rounds' medians, in ms.
+
+1. The tools, without the window (tb_core.py). A table of 2,000 cells, 200
+   rows of 10:
+
+    write in a cell                39.3    paste 990 cells              42.1
+    a row in                       40.0    sort 198 rows                41.9
+    a column out                   38.2    subtotals of 40 groups       50.1
+    fill all of it                 47.7    write 198 formulas           44.5
+    bold, all of it                68.5    write in a cell with them    44.2
+    its lines, all of it           41.3    copy all of it                1.7
+    thousands, all of it           45.1    the sums of a selection       0.6
+    fit columns and rows           47.9    the look of a selection       0.3
+
+   About 20 microseconds a cell, whatever the tool: a change makes the
+   table's whole block again. So one cell written in a table of 20,000 cells
+   takes 459 ms. Knowing the totals of that table, at each selection, takes
+   0.7 ms with none and 5.4 ms with 400 subtotals.
+
+   A drawing of 3,000 references of 60 blocks and 20,000 lines:
+
+                               no table    budget table,   300 blocks and 600
+                               of blocks   75 rows         data in cells
+    move a line                    0.04         0.05            0.05
+    move a block                   0.06         0.07            0.07
+    place a block                  0.07         54.8            28.7
+    erase a block                  0.04         54.8            28.4
+    change a block's cost          0.29         54.8            45.8
+
+   Making the budget table takes 28.8 ms, and its preview 49.7.
+
+2. In the main window (tb_window.py), 1900 x 960, with its events and the
+   viewport painted; the median, the p95 in brackets:
+
+                                              GPU               CPU
+    select the first cell of a table    101.0 (105.3)     99.9 (102.0)
+      the first of the session          208               154
+    from cell to cell                    33.3 ( 33.4)     14.3 ( 15.3)
+    a cell written, 2,000 cells          99.8 (105.0)     84.1 ( 88.1)
+    Configure Block Table opens          88.2             89.2
+    a block placed, its table made       86.8 ( 91.7)     82.9 ( 83.8)
+      again; moved, without that         61.8 ( 67.1)     56.2 ( 59.0)
+
+   The GPU's "cell to cell" is two refreshes of the display: the measure
+   paints twice at each step, and each waits for its own.
+
+3. Frames, a viewport of 1200 x 650 (hatch_frames.py):
+
+                              all in view: pan, zoom      near: pan, zoom
+    20 tables, 20,000 cells
+      GPU                         40.1   42.4               37.9   33.2
+      CPU                        103.2   90.4               14.8   11.3
+    5 tables, 5,000 cells
+      GPU                         16.6   16.6               16.6   16.6
+      CPU                         32.2   30.1                9.0    8.5
+    the 20,000 texts alone, as TEXT
+      GPU                         42.5   42.5               38.2   35.8
+      CPU                        103.0   86.7               11.7    8.1
+    40,000 lines alone
+      GPU                         16.6   16.6               16.6   16.6
+      CPU                         11.0   10.9                6.5    6.1
+
+   (The last three, two rounds.) It is the texts, not the tables: the same
+   texts alone take the same. On the card they cost nearly as much near,
+   where few are in view, as far: what is out of view seems to be drawn
+   too. On the CPU, which leaves it out, the view near is over twice as
+   fast as the card.
+
+Conclusion: tables of up to some thousands of cells hold the floor. Three
+things to know, none a fault of a delivery:
+  a. a cell written in a table of 20,000 waits half a second;
+  b. 20,000 texts take the card 2 to 3 refreshes a frame, 25 frames a
+     second, also from near;
+  c. selecting the first cell takes 0.1 s, as a hatch does (hatches.txt):
+     the tab that comes and Properties' lists, made again.
+
+Scripts, in floor-measure/scripts (SHA-256):
+  tb_core.py       c0f386480a111ebb3d274896c7d41e5f2375307f607d703d2e90cc071c3d0c2f
+  tb_window.py     8e10fb2e3add410b1548740fe63c3fbacdaeadd2feaf4045837284f7b0391d6d
+  tb_texts.py      dcb154aea0f164042223e312c7c3f49bae52a1257f0be4dc2468a04bfa70b35d
+  tb_series.sh     3dcc3a25f021f6c929d7f80a333b814893690fe6b8cdc108bbdf2086512f2aa9
+  hatch_frames.py  636e4595470e83e5517458ba5aff8d8cb3af5dfca2f3a1995e8518f1802bf361
+  os_fixtures.py   4edda50f8fa0a5584192330ff4d56335ef3375f0921b4f76f91bba2d1e20c585
