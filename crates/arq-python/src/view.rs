@@ -232,6 +232,18 @@ impl State {
         self.trimmed(arq_render::shapes_outline(shapes, &self.lens()))
     }
 
+    /// The outlines of these entities as the view shows them, moved then by
+    /// `moved`, when given.
+    fn outlined_ids(&self, ids: &[u64], moved: Option<AffineMap>) -> Vec<Vec<(f64, f64)>> {
+        let mut paths = self.trimmed(arq_render::outline(self.scene(), &self.lens(), ids));
+        if let Some((m11, m12, m21, m22, dx, dy)) = moved {
+            for (x, y) in paths.iter_mut().flatten() {
+                (*x, *y) = (*x * m11 + *y * m21 + dx, *x * m12 + *y * m22 + dy);
+            }
+        }
+        paths
+    }
+
     /// Model space's own scene, to be seen another way; a sheet is seen
     /// from above and no other way.
     fn model(&self) -> PyResult<&Scene> {
@@ -1218,10 +1230,11 @@ impl CadView {
     /// over it (ADR 0034 D3, D4), in logical pixels scaled by `ratio`:
     /// `items` in order, each `("stroke", points, (r, g, b, a), width,
     /// dashed, closed, crisp)`, `("fill", (x0, y0), (x1, y1), (r, g, b,
-    /// a))`, `("polygon", points, (r, g, b, a))` (convex) or `("picture",
+    /// a))`, `("polygon", points, (r, g, b, a))` (convex), `("picture",
     /// width, height, pixels, at, across, down)`, an RGBA premultiplied
     /// image on the parallelogram from `at` along `across` and `down`
-    /// (ADR 0050 D5); `labels` as `(x, y, width, height, pixels)` in physical pixels,
+    /// (ADR 0050 D5), or `("outlines", entity_ids, (r, g, b, a), width,
+    /// moved)`, the strokes [`Self::outline_image`] paints; `labels` as `(x, y, width, height, pixels)` in physical pixels,
     /// RGBA premultiplied, as Qt painted them. Panning and zooming only move
     /// what the GPU keeps. With `shade_on_cpu`, or on a card that cannot
     /// shade (no clamped depth bias), and a shaded style the CPU
@@ -1240,7 +1253,9 @@ impl CadView {
         ratio: f32,
         fresh: bool,
     ) -> PyResult<()> {
-        let overlay = overlay(&items, labels, ratio)?;
+        let overlay = overlay(&items, labels, ratio, |ids, moved| {
+            self.state().outlined_ids(ids, moved)
+        })?;
         py.detach(|| {
             let mut state = self.state();
             // Also where the card cannot shade (the GT 730, ADR 0064 D1).
@@ -1769,12 +1784,32 @@ impl CadView {
     /// curves fine enough for their size on screen, texts and entities not
     /// drawn yet as their boxes. Hidden or unknown entities give nothing.
     fn outlines(&self, entity_ids: Vec<u64>) -> Vec<Vec<(f64, f64)>> {
-        let state = self.state();
-        state.trimmed(arq_render::outline(
-            state.scene(),
-            &state.lens(),
-            &entity_ids,
-        ))
+        self.state().outlined_ids(&entity_ids, None)
+    }
+
+    /// :meth:`outlines` painted in ``rgba``, ``width`` pixels wide, on a
+    /// transparent background: ``width * height * 4`` bytes of the view's
+    /// size, as :meth:`render` gives them, to lay thousands of them over the
+    /// drawing at once. Moved first by ``moved``, an affine map in pixels
+    /// ``(m11, m12, m21, m22, dx, dy)`` as Qt's, when given.
+    #[allow(clippy::needless_pass_by_value)]
+    #[pyo3(signature = (entity_ids, rgba, width, moved = None))]
+    fn outline_image<'py>(
+        &self,
+        py: Python<'py>,
+        entity_ids: Vec<u64>,
+        rgba: Rgba,
+        width: f32,
+        moved: Option<AffineMap>,
+    ) -> Bound<'py, PyBytes> {
+        let image = py.detach(|| {
+            let (paths, size) = {
+                let state = self.state();
+                (state.outlined_ids(&entity_ids, moved), state.camera.size())
+            };
+            arq_render::outline_image(&paths, size, [rgba.0, rgba.1, rgba.2, rgba.3], width)
+        });
+        PyBytes::new(py, &image.pixels)
     }
 
     /// Bounded read-only ARRAYRECT outlines, shown/total copied cells.
@@ -2185,16 +2220,41 @@ type PictureTuple = (
     (f32, f32),
 );
 
-/// The overlay the viewport described, from Python's tagged tuples.
+/// An affine map in pixels, `(m11, m12, m21, m22, dx, dy)` as Qt's.
+type AffineMap = (f64, f64, f64, f64, f64, f64);
+/// `("outlines", entity ids, rgba, width, moved)`.
+type OutlinesTuple = (String, Vec<u64>, Rgba, f32, Option<AffineMap>);
+
+/// The overlay the viewport described, from Python's tagged tuples;
+/// `outlines` gives those of the entities named, in physical pixels.
 fn overlay(
     items: &[Bound<'_, PyAny>],
     labels: Vec<(i32, i32, u32, u32, Vec<u8>)>,
     ratio: f32,
+    outlines: impl Fn(&[u64], Option<AffineMap>) -> Vec<Vec<(f64, f64)>>,
 ) -> PyResult<Overlay> {
     let point = |p: (f32, f32)| [p.0, p.1];
     let mut parsed = Vec::with_capacity(items.len());
     for item in items {
         let kind: String = item.get_item(0)?.extract()?;
+        if kind == "outlines" {
+            // Made here: thousands of them as Python's strokes took more
+            // than a frame to hand over.
+            let (_, ids, rgba, width, moved): OutlinesTuple = item.extract()?;
+            let logical = |v: f64| (v / f64::from(ratio)) as f32;
+            parsed.extend(outlines(&ids, moved).into_iter().map(|path| {
+                let points = path.into_iter().map(|(x, y)| [logical(x), logical(y)]);
+                OverlayItem::Stroke {
+                    points: points.collect(),
+                    rgba: [rgba.0, rgba.1, rgba.2, rgba.3],
+                    width,
+                    dashed: false,
+                    closed: false,
+                    crisp: false,
+                }
+            }));
+            continue;
+        }
         parsed.push(match kind.as_str() {
             "stroke" => {
                 let (_, points, rgba, width, dashed, closed, crisp): StrokeTuple =

@@ -80,6 +80,7 @@ import os
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
 from PySide6.QtCore import (
@@ -181,8 +182,10 @@ from arqstudiocad.ui.layout_paper import PAPER_COLOR
 from arqstudiocad.ui.linetype_render import linetype_shape_glyphs
 from arqstudiocad.ui.overlay import (
     RGBA,
+    AffineMap,
     Fill,
     Label,
+    Outlines,
     Overlay,
     Stroke,
     marker,
@@ -275,6 +278,9 @@ SELECTED = QColor(30, 144, 255)
 CROSSING = QColor(60, 200, 90)
 #: How opaque the window and crossing fills are, 0 to 255.
 FILL_ALPHA = 40
+#: Over this many entities, the core paints their outlines all at once. For
+#: fewer, laying an image of the whole view costs more than their strokes.
+MANY_OUTLINES = 200
 
 #: Half the side of the snap aperture, in logical pixels (AutoCAD's
 #: APERTURE is 10).
@@ -582,6 +588,9 @@ class Viewport(QWidget):
         self._image: QImage | None = None
         self._pixels: bytes = b""  # keeps the image's memory alive
         self._dirty = True
+        # The outlines of many entities as last painted, by whether they are
+        # being dragged: what was asked, the image and its bytes.
+        self._outlines_kept: dict[bool, tuple[object, QImage, bytes]] = {}
         # Show what the drawing keeps (ADR 0030 D2), or all of it, at
         # whatever size the widget ends up, until the user zooms or pans (a
         # new tab starts tiny, then grows).
@@ -3078,6 +3087,14 @@ class Viewport(QWidget):
         """The entities' outlines, which come in physical pixels, moved by
         ``transform`` when they are being dragged."""
         ratio = self.devicePixelRatioF()
+        if len(entity_ids) > MANY_OUTLINES:
+            moved = None
+            if transform is not None:
+                t = transform
+                moved = (t.m11(), t.m12(), t.m21(), t.m22(), t.dx(), t.dy())
+            image = partial(self._outlines_image, entity_ids, color, width, moved)
+            out.items.append(Outlines(entity_ids, color, width, moved, image))
+            return
         for polyline in self.view.outlines(entity_ids):
             if transform is None:
                 out.items.append(Stroke(_logical(polyline, ratio), color, width))
@@ -3086,6 +3103,29 @@ class Viewport(QWidget):
             out.items.append(
                 Stroke(tuple((p.x() / ratio, p.y() / ratio) for p in points), color, width)
             )
+
+    def _outlines_image(
+        self, entity_ids: tuple[int, ...], color: RGBA, width: float, moved: AffineMap | None
+    ) -> QImage:
+        """Those outlines over the whole view, on nothing: kept while the
+        drawing's image is and the same ones are asked for, so moving the
+        cursor over a large selection paints none of them again."""
+        asked = (entity_ids, color, width, moved, self.view.entered)
+        dragged = moved is not None
+        kept = self._outlines_kept.get(dragged)
+        if kept is None or kept[0] != asked:
+            ratio = self.devicePixelRatioF()
+            pixels = self.view.outline_image(entity_ids, color, width * ratio, moved)
+            image = QImage(
+                pixels,
+                self.view.width,
+                self.view.height,
+                QImage.Format.Format_RGBA8888_Premultiplied,
+            )
+            image.setDevicePixelRatio(ratio)
+            # The image reads the bytes where they are: they are kept with it.
+            kept = self._outlines_kept[dragged] = (asked, image, pixels)
+        return kept[1]
 
     def _array_rect_items(self, out: Overlay, color: RGBA) -> None:
         dragged = self._dragged
@@ -3555,6 +3595,7 @@ class Viewport(QWidget):
 
     def _redraw(self) -> None:
         self._dirty = True
+        self._outlines_kept.clear()
         self.update()
         self.redrawn.emit()
 

@@ -791,6 +791,37 @@ def test_the_gpu_draws_polygons_and_pictures_as_the_cpu_paints(tmp_path: Path) -
     assert len(far) < 40, far[:20]
 
 
+def test_the_gpu_draws_many_outlines_as_the_cpu_paints(tmp_path: Path) -> None:
+    """A selection of more entities than get a stroke each, made by the
+    core for both paths: the same, to within a pixel of antialiasing."""
+    _need_window_pixels()
+    source = OVERLAY_SCRIPT.replace(
+        "    viewport = Viewport(document)\n".strip(" "),
+        "many = [document.add_line((i % 20 * 5.0, i // 20 * 4.0),"
+        " (i % 20 * 5.0 + 3.0, i // 20 * 4.0 + 1.0 + i % 3))[0] for i in range(300)]\n"
+        "viewport = Viewport(document)\n",
+    ).replace("show_selection((first, second))", "show_selection((first, second, *many))")
+    assert "*many" in source and "many = " in source
+    backend = os.environ.get("ARQ_GPU_BACKEND") or "opengl"
+    path, _, gpu_png = _shot(tmp_path, "gpu", backend, source)
+    if path != "gpu":
+        if REQUIRED:
+            pytest.fail("ARQ_GPU_TESTS=require, but the GPU did not attach")
+        pytest.skip(f"no {backend} adapter for a window here")
+    path, background, cpu_png = _shot(tmp_path, "cpu", None, source)
+    assert path == "cpu"
+    gpu, cpu = QImage(str(gpu_png)), QImage(str(cpu_png))
+    misses = _misses(cpu, gpu, background)
+    assert not misses, misses[:20]
+    for image in (cpu, gpu):
+        blue = sum(
+            _rgb(image.pixelColor(x, y)) == (30, 144, 255)
+            for y in range(image.height())
+            for x in range(image.width())
+        )
+        assert blue > 500, "the outlines"
+
+
 TILED_SCRIPT = textwrap.dedent(
     """
     import json, sys, time
