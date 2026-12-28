@@ -20,6 +20,9 @@ const ACTIVE: &str = "*Paper_Space";
 const FORBIDDEN: [char; 14] = [
     '<', '>', '/', '\\', '"', ':', ';', '?', '*', '|', ',', '=', '`', '\n',
 ];
+/// The characters a file's name cannot have, and how long a table's may be.
+const FORBIDDEN_IN_FILES: [char; 9] = ['<', '>', '/', '\\', '"', ':', '?', '*', '|'];
+const LONGEST_TABLE_NAME: usize = 255;
 /// The printer of a page no printer was chosen for, as AutoCAD names it.
 const NO_PRINTER: &str = "none_device";
 /// How AutoCAD plots a new layout: its own objects first, with lineweights
@@ -141,6 +144,48 @@ impl Document {
             give_first_page(layout, inches);
         }
         put_page(layout, &kept, page);
+        Ok(())
+    }
+
+    /// Gives `layouts` the plot style table `name`, a file's name without
+    /// its folder; empty, none. Whether there is such a file is not asked:
+    /// a drawing names tables other machines have (ADR 0074 D2).
+    pub fn set_plot_styles(&mut self, layouts: &[LayoutId], name: &str) -> DocumentResult<()> {
+        let name = name.trim();
+        if name.chars().count() > LONGEST_TABLE_NAME
+            || name.contains(|c: char| c.is_control() || FORBIDDEN_IN_FILES.contains(&c))
+        {
+            return Err(DocumentError::InvalidTableName(name.to_owned()));
+        }
+        self.change_plotting(layouts, |layout| {
+            name.clone_into(&mut layout.plot_style_sheet)
+        })
+    }
+
+    /// Shows the layout `id` with the plot styles it names, as it will be
+    /// plotted, or with the drawing's own colors (ADR 0074 D4).
+    pub fn show_plot_styles(&mut self, id: LayoutId, shown: bool) -> DocumentResult<()> {
+        self.change_plotting(&[id], |layout| layout.plot_flags.show_plot_styles = shown)
+    }
+
+    /// Changes how `layouts` are plotted, all of them or none.
+    fn change_plotting(
+        &mut self,
+        layouts: &[LayoutId],
+        change: impl Fn(&mut CodecLayout),
+    ) -> DocumentResult<()> {
+        for id in layouts {
+            self.layout(*id).ok_or(DocumentError::LayoutNotFound(*id))?;
+        }
+        self.touch_structure();
+        self.note_document();
+        for id in layouts {
+            if let Some(layout) = self.codec_layout_mut(*id) {
+                // What the file said of its page, as it was written there.
+                layout.raw_plot_settings_codes = None;
+                change(layout);
+            }
+        }
         Ok(())
     }
 
@@ -426,7 +471,10 @@ fn check_page(page: PageSetup) -> DocumentResult<()> {
 
 /// What AutoCAD's new layouts say of how they are plotted.
 fn give_first_page(layout: &mut CodecLayout, inches: bool) {
-    layout.plot_flags = PlotFlags::from_bits(PLOT_FLAGS);
+    layout.plot_flags = PlotFlags {
+        show_plot_styles: layout.plot_flags.show_plot_styles,
+        ..PlotFlags::from_bits(PLOT_FLAGS)
+    };
     layout.plot_type = PLOT_LAYOUT;
     layout.plot_scale_type = PLOT_1_TO_1;
     (layout.plot_scale_numerator, layout.plot_scale_denominator) = (1.0, 1.0);

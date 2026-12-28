@@ -7,7 +7,7 @@
 //! with the GIL released. Lock order: the view first, then the document,
 //! never the other way, and neither needs the GIL while held.
 
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use arq_render::{
     Camera, ComplexGlyph, Desk, GlyphRotationMode, GpuBackend, GpuRenderer, Grid, GridLook, Image,
@@ -22,8 +22,9 @@ use crate::changes::CadChangeSet;
 use crate::documents::CadDocument;
 use crate::errors::IntoPy;
 use crate::hatching::{CadHatchArea, CadHatchLook};
+use crate::plot_styles::CadPlotStyles;
 use crate::values::{CadBounds2, PyPoint, PyVector};
-use arq_core::KeptView;
+use arq_core::{KeptView, PlotStyleTable};
 use arq_geometry::{Bounds2, Line};
 
 type GridColors = (Rgba, Rgba);
@@ -558,6 +559,7 @@ fn given_page(paper: Option<GivenPaper>) -> arq_core::Page {
         paper_name: String::new(),
         printer: String::new(),
         plot_styles: String::new(),
+        plot_styles_shown: false,
     }
 }
 
@@ -569,6 +571,7 @@ impl CadView {
         (width, height): (u32, u32),
         layout: u64,
         paper: Option<GivenPaper>,
+        plot_styles: Option<Arc<PlotStyleTable>>,
     ) -> PyResult<Self> {
         let given = given_page(paper);
         let doc = document.get();
@@ -577,7 +580,7 @@ impl CadView {
                 doc.read_core(|cad| {
                     let doc = cad.document();
                     (
-                        SheetScene::build(doc, layout, &given),
+                        SheetScene::build_plotted(doc, layout, &given, plot_styles),
                         doc.sheet_view(layout),
                     )
                 })
@@ -620,10 +623,12 @@ impl CadView {
     /// view the drawing keeps (ADR 0030 D2): the tiled viewport
     /// `viewport`'s (ADR 0052), or the current one's. With `layout`, of the
     /// sheet of that layout instead (ADR 0072), on `paper`, its size and
-    /// its margins in millimeters, when the drawing gives it none. Raises
-    /// when the drawing has no such viewport or layout.
+    /// its margins in millimeters, when the drawing gives it none, and as
+    /// `plot_styles` plots it, if given (ADR 0074 D4). Raises when the
+    /// drawing has no such viewport or layout.
     #[new]
-    #[pyo3(signature = (document, width, height, viewport = None, layout = None, paper = None))]
+    #[pyo3(signature = (document, width, height, viewport = None, layout = None, paper = None, plot_styles = None))]
+    #[expect(clippy::too_many_arguments, reason = "all but three are optional")]
     fn new(
         py: Python<'_>,
         document: Py<CadDocument>,
@@ -632,9 +637,11 @@ impl CadView {
         viewport: Option<u64>,
         layout: Option<u64>,
         paper: Option<GivenPaper>,
+        plot_styles: Option<PyRef<'_, CadPlotStyles>>,
     ) -> PyResult<Self> {
+        let table = plot_styles.map(|table| table.0.clone());
         if let Some(layout) = layout {
-            return Self::of_sheet(py, document, (width, height), layout, paper);
+            return Self::of_sheet(py, document, (width, height), layout, paper, table);
         }
         let doc = document.get();
         let kept = doc
@@ -748,9 +755,17 @@ impl CadView {
     }
 
     /// Brings the view up to date after a change; returns whether anything
-    /// it shows changed.
-    fn update(&self, py: Python<'_>, changes: &CadChangeSet) -> PyResult<bool> {
+    /// it shows changed. A sheet is seen from then on as `plot_styles`
+    /// plots it, or in the drawing's own colors without one.
+    #[pyo3(signature = (changes, plot_styles = None))]
+    fn update(
+        &self,
+        py: Python<'_>,
+        changes: &CadChangeSet,
+        plot_styles: Option<PyRef<'_, CadPlotStyles>>,
+    ) -> PyResult<bool> {
         let changes = changes.0.clone();
+        let table = plot_styles.map(|table| table.0.clone());
         let doc = self.document.get();
         py.detach(|| {
             let mut state = self.state();
@@ -760,7 +775,7 @@ impl CadView {
                     Drawn::Model(scene) => scene.update(cad.document(), &changes),
                     Drawn::Sheet(sheet) => {
                         let Sheet { scene, given, .. } = &mut **sheet;
-                        scene.update(cad.document(), &changes, given)
+                        scene.update_plotted(cad.document(), &changes, given, table)
                     }
                 };
                 state.follow_alone();
@@ -770,8 +785,15 @@ impl CadView {
         .py()
     }
 
-    /// Builds the scene again from the whole document.
-    fn rebuild(&self, py: Python<'_>) -> PyResult<()> {
+    /// Builds the scene again from the whole document; a sheet's, seen from
+    /// then on as `plot_styles` plots it, or in the drawing's own colors.
+    #[pyo3(signature = (plot_styles = None))]
+    fn rebuild(
+        &self,
+        py: Python<'_>,
+        plot_styles: Option<PyRef<'_, CadPlotStyles>>,
+    ) -> PyResult<()> {
+        let table = plot_styles.map(|table| table.0.clone());
         let doc = self.document.get();
         py.detach(|| {
             let mut state = self.state();
@@ -785,8 +807,9 @@ impl CadView {
                 }
                 Drawn::Sheet(sheet) => {
                     let id = sheet.scene.layout();
-                    let built =
-                        doc.read_core(|cad| SheetScene::build(cad.document(), id, &sheet.given))?;
+                    let built = doc.read_core(|cad| {
+                        SheetScene::build_plotted(cad.document(), id, &sheet.given, table)
+                    })?;
                     // A layout that is no more stays as it was.
                     if let Some(built) = built {
                         sheet.scene = built;

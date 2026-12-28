@@ -1435,6 +1435,19 @@ impl CadDocument {
         self.change(|cad| cad.set_page(layout, page_setup(size, margins)))
     }
 
+    /// Gives layouts the plot style table `name`, a file's name without its
+    /// folder; empty, none. One undo step. Raises for a name no file can
+    /// have; whether there is such a file is not asked.
+    fn set_plot_styles(&self, layouts: Vec<u64>, name: &str) -> PyResult<CadChangeSet> {
+        self.change(|cad| cad.set_plot_styles(&layouts, name))
+    }
+
+    /// Shows a layout as it will be plotted, with the plot styles it names,
+    /// or with the drawing's own colors.
+    fn show_plot_styles(&self, layout: u64, shown: bool) -> PyResult<CadChangeSet> {
+        self.change(|cad| cad.show_plot_styles(layout, shown))
+    }
+
     /// Renames a layout. Raises for a name that is taken or cannot be.
     fn rename_layout(&self, layout: u64, name: &str) -> PyResult<CadChangeSet> {
         self.change(|cad| cad.rename_layout(layout, name))

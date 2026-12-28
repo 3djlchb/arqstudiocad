@@ -76,6 +76,13 @@ impl CadLayout {
         &self.0.page.plot_styles
     }
 
+    /// Whether the sheet is seen with that table while working on it, as it
+    /// will be plotted.
+    #[getter]
+    fn plot_styles_shown(&self) -> bool {
+        self.0.page.plot_styles_shown
+    }
+
     fn __repr__(&self) -> String {
         format!("CadLayout(id={}, name={:?})", self.0.id, self.0.name)
     }

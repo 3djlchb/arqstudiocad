@@ -1128,3 +1128,26 @@ fn the_objects_of_a_layout_undone_are_found_no_more() {
     assert_eq!(cad.document().space_in_front(), Space::Layout(copy.id));
     assert_eq!(cad.pick(p(60.0, 50.0), 0.5).unwrap(), found);
 }
+
+#[test]
+fn a_plot_style_table_for_every_layout_is_one_undo_step() {
+    let mut cad = CadDocument::new();
+    cad.add_layout("A-02", None).unwrap();
+    let ids: Vec<_> = cad.document().layouts().iter().map(|l| l.id).collect();
+    let named = |cad: &CadDocument| {
+        let layouts = cad.document().layouts().into_iter();
+        layouts
+            .map(|l| (l.page.plot_styles, l.page.plot_styles_shown))
+            .collect::<Vec<_>>()
+    };
+    let before = named(&cad);
+    let changes = cad.set_plot_styles(&ids, "monochrome.ctb").unwrap();
+    assert!(changes.document_changed());
+    cad.show_plot_styles(ids[0], true).unwrap();
+    let after = named(&cad);
+    assert!(after.iter().all(|(name, _)| name == "monochrome.ctb"));
+    assert!(after[0].1 && !after[1].1);
+    cad.undo().unwrap();
+    cad.undo().unwrap();
+    assert_eq!(named(&cad), before);
+}

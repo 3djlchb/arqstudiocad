@@ -132,6 +132,7 @@ pub use arq_document::{
     parse_pattern_file, pattern_file_text,
 };
 pub use arq_document::{ListValue, ValueChange, ValueList};
+pub use arq_document::{PlotPen, PlotStyleProblem, PlotStyleTable};
 pub use arq_document::{Thumbnail, ThumbnailFormat};
 pub use arq_geometry::snap::{SnapKind, SnapPoint};
 pub use error::{CadError, CadResult};

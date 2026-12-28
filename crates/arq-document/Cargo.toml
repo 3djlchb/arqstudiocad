@@ -13,6 +13,8 @@ publish.workspace = true
 arq-geometry.workspace = true
 arq-kernel.workspace = true
 acadrust.workspace = true
+# zlib, for the plot style tables (ADR 0074 D10).
+flate2 = "1.1.10"
 
 [features]
 # Helpers for other crates' tests (e.g. inserting entity types the API cannot

@@ -258,6 +258,14 @@ def help_texts() -> dict[str, str]:
             "Changes the paper of the layout, its orientation and its margins. The sheet changes "
             "as you choose."
         ),
+        "ASPLOTTED": tr(
+            "Shows the layout as it will be plotted, with the colors and widths of its plot "
+            "styles, while you work on it."
+        ),
+        "STYLESMANAGER": tr(
+            "Chooses the plot styles of the layout, gives them to every layout, or brings in the "
+            ".ctb files you have."
+        ),
         "MVIEW": tr(
             "Makes a viewport on the layout, by two corners. It shows the whole model at the "
             "largest scale that fits, and is locked."

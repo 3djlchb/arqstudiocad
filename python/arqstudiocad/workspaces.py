@@ -1282,6 +1282,16 @@ CAD = Discipline(
                     ),
                 ),
                 RibbonGroup(
+                    "layout_plotting",
+                    lambda: tr("Plot Styles"),
+                    ("ASPLOTTED", "STYLESMANAGER"),
+                    large=frozenset({"ASPLOTTED", "STYLESMANAGER"}),
+                    titles=(
+                        ("ASPLOTTED", lambda: tr("As Plotted")),
+                        ("STYLESMANAGER", lambda: tr("Choose Table")),
+                    ),
+                ),
+                RibbonGroup(
                     "layout_viewports",
                     lambda: tr("Viewports"),
                     ("MVIEW NE", "MVIEW", "menu:viewports"),

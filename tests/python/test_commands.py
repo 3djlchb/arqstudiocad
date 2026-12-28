@@ -217,6 +217,9 @@ class FakeUi:
         self.asked.append(f"export {suggested}")
         return None
 
+    def choose_plot_style_files(self) -> list[Path]:
+        return []
+
     def choose_table_export_path(self, suggested: str) -> Path | None:
         self.asked.append(f"export table {suggested}")
         return None

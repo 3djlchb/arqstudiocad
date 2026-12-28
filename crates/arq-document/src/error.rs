@@ -94,6 +94,8 @@ pub enum DocumentError {
     /// Not a valid layer name (empty, too long, surrounding spaces, or one
     /// of `< > / \ " : ; ? * | , = `` and control characters).
     InvalidName(String),
+    /// A plot style table's name that no file can have (ADR 0074).
+    InvalidTableName(String),
     /// Layers "0" and "Defpoints" and external-reference layers cannot be
     /// renamed or deleted; the current layer cannot be deleted.
     ProtectedLayer(String),
@@ -259,6 +261,9 @@ impl fmt::Display for DocumentError {
             Self::LayerIdNotFound(id) => write!(f, "no layer with id {id}"),
             Self::LayerExists(name) => write!(f, "a layer named {name:?} already exists"),
             Self::InvalidName(name) => write!(f, "{name:?} is not a valid layer name"),
+            Self::InvalidTableName(name) => {
+                write!(f, "{name:?} is not the name of a plot style table")
+            }
             Self::ProtectedLayer(name) => write!(f, "layer {name:?} cannot be changed that way"),
             Self::ViewportNotFound(id) => write!(f, "no viewport {id}"),
             Self::LayoutNotFound(id) => write!(f, "no layout {id}"),

@@ -4,6 +4,7 @@
 //! model space's tab sees them as the layer table says.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use acadrust::Handle;
 use acadrust::entities::{EntityType, Viewport};
@@ -17,6 +18,7 @@ use crate::error::{DocumentError, DocumentResult};
 use crate::layers::{Layer, LayerId};
 use crate::layouts::Space;
 use crate::lineweights::{Lineweight, LineweightSetting};
+use crate::plot_styles::PlotStyleTable;
 use crate::translate::{color_from_codec, handle};
 use crate::transparency::Transparency;
 
@@ -98,6 +100,9 @@ pub struct Sight {
     pub space: Space,
     /// How the layers look.
     pub layers: LayerLooks,
+    /// The table whose colors and widths it is seen with, as it will be
+    /// plotted (ADR 0074 D4); `None`: with the drawing's own.
+    pub plot_styles: Option<Arc<PlotStyleTable>>,
 }
 
 impl Default for Sight {
@@ -105,6 +110,7 @@ impl Default for Sight {
         Self {
             space: Space::Model,
             layers: LayerLooks::default(),
+            plot_styles: None,
         }
     }
 }

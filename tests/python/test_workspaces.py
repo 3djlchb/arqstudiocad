@@ -233,6 +233,7 @@ def test_ribbon_tabs_groups_and_buttons(qtbot: QtBot) -> None:
         "Options",
         "Close",
         "Layout",
+        "Plot Styles",
         "Viewports",
         "Selected Viewport",
     ], "the contextual tabs included, though hidden"
