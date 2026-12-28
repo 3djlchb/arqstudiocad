@@ -42,6 +42,7 @@ use crate::hatch_shapes::{
 };
 use crate::lineweights::{Lineweight, LineweightSetting};
 use crate::ocs::{PlanNormal, plan_normal};
+use crate::plot_style_lines::PlotLine;
 use crate::seen::Sight;
 use crate::translate::{codec_bounds, color_from_codec, handle, plan_of, text_layout};
 use crate::transparency::{Transparency, TransparencySetting};
@@ -243,6 +244,8 @@ pub struct LineStyle {
     /// The layer it is on, a block's contents on layer 0 on its reference's.
     /// Said only of what is seen to be plotted ([`Sight::plotted`]).
     pub layer: Option<Shared<str>>,
+    /// How a plot style table draws its lines; `None`: as the object says.
+    pub plotted: Option<Shared<PlotLine>>,
 }
 
 /// One polyline or curve to draw in space, in world coordinates: what a
@@ -875,6 +878,7 @@ impl<'a> Painter<'a> {
             lineweight,
             transparency,
             layer: self.plotted.then(|| layer.into()),
+            plotted: None,
         }
     }
 

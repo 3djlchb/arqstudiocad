@@ -6,9 +6,9 @@ from dataclasses import replace
 
 from arqstudiocad.commands import CommandCancelledError, CommandContext, CommandScript
 from arqstudiocad.commands.layouts import drawing_of, typed_page
-from arqstudiocad.commands.plotting import look_of, pick_box
-from arqstudiocad.core import CadDocument
-from arqstudiocad.events import PlotStylesChanged
+from arqstudiocad.commands.plot_tables import table_tools
+from arqstudiocad.commands.plotting import pick_box
+from arqstudiocad.core import CadDocument, CadLayout
 from arqstudiocad.i18n import tr
 from arqstudiocad.layout_making import page_text
 from arqstudiocad.layout_viewports import front_layout
@@ -30,7 +30,7 @@ def page_setup(ctx: CommandContext) -> CommandScript:
         ctx.session.edit(document, lambda d: d.set_page(sheet.id, size, sheet.margins))
         ctx.message(tr("Page: {page}.", page=page_text(size)))
         return
-    tools = _tools(ctx, document)
+    tools = _tools(ctx, document, sheet)
     asked: PageAsked | None = None
     while True:
         asked = ctx.ui.page_setups(document, sheet, tools, asked)
@@ -44,19 +44,18 @@ def page_setup(ctx: CommandContext) -> CommandScript:
         asked = replace(asked, draft=replace(draft, page=replace(draft.page, how=how)))
 
 
-def _tools(ctx: CommandContext, document: CadDocument) -> PageTools:
+def _tools(ctx: CommandContext, document: CadDocument, sheet: CadLayout) -> PageTools:
     session = ctx.session
     control = None if ctx.ui is None else ctx.ui.view(document)
     return PageTools(
-        tables=ctx.plot_styles,
-        look=look_of(ctx, document),
+        # Every layout is given a page setup there, not a table.
+        styles=replace(table_tools(ctx, document, sheet), use_everywhere=None),
         usual=ctx.layout_paper(),
         report=lambda changes: session.report(document, changes),
         bring_to_front=lambda layout: session.show_layout(document, layout),
         show_whole=lambda: None if control is None else control.zoom_extents(),
         read=session.app.open_document,
         let_go=lambda source: session.app.close_document(source.id),
-        tables_changed=lambda: session.bus.publish(PlotStylesChanged()),
     )
 
 

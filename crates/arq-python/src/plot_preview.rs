@@ -1,6 +1,7 @@
 //! `CadPlotPreview`: a sheet as it will be plotted, painted for the screen
 //! (ADR 0074 D1).
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use arq_core::PlotStyleTable;
@@ -57,6 +58,16 @@ impl CadPlotPreview {
         let drawn = arq_plot::drawn(&self.0)?;
         let (from, to) = (drawn.min(), drawn.max());
         Some((from.x(), from.y(), to.x(), to.y()))
+    }
+
+    /// How many objects of the sheet show each index color, and how many a
+    /// true one, which a table does not change; each once, however many
+    /// viewports show it. Of a sheet made without `plot_styles`: with them,
+    /// its objects are in the colors they are plotted in. On any thread.
+    #[getter]
+    fn colors(&self, py: Python<'_>) -> (BTreeMap<u8, usize>, usize) {
+        let colors = py.detach(|| self.0.colors());
+        (colors.indexed, colors.true_colors)
     }
 
     /// Paints it as `CadPlotter.add_sheet` plots it with the same settings:

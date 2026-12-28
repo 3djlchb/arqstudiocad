@@ -32,8 +32,9 @@ from arqstudiocad.plotting import PlotSettings
 from arqstudiocad.ui.dialog_look import Check, Choice, Fieldset, dialog_sheet
 from arqstudiocad.ui.page_fields import PageFields
 from arqstudiocad.ui.page_view import PageView
-from arqstudiocad.ui.plot_fields import MONOCHROME, bring_tables
+from arqstudiocad.ui.plot_fields import MONOCHROME
 from arqstudiocad.ui.plot_side import AROUND, PlotSide, line_across
+from arqstudiocad.ui.plot_table_desk import TableDesk
 
 #: The window as it opens, in pixels.
 SIZE = (1240, 660)
@@ -56,16 +57,15 @@ class PageSetupEditor(QDialog):
         self.setObjectName("page_setup_editor")
         self.setStyleSheet(dialog_sheet(self.palette(), self.fontMetrics().height()))
         self._document, self._sheet, self._tools = document, sheet, tools
-        self._choose_tables = choose_tables
         self._was = draft
         self._placed: CadPlottedSheet | None = None
         self.picks = False
-        self.fields = PageFields(sheet, draft.page, tools.tables, self)
+        self.fields = PageFields(sheet, draft.page, tools.styles.tables, self)
         self.fields.columns[0].insertWidget(0, self._setup_group(draft))
         self.side = PlotSide(
-            tools.look,
+            tools.styles.look,
             {
-                "find": (tr("Find it…"), self._bring),
+                "find": (tr("Find it…"), lambda: self.desk.bring()),
                 "monochrome": (
                     tr("Use {name}", name=MONOCHROME),
                     lambda: self.fields.change(plot_styles=MONOCHROME),
@@ -81,9 +81,18 @@ class PageSetupEditor(QDialog):
         self._view = PageView(self.side.view, document, tools)
         self._build(draft)
         self.fields.fit_widths(self, self.name, self.base, self.fields.margin)
+        self.desk = TableDesk(
+            self,
+            self.fields,
+            self._body,
+            self._settings,
+            (self.use, self.ok, self.cancel),
+            tools.styles,
+            choose_tables,
+            self._follow,
+        )
         self.fields.changed.connect(self._follow)
         self.fields.pick_wanted.connect(self._pick)
-        self.fields.bring_wanted.connect(self._bring)
         self.side.view.placed.connect(self._came_out)
         self._follow()
         self.name.setFocus()
@@ -114,10 +123,10 @@ class PageSetupEditor(QDialog):
         rows = QVBoxLayout(self)
         rows.setContentsMargins(0, 0, 0, 0)
         rows.setSpacing(0)
-        body = QHBoxLayout()
+        body = self._body = QHBoxLayout()
         body.setSpacing(0)
         #: The settings; as wide as they need.
-        settings = QWidget(self)
+        settings = self._settings = QWidget(self)
         inside = QVBoxLayout(settings)
         inside.setContentsMargins(AROUND, 4, AROUND, 4)
         inside.addWidget(self.fields)
@@ -184,7 +193,7 @@ class PageSetupEditor(QDialog):
         self.fields.say(self.fields.table_note())
         if self.fields.possible:
             page = self.fields.page_now
-            self.fields.sheet_is(self._view.show(self._sheet.id, page))
+            self.fields.sheet_is(self._view.show(self._sheet.id, page, self.desk.edited))
         self._say()
 
     def _came_out(self, placed: CadPlottedSheet | None) -> None:
@@ -203,10 +212,10 @@ class PageSetupEditor(QDialog):
         title = self._sheet.name if draft.typed is None else draft.typed
         self.setWindowTitle(tr("Page Setup: {name}", name=title))
         self.said.setText(problem or self._reaches)
-        self.ok.setEnabled(not problem)
+        self.ok.setEnabled(not problem and self.desk.editor is None)
         paper = page_text(self.fields.own)
         how, size = self.fields.settings, self.fields.plotted_size
-        warned = notice(self._document, self._sheet, how, self._tools.tables, placed, size)
+        warned = notice(self._document, self._sheet, how, self._tools.styles.tables, placed, size)
         self.side.say(
             paper if placed is None else f"{paper} · {size_text(placed.scale)}",
             "" if warned is None else warned.text,
@@ -215,27 +224,19 @@ class PageSetupEditor(QDialog):
 
     # What its buttons do
 
-    def _bring(self) -> None:
-        files = self._choose_tables()
-        if not files:
-            return
-        first, said = bring_tables(files, self._tools.tables, self)
-        self._tools.tables_changed()
-        self._view.forget()
-        missing = self._tools.tables.state(self.fields.settings.plot_styles) != "found"
-        if first is not None and missing:
-            self.fields.change(plot_styles=first)
-        else:
-            self.fields.refresh()
-            self._follow()
-        if said:
-            self.fields.say(said)
-
     def _pick(self) -> None:
         self.picks = True
         super().accept()
 
+    def reject(self) -> None:
+        """Out of the editor of the table first, when it is open."""
+        if self.desk.editor is not None:
+            self.desk.close_editor()
+            return
+        super().reject()
+
     def done(self, result: int) -> None:
+        self.desk.close_down()
         self.side.view.close_down()
         super().done(result)
 

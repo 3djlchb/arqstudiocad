@@ -11,7 +11,8 @@ from arqstudiocad.i18n import tr
 from arqstudiocad.layout_making import paper_name
 from arqstudiocad.layout_viewports import scale_text
 from arqstudiocad.plot_styles import PlotStyleLibrary
-from arqstudiocad.plotting import PlotLook, PlotSettings, as_the_sheet
+from arqstudiocad.plot_table_tools import TableTools
+from arqstudiocad.plotting import PlotSettings, as_the_sheet
 
 #: How far out of the paper, in millimeters, is still on it.
 SLACK = 0.05
@@ -54,14 +55,10 @@ type PlotAnswer = tuple[Literal["make", "pick"], PlotDraft]
 class PlotTools:
     """What the window may do while it is open."""
 
-    tables: PlotStyleLibrary
-    look: PlotLook
+    #: What it may do with the plot style tables.
+    styles: TableTools
     #: Keeps the settings in the layout, and says what was kept.
     keep: Callable[[PlotSettings], str]
-    #: Gives every layout the table, and says so.
-    use_everywhere: Callable[[str], str]
-    #: Tells the application that the tables there are, are others.
-    tables_changed: Callable[[], None]
 
 
 #: What a warning offers to do about it.

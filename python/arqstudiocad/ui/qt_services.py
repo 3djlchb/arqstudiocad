@@ -49,6 +49,7 @@ if TYPE_CHECKING:
     from arqstudiocad.page_setups import PageAsked, PageTools
     from arqstudiocad.pattern_drafts import PatternDraft
     from arqstudiocad.plot_asking import PlotAnswer, PlotChoices, PlotDraft, PlotTools
+    from arqstudiocad.plot_table_tools import TableTools
 
     type ShowHatchPatterns = Callable[[PatternDraft | None], PatternDraft | Filling | bool]
 
@@ -346,6 +347,12 @@ class QtUiServices:
             for name in PLOT_CHOICES
         }
         return replace(usual, **kept)
+
+    def manage_plot_styles(self, tools: "TableTools") -> str:
+        # Not at start-up, as what plots.
+        from arqstudiocad.ui.plot_table_window import manage_tables
+
+        return manage_tables(tools, self.choose_plot_style_files, self._parent)
 
     def open_file(self, path: Path) -> bool:
         return QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))

@@ -155,6 +155,25 @@ there, several sheets in the same window, and a missing table said beforehand.
   D4). The window says how many objects have them, for it is the usual surprise
   of a sheet that should be black.
 
+As programmed (delivery 5):
+
+- The editor takes the place of the settings in the Plot window and in the one
+  that writes a page setup, whose buttons wait for it; Esc leaves it and not
+  the window. STYLESMANAGER opens the manager, and from it the editor beside
+  the sheet in front; `-STYLESMANAGER` asks on the command line.
+- **What is honoured** in the PDF and in its view: color, grayscale, screening,
+  width, and now the linetype, the ends and the corners of lines. A table's
+  linetype is as long on any paper, at any scale. The numbers are those of the
+  file; how long each dash is, no program says, and is ours.
+- **What is only kept:** the fill, dithering, the linetype's adjustment and the
+  pens. PDF has no diamonds: an end is drawn square, and a corner cut off.
+- On the screen, a layout seen as plotted keeps the linetype of its objects.
+- **A table renamed** is named so by the layouts and page setups of the open
+  drawing that use it, in one undo step. Undoing it brings back the name, not
+  the file's. One removed goes to the recycle bin, and what names it still
+  does.
+- The colors of the sheet are counted once, on a thread, when the editor opens.
+
 ### D4 — The sheet, as it will be plotted (I4)
 
 - **A button, As Plotted,** in the Layout tab: the sheet is seen with its

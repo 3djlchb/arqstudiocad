@@ -37,6 +37,8 @@ SCALES = (2.0, 1.0, 0.5, 0.2, 0.1)
 NUMBER, LABELS = 74, 58
 #: How two scales, or two sides of a paper, may differ and be the same.
 SAME = 1e-6
+#: What the list of tables has besides them. No file can be called that.
+NEW, MANAGE = "*new", "*manage"
 #: How tall a small button is.
 BUTTON = 26
 
@@ -67,6 +69,8 @@ class PlotFields(QWidget):
     pick_wanted = Signal()
     #: A table is to be brought in, or given to every layout.
     bring_wanted, everywhere_wanted = Signal(), Signal()
+    #: The table is to be edited, another made, or all of them looked after.
+    edit_wanted, new_wanted, manage_wanted = Signal(), Signal(), Signal()
 
     def __init__(
         self,
@@ -155,10 +159,12 @@ class PlotFields(QWidget):
         group = Fieldset(tr("Plot style table"), self)
         self.table = Choice("plot.table", self)
         self.table.activated.connect(self._choose_table)
+        self.edit = self._button(tr("Edit…"), self.edit_wanted.emit)
         group.field(tr("Table"), self.table)
         self.everywhere = self._button(tr("Use in every layout"), self.everywhere_wanted.emit)
         self.bring = self._button(tr("Bring in…"), self.bring_wanted.emit)
-        group.line(self.everywhere, self.bring)
+        group.line(self.edit, self.bring)
+        group.line(self.everywhere)
         #: What the table does, or what was done with it.
         self.note = QLabel(self)
         self.note.setWordWrap(True)
@@ -298,7 +304,12 @@ class PlotFields(QWidget):
             self._give_paper((self.page[1], self.page[0]))
 
     def _choose_table(self, index: int) -> None:
-        self.change(plot_styles=self.table.itemData(index))
+        name = self.table.itemData(index)
+        if name not in (NEW, MANAGE):
+            self.change(plot_styles=name)
+            return
+        self.refresh()
+        (self.new_wanted if name == NEW else self.manage_wanted).emit()
 
     def _choose_area(self, index: int) -> None:
         key = self.area.itemData(index)
@@ -437,8 +448,12 @@ class PlotFields(QWidget):
             # One of other programs that we have by another name.
             self.table.addItem(now, now)
             at = self.table.count() - 1
+        self.table.insertSeparator(self.table.count())
+        self.table.addItem(tr("New table…"), NEW)
+        self.table.addItem(tr("Manage tables…"), MANAGE)
         self.table.setCurrentIndex(at)
         self.everywhere.setEnabled(bool(now))
+        self.edit.setEnabled(self._tables.state(now) == "found")
 
     def say(self, text: str) -> None:
         """Under the table, what came of it."""

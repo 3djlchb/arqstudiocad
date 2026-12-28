@@ -1300,7 +1300,7 @@ CAD = Discipline(
                         ("PLOT", lambda: tr("Plot PDF")),
                         ("PREVIEW", lambda: tr("Preview")),
                         ("ASPLOTTED", lambda: tr("As Plotted")),
-                        ("STYLESMANAGER", lambda: tr("Choose Table")),
+                        ("STYLESMANAGER", lambda: tr("Manage Tables")),
                     ),
                 ),
                 RibbonGroup(

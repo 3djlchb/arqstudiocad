@@ -478,6 +478,14 @@ impl CadDocument {
         Ok(summary)
     }
 
+    /// Has what names the plot style table `old` name `new`
+    /// (`Document::rename_plot_styles`), one undo step.
+    pub fn rename_plot_styles(&mut self, old: &str, new: &str) -> CadResult<ChangeSet> {
+        let ((), summary) =
+            self.transact("STYLESMANAGER", |doc| Ok(doc.rename_plot_styles(old, new)?))?;
+        Ok(summary)
+    }
+
     /// Keeps in the page of the layout `id` how it is plotted
     /// (`Document::set_plot_setup`), one undo step.
     pub fn set_plot_setup(

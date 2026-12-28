@@ -33,6 +33,7 @@ use flate2::read::ZlibDecoder;
 use flate2::write::ZlibEncoder;
 
 use crate::lineweights::Lineweight;
+use crate::plot_style_lines::{PlotLine, PlotStyleValue};
 
 /// How a `.ctb` starts: what it is, and that it is compressed with zlib.
 const HEADING: &[u8; 48] = b"PIAFILEVERSION_2.0,CTBVER1,compress\r\npmzlibcodec";
@@ -105,7 +106,7 @@ pub struct PlotStyleTable {
 struct PlotStyle(Vec<(String, String)>);
 
 /// How an index color is plotted.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PlotPen {
     /// Its red, green and blue; `None`: the object's own color.
     pub color: Option<[u8; 3]>,
@@ -115,6 +116,8 @@ pub struct PlotPen {
     pub screening: u8,
     /// Its width; `None`: the object's own.
     pub lineweight: Option<Lineweight>,
+    /// How its lines are drawn.
+    pub line: PlotLine,
 }
 
 impl PlotPen {
@@ -220,6 +223,14 @@ impl PlotStyleTable {
         Self::plain().each(|table, color| table.set_screening(color, percent))
     }
 
+    /// As offices plot: 1 to 249 in black, and the last six, which are
+    /// grays, in their own color.
+    pub fn office() -> Self {
+        let mut table = Self::plain();
+        (1..250).for_each(|color| table.set_color(color, Some([0; 3])));
+        table
+    }
+
     fn each(mut self, change: impl Fn(&mut Self, u8)) -> Self {
         (1..=255).for_each(|color| change(&mut self, color));
         self
@@ -256,6 +267,7 @@ impl PlotStyleTable {
                 grayscale: false,
                 screening: 100,
                 lineweight: None,
+                line: PlotLine::default(),
             };
         };
         // 0 is the object's width; what follows, the table's from its first.
@@ -270,6 +282,106 @@ impl PlotStyleTable {
             lineweight: width
                 .and_then(|said| hundredths(said))
                 .map(Lineweight::Hundredths),
+            line: PlotLine::said(
+                style.number("linetype").unwrap_or(-1),
+                style.number("end_style").unwrap_or(-1),
+                style.number("join_style").unwrap_or(-1),
+                self.linetype_scale().unwrap_or(1.0),
+            ),
+        }
+    }
+
+    /// What it says of `color`; what it does not say, as one that changes
+    /// nothing. A pen the file says is not one is the first there is.
+    pub fn value(&self, color: u8, value: PlotStyleValue) -> i32 {
+        let style = usize::from(color).checked_sub(1);
+        let style = style.and_then(|at| self.styles.get(at));
+        let plain = || {
+            let said = PLAIN.iter().find(|(key, _)| *key == value.key());
+            said.map_or("", |(_, value)| value)
+        };
+        let said = style.and_then(|style| style.says(value.key()));
+        let read = |said: &str| match said.trim() {
+            "TRUE" => Some(1),
+            "FALSE" => Some(0),
+            number => number.parse::<i32>().ok(),
+        };
+        let number = said.and_then(read).or_else(|| read(plain())).unwrap_or(0);
+        let number = match value {
+            PlotStyleValue::Grayscale => i32::from(number & GRAYSCALE != 0),
+            PlotStyleValue::Dithering => i32::from(number & DITHERING != 0),
+            _ => number,
+        };
+        if value.holds(number) {
+            number
+        } else {
+            read(plain()).unwrap_or(0)
+        }
+    }
+
+    /// Makes it say `number` of `color`; whether it can be.
+    #[must_use]
+    pub fn set_value(&mut self, color: u8, value: PlotStyleValue, number: i32) -> bool {
+        if !value.holds(number) {
+            return false;
+        }
+        let Some(style) = self.style_mut(color) else {
+            return false;
+        };
+        match value {
+            PlotStyleValue::Grayscale => style.set_policy(GRAYSCALE, number != 0),
+            PlotStyleValue::Dithering => style.set_policy(DITHERING, number != 0),
+            PlotStyleValue::Adaptive => {
+                let said = if number == 0 { "FALSE" } else { "TRUE" };
+                style.say(value.key(), said.to_owned(), "linetype");
+            }
+            _ => {
+                let at = PLAIN.iter().position(|(key, _)| *key == value.key());
+                let after = at.map_or("description", |at| PLAIN[at.saturating_sub(1)].0);
+                style.say(value.key(), number.to_string(), after);
+            }
+        }
+        true
+    }
+
+    /// Plots `color` as the object says in everything.
+    pub fn reset(&mut self, color: u8) {
+        let Some(style) = self.style_mut(color) else {
+            return;
+        };
+        for (key, value) in &PLAIN[1..] {
+            style.say(key, (*value).to_owned(), "description");
+        }
+        style.0.retain(|(key, _)| key != "mode_color");
+    }
+
+    /// How many times as long it makes the linetypes that are not ISO's;
+    /// `None`: it leaves them.
+    pub fn linetype_scale(&self) -> Option<f64> {
+        let said = |wanted: &str| {
+            let said = self.heading.iter().find(|(key, _)| key == wanted);
+            said.map(|(_, value)| value.trim())
+        };
+        if said("apply_factor")? != "TRUE" {
+            return None;
+        }
+        let factor = said("scale_factor")?.parse::<f64>().ok()?;
+        (factor.is_finite() && factor > 0.0).then_some(factor)
+    }
+
+    /// Makes those linetypes `factor` times as long, or leaves them.
+    pub fn set_linetype_scale(&mut self, factor: Option<f64>) {
+        let apply = if factor.is_some() { "TRUE" } else { "FALSE" };
+        if let Some(factor) = factor {
+            self.set_heading("scale_factor", factor.to_string());
+        }
+        self.set_heading("apply_factor", apply.to_owned());
+    }
+
+    fn set_heading(&mut self, key: &str, value: String) {
+        match self.heading.iter_mut().find(|(k, _)| k == key) {
+            Some((_, said)) => *said = value,
+            None => self.heading.push((key.to_owned(), value)),
         }
     }
 
@@ -297,6 +409,30 @@ impl PlotStyleTable {
             None => style.0.retain(|(key, _)| key != "mode_color"),
         }
         style.set_policy(OWN_COLOR, rgb.is_some());
+    }
+
+    /// Makes `widths`, in hundredths of a millimetre, those it offers, and
+    /// leaves each color the one it has; whether it can: none that a color
+    /// has may be missing.
+    #[must_use]
+    pub fn set_widths(&mut self, widths: &[u16]) -> bool {
+        let mut widths = widths.to_vec();
+        widths.sort_unstable();
+        widths.dedup();
+        let used: Vec<Option<u16>> = (1..=255)
+            .map(|color| match self.pen(color).lineweight {
+                Some(Lineweight::Hundredths(width)) => Some(width),
+                _ => None,
+            })
+            .collect();
+        if used.iter().flatten().any(|width| !widths.contains(width)) {
+            return false;
+        }
+        self.widths = widths.into_iter().map(millimetres).collect();
+        for (color, width) in (1..=255).zip(used) {
+            self.set_width(color, width);
+        }
+        true
     }
 
     /// Plots `color` in gray, or not.

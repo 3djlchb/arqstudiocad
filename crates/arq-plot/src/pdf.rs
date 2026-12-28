@@ -3,7 +3,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write as _;
 
-use arq_render::{POINTS_PER_MM, PlotInk, PlotInside, PlotSink, PlotStep, PlotTriangle};
+use arq_core::{PlotEnd, PlotJoin};
+use arq_render::{
+    POINTS_PER_MM, PlotInk, PlotInside, PlotSink, PlotStep, PlotStroke, PlotTriangle,
+};
 use flate2::Compression;
 use flate2::write::ZlibEncoder;
 use pdf_writer::types::Predictor;
@@ -126,6 +129,8 @@ struct State {
     line: Option<[u8; 3]>,
     area: Option<[u8; 3]>,
     width: Option<f64>,
+    /// How lines end and meet.
+    ends: Option<(PlotEnd, PlotJoin)>,
     opacity: Option<u8>,
 }
 
@@ -248,6 +253,26 @@ impl PdfPage<'_> {
         self.state.opacity = Some(opacity);
     }
 
+    /// How lines end and meet; PDF has no diamonds: the nearest it has.
+    fn ends(&mut self, end: PlotEnd, join: PlotJoin) {
+        let before = self.state.ends.replace((end, join));
+        let before = before.unwrap_or_default();
+        if before.0 != end {
+            self.content.op(match end {
+                PlotEnd::Butt => "0 J",
+                PlotEnd::Round => "1 J",
+                PlotEnd::Square | PlotEnd::Diamond => "2 J",
+            });
+        }
+        if before.1 != join {
+            self.content.op(match join {
+                PlotJoin::Miter => "0 j",
+                PlotJoin::Round => "1 j",
+                PlotJoin::Bevel | PlotJoin::Diamond => "2 j",
+            });
+        }
+    }
+
     fn color(&mut self, rgb: [u8; 3], gray: &str, color: &str) {
         let part = |c: u8| f64::from(c) / 255.0;
         if rgb[0] == rgb[1] && rgb[1] == rgb[2] {
@@ -352,18 +377,19 @@ impl PlotSink for PdfPage<'_> {
         });
     }
 
-    fn stroke(&mut self, ink: PlotInk, width: f64, path: &[PlotStep]) {
+    fn stroke(&mut self, ink: PlotInk, stroke: PlotStroke, path: &[PlotStep]) {
         self.begin();
         self.opacity(ink.opacity);
         if self.state.line != Some(ink.rgb) {
             self.color(ink.rgb, "G", "RG");
             self.state.line = Some(ink.rgb);
         }
-        if self.state.width != Some(width) {
-            self.content.number(width);
+        if self.state.width != Some(stroke.width) {
+            self.content.number(stroke.width);
             self.content.op("w");
-            self.state.width = Some(width);
+            self.state.width = Some(stroke.width);
         }
+        self.ends(stroke.end, stroke.join);
         self.path(path);
         self.content.op("S");
     }

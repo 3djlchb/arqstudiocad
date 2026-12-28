@@ -6,7 +6,7 @@
 //! is cut within a tenth of a millimetre of where it should be.
 
 use crate::camera::Camera;
-use crate::plot::{Onto, PlotInk, PlotLook, PlotSink};
+use crate::plot::{Onto, PlotInk, PlotLook, PlotSink, PlotStroke};
 use crate::plot_path::{Reach, Strokes};
 use crate::plot_picture::{camera_of, rows_at_once};
 use crate::raster::{alpha, clip, ink};
@@ -39,7 +39,11 @@ pub(crate) fn plot_hidden(scene: &Scene, onto: &Onto, look: &PlotLook, sink: &mu
             rgb: ink(run.color, [255; 3]),
             opacity: alpha(run.transparency.seen(look.transparency)),
         };
-        strokes.style(run.layer.as_ref(), ink, look.width(run.lineweight));
+        strokes.style(
+            run.layer.as_ref(),
+            ink,
+            PlotStroke::new(look.width(run.lineweight), None),
+        );
         if let [point] = run.points[..] {
             if pieces.first().is_some_and(|p| !p.seen.is_empty()) {
                 strokes.dot(place(&point), (1.0, 0.0));

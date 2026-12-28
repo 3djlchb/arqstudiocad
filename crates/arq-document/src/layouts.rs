@@ -702,7 +702,7 @@ pub(crate) fn turned_page(layout: &CodecLayout, rotation: i16) -> ((f64, f64), [
 }
 
 /// The name of a file a drawing names with its folder or without.
-fn file_name(path: &str) -> &str {
+pub(crate) fn file_name(path: &str) -> &str {
     path.rsplit(['/', '\\']).next().unwrap_or(path).trim()
 }
 

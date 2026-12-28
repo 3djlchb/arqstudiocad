@@ -19,16 +19,16 @@ from arqstudiocad.commands import (
 )
 from arqstudiocad.commands.layouts import drawing_of, typed_page, which_layout
 from arqstudiocad.commands.plot_styles import typed_table
+from arqstudiocad.commands.plot_tables import look_of, table_tools
 from arqstudiocad.core import CadDocument, CadLayout
-from arqstudiocad.events import Drag, PlotStylesChanged
+from arqstudiocad.events import Drag
 from arqstudiocad.i18n import tr
 from arqstudiocad.layout_making import page_text
 from arqstudiocad.layout_viewports import front_layout
 from arqstudiocad.plot_asking import PlotDraft, PlotTools
-from arqstudiocad.plot_styles import sheet_of, table_text
+from arqstudiocad.plot_styles import sheet_of
 from arqstudiocad.plotting import (
     Area,
-    PlotLook,
     PlotSettings,
     PlotSheet,
     PlottedFile,
@@ -59,23 +59,11 @@ def plot_window(ctx: CommandContext, enlarged: bool = False) -> CommandScript:
         raise CommandCancelledError(
             tr("The model is not plotted yet: choose the tab of a layout, and plot that.")
         )
-    look = look_of(ctx, document)
 
     def kept(how: PlotSettings) -> str:
         return _keep(ctx, document, sheet.id, how)
 
-    def everywhere(name: str) -> str:
-        every = [each.id for each in document.layouts]
-        ctx.session.edit(document, lambda d: d.set_plot_styles(every, name))
-        return tr("Plot styles of every layout: {name}.", name=table_text(name))
-
-    tools = PlotTools(
-        ctx.plot_styles,
-        look,
-        kept,
-        everywhere,
-        lambda: ctx.session.bus.publish(PlotStylesChanged()),
-    )
+    tools = PlotTools(table_tools(ctx, document, sheet), kept)
     draft = PlotDraft(page_settings(sheet), suggested_path(document, sheet), enlarged=enlarged)
     while True:
         answer = ctx.ui.plot(document, sheet, draft, tools)
@@ -126,10 +114,6 @@ def _keep(
         "another already, which its sheet is measured by.",
         name=sheet.name,
     )
-
-
-def look_of(ctx: CommandContext, document: CadDocument) -> PlotLook:
-    return PlotLook(ctx.layout_paper(), ctx.lineweight_default(), ctx.linetype_glyphs(document))
 
 
 def plot_typed(ctx: CommandContext) -> CommandScript:
@@ -354,4 +338,4 @@ def _say_table(ctx: CommandContext, name: str) -> None:
             pass
 
 
-__all__ = ["look_of", "pick_box", "plot_to", "plot_typed", "plot_window"]
+__all__ = ["pick_box", "plot_to", "plot_typed", "plot_window"]

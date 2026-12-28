@@ -65,6 +65,7 @@ fn item(shape: Shape, color: u8, glass: u8, mm: Lineweight) -> DrawItem {
             lineweight: mm,
             transparency: Transparency::from_percent(glass),
             layer: None,
+            plotted: None,
         })),
         run: None,
     }

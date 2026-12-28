@@ -2,8 +2,9 @@
 //! down each mark, looked at with no PDF.
 
 use std::f64::consts::PI;
+use std::sync::Arc;
 
-use arq_core::CadDocument;
+use arq_core::{CadDocument, PlotStyleValue};
 use arq_document::sample_sheets::SampleWindow;
 use arq_geometry::Circle;
 
@@ -25,6 +26,8 @@ pub(crate) enum Mark {
 #[derive(Default)]
 pub(crate) struct Written {
     pub(crate) marks: Vec<Mark>,
+    /// How the lines of each path were drawn.
+    strokes: Vec<PlotStroke>,
     layer: Option<String>,
 }
 
@@ -43,10 +46,11 @@ impl PlotSink for Written {
         self.marks
             .push(Mark::Fill(layer, ink, path.to_vec(), inside));
     }
-    fn stroke(&mut self, ink: PlotInk, width: f64, path: &[PlotStep]) {
+    fn stroke(&mut self, ink: PlotInk, stroke: PlotStroke, path: &[PlotStep]) {
         let layer = self.layer.clone();
+        self.strokes.push(stroke);
         self.marks
-            .push(Mark::Stroke(layer, ink, width, path.to_vec()));
+            .push(Mark::Stroke(layer, ink, stroke.width, path.to_vec()));
     }
     fn shade(&mut self, opacity: u8, triangles: &[PlotTriangle]) {
         self.marks.push(Mark::Shade(opacity, triangles.to_vec()));
@@ -298,7 +302,7 @@ fn lines_that_meet_are_one_line_and_a_loop_is_closed() {
         rgb: [0; 3],
         opacity: 255,
     };
-    strokes.style(None, black, 1.0);
+    strokes.style(None, black, PlotStroke::new(1.0, None));
     for w in [(0.0, 0.0), (9.0, 0.0), (9.0, 9.0), (0.0, 0.0)].windows(2) {
         strokes.line(w[0], w[1]);
     }
@@ -326,7 +330,7 @@ fn what_is_translucent_is_a_mark_for_each_object() {
         let mut sink = Written::default();
         let mut strokes = Strokes::new(&mut sink);
         for i in 0..3 {
-            strokes.style(None, ink, 1.0);
+            strokes.style(None, ink, PlotStroke::new(1.0, None));
             strokes.line((0.0, f64::from(i)), (9.0, 5.0));
             strokes.end_object();
         }
@@ -421,4 +425,119 @@ fn far_coordinates_lose_nothing() {
         panic!("{steps:?}")
     };
     assert!((150.0..160.0).contains(&end), "{end}");
+}
+
+/// What a sheet with a red dashed line and a green one, both from (10, 50)
+/// to (40, 50), draws with a table that says `value` of red.
+fn with_a_table(values: &[(PlotStyleValue, i32)]) -> Written {
+    let mut table = arq_core::PlotStyleTable::plain();
+    for (value, number) in values {
+        assert!(table.set_value(1, *value, *number));
+    }
+    let (mut cad, layout, _) = sheet(Vec::new(), |_| {});
+    cad.load_linetypes(&[arq_core::LinetypeDefinition {
+        name: "DASHED".to_owned(),
+        description: String::new(),
+        pattern: vec![10.0, -5.0],
+        complex: Vec::new(),
+    }])
+    .unwrap();
+    let layer = cad.document().current_layer().id();
+    cad.set_layer_linetype(layer, "DASHED").unwrap();
+    cad.bring_to_front(arq_core::Space::Layout(layout)).unwrap();
+    for color in [1, 3] {
+        let (id, _) = cad.add_line(p(10.0, 50.0), p(40.0, 50.0)).unwrap();
+        cad.set_entity_color(&[id], Color::Index(color)).unwrap();
+    }
+    let table = Some(Arc::new(table));
+    let sheet = SheetScene::build_to_plot(cad.document(), layout, &a4(), table).unwrap();
+    let mut sink = Written::default();
+    sheet.plot(&PLACE, &LOOK, &mut sink);
+    sink
+}
+
+fn pieces(mark: &Mark) -> usize {
+    let steps = steps(std::slice::from_ref(mark));
+    let began = |s: &&PlotStep| matches!(s, PlotStep::Move(_));
+    steps.iter().filter(began).count()
+}
+
+#[test]
+fn a_tables_linetype_takes_the_place_of_the_objects() {
+    let plain = with_a_table(&[]);
+    let own = pieces(&plain.marks[0]);
+    assert!(own > 1 && pieces(&plain.marks[1]) == own);
+    // Whole, in one color; the other keeps its own.
+    let solid = with_a_table(&[(PlotStyleValue::Linetype, 0)]);
+    assert_eq!((pieces(&solid.marks[0]), pieces(&solid.marks[1])), (1, own));
+    // Dashes of 3 mm and gaps of 1.5: seven of them in 30 mm of paper.
+    let dashed = with_a_table(&[(PlotStyleValue::Linetype, 1)]);
+    assert_eq!(pieces(&dashed.marks[0]), 7);
+    let first = steps(&dashed.marks[..1]);
+    let [PlotStep::Move([a, _]), .., PlotStep::Line([b, _])] = first[..] else {
+        panic!("{first:?}")
+    };
+    assert_eq!((a, b), (10.0, 40.0), "from end to end");
+    let dash = |i: usize| match (first[i], first[i + 1]) {
+        (PlotStep::Move(a), PlotStep::Line(b)) => b[0] - a[0],
+        _ => panic!("{first:?}"),
+    };
+    assert!((dash(2) - 3.0).abs() < 1e-6, "{first:?}");
+}
+
+#[test]
+fn a_dot_is_as_long_as_it_is_wide() {
+    let long = |end| {
+        let dots = [(PlotStyleValue::Linetype, 2), (PlotStyleValue::End, end)];
+        let drawn = with_a_table(&dots);
+        let steps = steps(&drawn.marks[..1]);
+        let [PlotStep::Move(a), PlotStep::Line(b)] = steps[2..4] else {
+            panic!("{steps:?}")
+        };
+        (b[0] - a[0], drawn.strokes[0].width / POINTS_PER_MM)
+    };
+    let (butt, width) = long(0);
+    assert!((butt - width).abs() < 1e-6, "{butt} {width}");
+    let (square, width) = long(1);
+    assert!(square < width / 4.0, "its ends make it as long: {square}");
+}
+
+#[test]
+fn a_tables_linetype_is_as_long_at_any_scale() {
+    // At 1:10: 30 mm of paper are 300 of the model.
+    let window = SampleWindow {
+        center: (70.0, 50.0),
+        middle: (1000.0, 500.0),
+        shows: 500.0,
+        ..SampleWindow::default()
+    };
+    let (cad, layout, _) = sheet(vec![window], |cad| {
+        let (id, _) = cad.add_line(p(800.0, 500.0), p(1100.0, 500.0)).unwrap();
+        cad.set_entity_color(&[id], Color::Index(1)).unwrap();
+    });
+    let mut table = arq_core::PlotStyleTable::plain();
+    assert!(table.set_value(1, PlotStyleValue::Linetype, 1));
+    let table = Some(Arc::new(table));
+    let sheet = SheetScene::build_to_plot(cad.document(), layout, &a4(), table).unwrap();
+    let marks = written(&sheet, &LOOK);
+    let line = marks.iter().find(|m| matches!(m, Mark::Stroke(..)));
+    assert_eq!(pieces(line.unwrap()), 7);
+}
+
+#[test]
+fn a_tables_ends_and_corners_reach_the_paper() {
+    let ends = |values: &[_]| {
+        let drawn = with_a_table(values);
+        drawn
+            .strokes
+            .iter()
+            .map(|s| (s.end, s.join))
+            .collect::<Vec<_>>()
+    };
+    let own = (PlotEnd::Square, PlotJoin::Miter);
+    assert_eq!(ends(&[]), [own, own]);
+    assert_eq!(
+        ends(&[(PlotStyleValue::End, 0), (PlotStyleValue::Join, 2)]),
+        [(PlotEnd::Butt, PlotJoin::Round), own]
+    );
 }

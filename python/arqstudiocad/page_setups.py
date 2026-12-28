@@ -9,10 +9,9 @@ from pathlib import Path
 from arqstudiocad.core import CadChangeSet, CadDocument, CadLayout, CadPage
 from arqstudiocad.i18n import tr
 from arqstudiocad.layout_making import GivenPaper, page_text
-from arqstudiocad.plot_styles import PlotStyleLibrary
+from arqstudiocad.plot_table_tools import TableTools
 from arqstudiocad.plotting import (
     OtherPage,
-    PlotLook,
     PlotSettings,
     as_the_sheet,
     page_settings,
@@ -113,8 +112,8 @@ class PageAsked:
 class PageTools:
     """What the windows may do in the drawing while they are open."""
 
-    tables: PlotStyleLibrary
-    look: PlotLook
+    #: What they may do with the plot style tables.
+    styles: TableTools
     #: The paper of who has none.
     usual: GivenPaper
     #: Tells the application what was done in the drawing.
@@ -126,8 +125,6 @@ class PageTools:
     #: Opens another drawing to read it, on any thread, and lets go of it.
     read: Callable[[Path], CadDocument]
     let_go: Callable[[CadDocument], None]
-    #: Tells the application that the tables there are, are others.
-    tables_changed: Callable[[], None]
 
 
 def find_setup(document: CadDocument, name: str) -> CadLayout | None:

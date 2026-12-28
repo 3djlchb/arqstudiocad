@@ -2,12 +2,15 @@
 //! 0074 D1): the same marks the PDF gets, painted. So the two cannot differ.
 
 use arq_render::{
-    PICTURE_DOTS, POINTS_PER_MM, PlotInk, PlotInside, PlotSink, PlotStep, PlotTriangle, SheetScene,
+    PICTURE_DOTS, POINTS_PER_MM, PlotInk, PlotInside, PlotSink, PlotStep, PlotStroke, PlotTriangle,
+    SheetScene,
 };
 use tiny_skia::{
     Color, FillRule, FilterQuality, LineCap, LineJoin, Mask, Paint, Path, PathBuilder, Pixmap,
     PixmapPaint, PremultipliedColorU8, Rect, Shader, Stroke, Transform,
 };
+
+use arq_core::{PlotEnd, PlotJoin};
 
 use crate::pdf::MITER;
 use crate::placing::{Placed, PlotSetup, place};
@@ -297,15 +300,23 @@ impl PlotSink for Painter<'_> {
         );
     }
 
-    fn stroke(&mut self, ink: PlotInk, width: f64, path: &[PlotStep]) {
+    fn stroke(&mut self, ink: PlotInk, stroke: PlotStroke, path: &[PlotStep]) {
         let Some(path) = self.path(path) else {
             return;
         };
         let stroke = Stroke {
-            width: (width * self.scale).max(THINNEST) as f32,
+            width: (stroke.width * self.scale).max(THINNEST) as f32,
             miter_limit: f32::from(MITER),
-            line_cap: LineCap::Square,
-            line_join: LineJoin::Miter,
+            line_cap: match stroke.end {
+                PlotEnd::Butt => LineCap::Butt,
+                PlotEnd::Round => LineCap::Round,
+                PlotEnd::Square | PlotEnd::Diamond => LineCap::Square,
+            },
+            line_join: match stroke.join {
+                PlotJoin::Miter => LineJoin::Miter,
+                PlotJoin::Round => LineJoin::Round,
+                PlotJoin::Bevel | PlotJoin::Diamond => LineJoin::Bevel,
+            },
             dash: None,
         };
         self.pixels.stroke_path(
