@@ -76,6 +76,7 @@ if TYPE_CHECKING:
     from arqstudiocad.commands.hatch_editing import HatchShown
     from arqstudiocad.hatch_patterns import HatchPattern
     from arqstudiocad.hatch_settings import Filling
+    from arqstudiocad.page_setups import PageAsked, PageTools
     from arqstudiocad.pattern_drafts import PatternDraft
     from arqstudiocad.plot_asking import PlotAnswer, PlotDraft, PlotTools
     from arqstudiocad.plotting import Glyphs
@@ -633,16 +634,21 @@ class UiServices(Protocol):
         each, or whose are wanted instead; None if it was cancelled."""
         ...
 
-    def set_page(
+    def page_setups(
         self,
         document: CadDocument,
-        layout: CadLayout,
-        usual: GivenPaper,
-        show: Callable[[GivenPaper], None],
-    ) -> bool:
-        """Shows the page of ``layout``, or ``usual`` when it has none, to
-        change it (ADR 0072 D6): ``show`` is told each one chosen; whether
-        it was accepted."""
+        sheet: CadLayout,
+        tools: "PageTools",
+        asked: "PageAsked | None",
+    ) -> "PageAsked | None":
+        """The Page Setup Manager, for ``sheet`` first (PAGESETUP, ADR 0074
+        D11), or going on with what it ``asked`` for: what it closed for, to be
+        picked in the drawing, or None when it is done. ``tools`` is what it
+        does in the drawing."""
+        ...
+
+    def wants_page_setup(self) -> bool:
+        """Whether the Page Setup Manager is wanted for each new layout."""
         ...
 
     def plot(

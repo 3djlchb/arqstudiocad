@@ -263,8 +263,8 @@ def help_texts() -> dict[str, str]:
             "their viewports and what is drawn on them."
         ),
         "PAGESETUP": tr(
-            "Changes the paper of the layout, its orientation and its margins. The sheet changes "
-            "as you choose."
+            "Sets the paper of the layouts and how they are plotted, each its own or in page "
+            "setups that several layouts use."
         ),
         "ASPLOTTED": tr(
             "Shows the layout as it will be plotted, with the colors and widths of its plot "

@@ -203,14 +203,14 @@ fn read_area(area: PyArea) -> PyResult<PlotArea> {
             "extents" => Ok(PlotArea::Extents),
             _ => Err(PyValueError::new_err(format!("no plot area {name:?}"))),
         },
-        PyArea::Window((x0, y0, x1, y1)) => {
-            let point = |x, y| Point2::new(x, y).map_err(|e| PyValueError::new_err(e.to_string()));
-            Ok(PlotArea::Window(Bounds2::new(
-                point(x0, y0)?,
-                point(x1, y1)?,
-            )))
-        }
+        PyArea::Window(window) => box_of(window).map(PlotArea::Window),
     }
+}
+
+/// The box from one corner to the other.
+pub(crate) fn box_of((x0, y0, x1, y1): (f64, f64, f64, f64)) -> PyResult<Bounds2> {
+    let point = |x, y| Point2::new(x, y).map_err(|e| PyValueError::new_err(e.to_string()));
+    Ok(Bounds2::new(point(x0, y0)?, point(x1, y1)?))
 }
 
 pub(crate) fn refused(problem: PlotProblem) -> PyErr {

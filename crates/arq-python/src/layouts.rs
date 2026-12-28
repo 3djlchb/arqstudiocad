@@ -168,6 +168,20 @@ impl CadLayout {
         self.0.page.placing.upside_down
     }
 
+    /// The page setup with a name it uses, by that name; empty when its page
+    /// is its own. The drawing may have none called so.
+    #[getter]
+    fn page_setup(&self) -> &str {
+        &self.0.page.setup
+    }
+
+    /// What of its paper the printer reaches, on the sheet; `None` without a
+    /// size.
+    #[getter]
+    fn printable(&self) -> Option<CadBounds2> {
+        self.0.page.printable().map(CadBounds2)
+    }
+
     fn __repr__(&self) -> String {
         format!("CadLayout(id={}, name={:?})", self.0.id, self.0.name)
     }

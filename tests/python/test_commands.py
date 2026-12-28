@@ -65,8 +65,9 @@ from arqstudiocad.events import (
 )
 from arqstudiocad.hatch_patterns import HatchPattern
 from arqstudiocad.hatch_settings import Filling
-from arqstudiocad.layout_making import ChosenLayouts, GivenPaper, Picture
+from arqstudiocad.layout_making import ChosenLayouts, Picture
 from arqstudiocad.object_scales import ObjectScalesEdit
+from arqstudiocad.page_setups import PageAsked, PageTools
 from arqstudiocad.pattern_drafts import PatternDraft
 from arqstudiocad.plot_asking import PlotAnswer, PlotDraft, PlotTools
 from arqstudiocad.scale_lists import ScaleListEdit
@@ -191,7 +192,10 @@ class FakeUi:
     layouts_answer: Callable[[CadDocument, Mapping[int, Picture]], ChosenLayouts | None] = (
         lambda _source, _pictures: None
     )
-    page_answer: Callable[[Callable[[GivenPaper], None]], bool] = lambda _show: False
+    page_answer: Callable[[CadDocument, PageTools, PageAsked | None], PageAsked | None] = (
+        lambda _document, _tools, _asked: None
+    )
+    page_for_new: bool = False
     plot_answer: Callable[[PlotDraft, PlotTools], PlotAnswer | None] = lambda _draft, _tools: None
     asked: list[str] = field(default_factory=list)
 
@@ -339,15 +343,18 @@ class FakeUi:
         self.asked.append("layouts")
         return self.layouts_answer(source, pictures)
 
-    def set_page(
+    def page_setups(
         self,
         document: CadDocument,
-        layout: CadLayout,
-        usual: GivenPaper,
-        show: Callable[[GivenPaper], None],
-    ) -> bool:
-        self.asked.append(f"page of {layout.name}")
-        return self.page_answer(show)
+        sheet: CadLayout,
+        tools: PageTools,
+        asked: PageAsked | None,
+    ) -> PageAsked | None:
+        self.asked.append(f"page of {sheet.name}")
+        return self.page_answer(document, tools, asked)
+
+    def wants_page_setup(self) -> bool:
+        return self.page_for_new
 
     def plot(
         self, document: CadDocument, sheet: CadLayout, draft: PlotDraft, tools: PlotTools

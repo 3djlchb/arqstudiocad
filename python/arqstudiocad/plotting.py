@@ -71,6 +71,15 @@ class PlotSheet:
 
 
 @dataclass(frozen=True, slots=True)
+class OtherPage:
+    """The page a sheet would have: its margins, left, bottom, right and top
+    in millimeters, and where its paper is on the sheet, in its units."""
+
+    margins: tuple[float, float, float, float]
+    on_sheet: tuple[float, float, float, float]
+
+
+@dataclass(frozen=True, slots=True)
 class PlotLook:
     """What the application knows and the drawing does not say."""
 
@@ -165,15 +174,19 @@ def draw(
     size: tuple[int, int],
     zoom: float,
     corner: tuple[float, float],
+    page: OtherPage | None = None,
 ) -> tuple[CadPlottedSheet, bytes]:
     """``seen`` as :func:`plot` plots it, in ``size`` dots: ``zoom`` of them to
-    a millimeter of paper, whose upper left corner is at ``corner``. On any
-    thread. Raises ``ValueError`` as `CadPlotPreview.draw`."""
+    a millimeter of paper, whose upper left corner is at ``corner``; on
+    ``page``, in place of the sheet's own. On any thread.
+    Raises ``ValueError`` as `CadPlotPreview.draw`."""
     return seen.draw(
         *size,
         zoom,
         corner,
         paper=how.paper,
+        margins=None if page is None else page.margins,
+        on_sheet=None if page is None else page.on_sheet,
         area=how.area,
         scale=how.scale,
         offset=how.offset,
@@ -284,6 +297,7 @@ __all__ = [
     "SUFFIX",
     "Area",
     "Glyphs",
+    "OtherPage",
     "PlotLook",
     "PlotSettings",
     "PlotSheet",

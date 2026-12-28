@@ -59,7 +59,7 @@ def plot_window(ctx: CommandContext, enlarged: bool = False) -> CommandScript:
         raise CommandCancelledError(
             tr("The model is not plotted yet: choose the tab of a layout, and plot that.")
         )
-    look = _look(ctx, document)
+    look = look_of(ctx, document)
 
     def kept(how: PlotSettings) -> str:
         return _keep(ctx, document, sheet.id, how)
@@ -83,7 +83,7 @@ def plot_window(ctx: CommandContext, enlarged: bool = False) -> CommandScript:
             raise CommandCancelledError()
         way, draft = answer
         if way == "pick":
-            area = yield from _window(ctx, document, sheet)
+            area = yield from pick_box(ctx, document, sheet)
             # Large and in the middle, as one that is picked is wanted.
             settings = replace(draft.settings, area=area, scale=None, offset=None)
             draft = replace(draft, settings=settings, enlarged=False)
@@ -128,7 +128,7 @@ def _keep(
     )
 
 
-def _look(ctx: CommandContext, document: CadDocument) -> PlotLook:
+def look_of(ctx: CommandContext, document: CadDocument) -> PlotLook:
     return PlotLook(ctx.layout_paper(), ctx.lineweight_default(), ctx.linetype_glyphs(document))
 
 
@@ -200,10 +200,10 @@ def _area(ctx: CommandContext, document: CadDocument, sheet: CadLayout) -> Askin
     answer = yield ctx.choose(tr("Enter plot area"), options, default="L")
     if answer != "W":
         return "layout" if answer == "L" else "extents"
-    return (yield from _window(ctx, document, sheet))
+    return (yield from pick_box(ctx, document, sheet))
 
 
-def _window(
+def pick_box(
     ctx: CommandContext, document: CadDocument, sheet: CadLayout
 ) -> Asking[tuple[float, float, float, float]]:
     """A box picked on the sheet, by two corners."""
@@ -286,7 +286,7 @@ def plot_to(
     """Plots ``sheet`` to ``path``, and says what was done and what the user
     has to know of it."""
     table = ctx.plot_styles.find(how.plot_styles) if how.styled else None
-    look = _look(ctx, document)
+    look = look_of(ctx, document)
     page = PlotSheet(sheet.id, how, table)
     title = f"{Path(document.name).stem} - {sheet.name}"
 
@@ -354,4 +354,4 @@ def _say_table(ctx: CommandContext, name: str) -> None:
             pass
 
 
-__all__ = ["plot_to", "plot_typed", "plot_window"]
+__all__ = ["look_of", "pick_box", "plot_to", "plot_typed", "plot_window"]

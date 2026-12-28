@@ -90,6 +90,9 @@ pub struct Page {
     pub options: PlotOptions,
     /// What of it is plotted, how large and where on the paper.
     pub placing: PlotPlacing,
+    /// The page setup with a name it uses, by that name; empty when it has
+    /// its own. The drawing may have none called so.
+    pub setup: String,
 }
 
 /// A viewport of a layout: a window on the paper that shows model space.
@@ -633,7 +636,7 @@ pub(crate) fn turn_of(layout: &CodecLayout, unit: f64) -> i16 {
     }
 }
 
-fn read_layout(layout: &CodecLayout, options: PlotOptions) -> Layout {
+pub(crate) fn read_layout(layout: &CodecLayout, options: PlotOptions) -> Layout {
     let unit = sheet_unit(layout);
     let (width, height) = (layout.paper_width, layout.paper_height);
     let given = width.is_finite() && height.is_finite() && width > 0.0 && height > 0.0;
@@ -643,20 +646,7 @@ fn read_layout(layout: &CodecLayout, options: PlotOptions) -> Layout {
     } else {
         layout.plot_rotation
     };
-    let [left, bottom, right, top] = [
-        layout.plot_margin_left,
-        layout.plot_margin_bottom,
-        layout.plot_margin_right,
-        layout.plot_margin_top,
-    ];
-    // The page is the printer's, upright; the drawing is turned on it by
-    // quarters, counterclockwise, so the sheet turns the other way.
-    let ((width, height), margins) = match rotation {
-        1 => ((height, width), [bottom, right, top, left]),
-        2 => ((width, height), [right, top, left, bottom]),
-        3 => ((height, width), [top, left, bottom, right]),
-        _ => ((width, height), [left, bottom, right, top]),
-    };
+    let ((width, height), margins) = turned_page(layout, rotation);
     let size = given.then_some((width, height));
     let paper = size.and_then(|(width, height)| {
         let (x, y) = limits.map_or(
@@ -685,7 +675,29 @@ fn read_layout(layout: &CodecLayout, options: PlotOptions) -> Layout {
             plot_styles_shown: layout.plot_flags.show_plot_styles,
             options,
             placing: plot_placing::read_placing(layout, unit, margins, paper, rotation),
+            setup: layout.plot_page_name.trim().to_owned(),
         },
+    }
+}
+
+/// The size of the paper of `layout` and its margins as they are seen: left,
+/// bottom, right and top.
+///
+/// The page is the printer's, upright; the drawing is turned on it by
+/// quarters, counterclockwise, so the sheet turns the other way.
+pub(crate) fn turned_page(layout: &CodecLayout, rotation: i16) -> ((f64, f64), [f64; 4]) {
+    let (width, height) = (layout.paper_width, layout.paper_height);
+    let [left, bottom, right, top] = [
+        layout.plot_margin_left,
+        layout.plot_margin_bottom,
+        layout.plot_margin_right,
+        layout.plot_margin_top,
+    ];
+    match rotation {
+        1 => ((height, width), [bottom, right, top, left]),
+        2 => ((width, height), [right, top, left, bottom]),
+        3 => ((height, width), [top, left, bottom, right]),
+        _ => ((width, height), [left, bottom, right, top]),
     }
 }
 

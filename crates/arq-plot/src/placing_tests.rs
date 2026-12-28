@@ -133,3 +133,23 @@ fn an_impossible_paper_or_scale_is_refused() {
     };
     assert_eq!(place(&empty, &extents).unwrap_err(), PlotProblem::Nothing);
 }
+
+#[test]
+fn a_sheet_is_seen_on_another_paper_as_its_own() {
+    let sheet = sheet();
+    // A corner 5 further left and 7 further down than that of the sheet's.
+    let own = sheet.page().paper.unwrap();
+    let corner = p(own.min().x() - 5.0, own.min().y() - 7.0);
+    let setup = PlotSetup {
+        paper: Some((600.0, 400.0)),
+        on_sheet: Some(Bounds2::new(
+            corner,
+            p(corner.x() + 600.0, corner.y() + 400.0),
+        )),
+        ..PlotSetup::default()
+    };
+    let placed = place(&sheet, &setup).unwrap();
+    assert!(placed.fits && placed.paper == (600.0, 400.0));
+    let (x, y) = at(&placed, own.min().x(), own.min().y());
+    assert!((x - 5.0).abs() < 1e-9 && (y - 7.0).abs() < 1e-9, "{x} {y}");
+}

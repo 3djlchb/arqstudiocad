@@ -107,6 +107,8 @@ mod model;
 mod named_views;
 mod object_scales;
 mod ocs;
+mod page_fit;
+mod page_setups;
 mod pattern_file;
 mod pattern_objects;
 mod pick;
@@ -234,6 +236,7 @@ pub use matching::MatchSettings;
 pub use measuring::{SolidMeasures, Unmeasured};
 pub use named_views::NamedView;
 pub use object_scales::{HeldScale, ObjectScales, ScalesChanged};
+pub use page_setups::GivenSetup;
 pub use pattern_file::{
     PatternDefinition, PatternFile, PatternProblem, PatternProblemKind, parse_pattern_file,
     pattern_file_text,

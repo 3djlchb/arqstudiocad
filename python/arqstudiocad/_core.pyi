@@ -103,6 +103,7 @@ __all__ = [
     "CadMassProperties",
     "CadNumberFormat",
     "CadObjectScales",
+    "CadPage",
     "CadPlotPreview",
     "CadPlotStyles",
     "CadPlottedSheet",
@@ -854,6 +855,21 @@ class CadDocument:
         ]
         | None = None,
     ) -> CadChangeSet: ...
+    def change_page(self, layouts: Sequence[int], page: CadPage) -> CadChangeSet: ...
+    def layout_with(self, layout: int, page: CadPage) -> CadLayout: ...
+    @property
+    def page_setups(self) -> list[CadLayout]: ...
+    def put_page_setup(
+        self, name: str, page: CadPage, instead_of: str | None = None
+    ) -> CadChangeSet: ...
+    def use_page_setup(self, layouts: Sequence[int], name: str) -> CadChangeSet: ...
+    def remove_page_setup(self, name: str) -> CadChangeSet: ...
+    def bring_page_setups(
+        self, source: CadDocument, names: Sequence[str]
+    ) -> tuple[list[str], CadChangeSet]: ...
+    def free_setup_name(self, name: str) -> str: ...
+    def viewports_cut(self, layout: int) -> list[int]: ...
+    def fit_viewports(self, layout: int, before: CadBounds2) -> CadChangeSet: ...
     def show_plot_styles(self, layout: int, shown: bool) -> CadChangeSet: ...
     def rename_layout(self, layout: int, name: str) -> CadChangeSet: ...
     def move_layout(self, layout: int, position: int) -> CadChangeSet: ...
@@ -2163,8 +2179,32 @@ class CadLayout:
     def plot_offset(self) -> tuple[float, float] | None: ...
     @property
     def plots_upside_down(self) -> bool: ...
+    @property
+    def page_setup(self) -> str: ...
+    @property
+    def printable(self) -> CadBounds2 | None: ...
     def __eq__(self, value: object, /) -> bool: ...
     __hash__: ClassVar[None]  # type: ignore[assignment]
+
+@final
+class CadPage:
+    def __new__(
+        cls,
+        size: tuple[float, float],
+        margins: tuple[float, float, float, float] = ...,
+        *,
+        plot_styles: str = "",
+        uses_plot_styles: bool = True,
+        lineweights: bool = True,
+        scale_lineweights: bool = False,
+        transparency: bool | None = None,
+        paper_on_top: bool = True,
+        area: str | tuple[float, float, float, float] = ...,
+        scale: float | None = ...,
+        offset: tuple[float, float] | None = ...,
+        upside_down: bool = False,
+        plot_styles_shown: bool | None = None,
+    ) -> CadPage: ...
 
 @final
 class CadPlotStyles:
@@ -2266,6 +2306,7 @@ class CadPlotPreview:
         *,
         paper: tuple[float, float] | None = None,
         margins: tuple[float, float, float, float] | None = None,
+        on_sheet: tuple[float, float, float, float] | None = None,
         area: str | tuple[float, float, float, float] = ...,
         scale: float | None = ...,
         offset: tuple[float, float] | None = ...,
