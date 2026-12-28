@@ -452,6 +452,8 @@ takes it back:
 
 **Second part (2026-12-24): what a hatch fills, and EXPLODE.**
 
+  Properties keeps its rows since ([report](../../testing/reference-machine/2026-12-27/fixes.txt)):
+  after the first, a hatch takes 44 ms on the CPU and 51 on the GPU.
 - **`Document::areas_of_hatch`** reads the boundary of a hatch as the areas
   HATCH finds, so the same clicks change it. **`change_hatch_area`** gives it
   others. A loop that stays is written as the file had it, with its ellipses
