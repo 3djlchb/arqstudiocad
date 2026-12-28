@@ -78,7 +78,7 @@ that changes gets a new ADR that supersedes the old one.
 | [0071](0071-color-selector.md) | The color selector (02.29), one dialog for every CAD color: the drawing's own, the index, RGB and books of named colors; index and true colors never confused, as they plot differently | Proposed |
 | [0072](0072-layouts.md) | Layouts (04.5): the sheets a drawing keeps, as AutoCAD keeps them; tabs at the foot of the drawing; the paper with its real lineweights; viewports with their scale said as 1:100, locked and entered with a double click; one flow from AutoCAD's and ProgeCAD's; layers in each viewport; one scene in Rust that 04.6 will plot | Accepted |
 | [0073](0073-annotation-scales.md) | Annotation scales (04.12) and what the units (04.2) say to them: the usual scales configured by the unit, said in one place; one scale for a viewport and its annotations; a notice for those that lack it; kept as AutoCAD keeps them | Accepted |
-| [0074](0074-plotting-to-pdf.md) | Plotting to PDF (04.6): one window with the sheet always in view, for one sheet or several; plot style tables in AutoCAD's own `.ctb` files, brought in and changed there; a missing table said before plotting; lines as lines and the drawing's layers in the PDF; written in Rust by a crate of its own | Proposed |
+| [0074](0074-plotting-to-pdf.md) | Plotting to PDF (04.6): one window with the groups AutoCAD and ProgeCAD use and the sheet always in view, for one sheet or several; settings kept in the layout or as page setups with a name; plot style tables in AutoCAD's own `.ctb` files, a missing one said before plotting; lines as lines and the drawing's layers in the PDF; written in Rust by a crate of its own | Proposed |
 
 Template:
 

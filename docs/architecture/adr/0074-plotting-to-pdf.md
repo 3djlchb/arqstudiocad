@@ -1,6 +1,6 @@
 # 0074. Plotting to PDF
 
-Date: 2026-12-28 · Status: Proposed (points I1 to I8 wait for the maintainer, on an interactive mockup) · Milestone 04.6 · Builds on [0002](0002-dwg-native-format.md), [0047](0047-lineweight-display.md) (lineweights), [0048](0048-transparency-display.md) (transparency), [0071](0071-color-selector.md) D4 (index and true colors plot differently), [0072](0072-layouts.md) (layouts, whose scene this plots)
+Date: 2026-12-28 · Status: Proposed (the window is decided, points B1 to B4, maintainer, 2026-12-28; I2, I4, I6, I7 and I8 wait) · Milestone 04.6 · Builds on [0002](0002-dwg-native-format.md), [0047](0047-lineweight-display.md) (lineweights), [0048](0048-transparency-display.md) (transparency), [0071](0071-color-selector.md) D4 (index and true colors plot differently), [0072](0072-layouts.md) (layouts, whose scene this plots)
 
 ## Context
 
@@ -22,6 +22,9 @@ plots in black, with the widths the colors stand for.
 - **Each layer says whether it is plotted**, and it can be changed. Nothing
   obeys it, as nothing is plotted.
 - **Letters are lines**, drawn in the built-in font until 04.7.
+- **The codec reads and writes the rest of a page setup**, of a layout or with a
+  name of its own: the table, the area, the scale, the offset, the turn and the
+  options. Nothing uses them yet.
 
 ### What the drawings hold
 
@@ -54,29 +57,63 @@ installs. Neither was run for this.
 
 | Step | AutoCAD | ProgeCAD | Ours |
 |---|---|---|---|
-| Plotting one sheet | PLOT, a window with some twenty settings | The same; also PRINT | One window, with the sheet always in view |
+| Plotting one sheet | PLOT, a window with some twenty settings | The same; also PRINT | The same groups, with the sheet always in view |
 | Seeing it first | Preview, another screen; Esc comes back | PPREVIEW, the same | The view beside the settings, always up to date |
-| Several sheets | PUBLISH, another window, with its own list | The same | The same window: the sheets are ticked |
+| Several sheets | PUBLISH, another window, with its own list | The same | The same window: a list unfolds and the sheets are ticked |
+| Settings with a name | Page setups, kept in the drawing | The same | The same |
 | One PDF or one each | An option of PUBLISH | The same | A choice in the same window |
 | Plot style table | Chosen in a list, edited in a window of its own | The same; tables are created with a wizard | Chosen in a list, edited in place, the sheet changing meanwhile |
 | A table that is not there | Marked as missing in the list (to confirm) | Not found in its help | Said before plotting, with what to do |
 | Layers in the PDF | An option | An option | On, and can be turned off |
-| Plotting the model | Limits, extents, window or display, at a scale | The same | Extents, window or what is seen, at a scale |
+| Plotting the model | Limits, extents, window or display, at a scale | The same | Extents, window or display, at a scale |
 
-## Proposal
+## Two windows were tried
 
-### D1 — One window, and the sheet always in view (I1)
+Both on an interactive mockup:
+
+- **A:** the sheets in a list at the left, the view in the middle and few
+  settings at the right.
+- **B:** the groups of ProgeCAD's Print window, which are AutoCAD's too, in the
+  look of our own dialogs, with the view beside them.
+
+**B is chosen** (B1, maintainer, 2026-12-28): who comes from either program
+knows it at once, and nothing it asks is missing, such as the offset, a window
+on a sheet or settings with a name. What A had is kept in it: the view always
+there, several sheets in the same window, and a missing table said beforehand.
+
+## Decision
+
+### D1 — One window, in groups, and the sheet always in view (B1, B2)
 
 - **PLOT** (`PRINT`, Ctrl+P, the Layout tab, the menu of the tabs) opens one
-  window: at the left the drawing's
-  sheets, with a tick each; in the middle, the one chosen as it will be
-  plotted; at the right, its settings.
-- It opens on the tab in front, ticked. **All the sheets** ticks them all.
+  window for the tab in front, which its title names. The settings are at the
+  left, in framed groups as in our style dialogs; the sheet is at the right.
+
+| Group | What it holds |
+|---|---|
+| Page setup | One of those kept in the drawing, and Add |
+| PDF | The file's name, the drawing's layers, open when done |
+| Paper | Its size, portrait or landscape, upside down |
+| Plot style table | The table, the button that opens it, Use on All Sheets, Bring In |
+| Plot area | What is plotted, its two corners, and picking them on the drawing |
+| Plot scale | Fit to paper, a scale of the list, or how much a millimetre is |
+| Plot offset | Centred, or X and Y |
+| Plot options | Lineweights, scaling them with the sheet, plot styles, transparency, keeping the changes |
+
 - **The view is not a drawing of the screen:** it has the table's colors and
-  widths, and leaves out what is not plotted. It zooms with the wheel.
-- **PREVIEW** and **PUBLISH** are other names of the same window: PUBLISH opens
-  it with every sheet ticked. EXPORTPDF is the same.
+  widths, and leaves out what is not plotted. It follows each setting at once,
+  zooms with the wheel, and **Enlarge View** gives it the whole window.
+- **Several Sheets** unfolds a list with a tick for each sheet and one for
+  Model, All the Sheets, and one file or one for each. Each sheet keeps its own
+  settings; the one chosen in the list is the one seen and set.
+- **What goes wrong is said over the view, with a button that mends it:** a
+  table that is missing, a sheet that does not fit, an offset that takes part of
+  it off the paper.
+- **PREVIEW** opens it with the view enlarged, **PUBLISH** with every sheet
+  ticked. EXPORTPDF is the same as PLOT.
 - **-PLOT** asks the same on the command line, for scripts.
+- **Left out until they work (B2):** printers and copies, shaded viewport
+  options and the plot stamp. What a drawing says of them is kept as read.
 
 ### D2 — Plot style tables, AutoCAD's own files (I2)
 
@@ -87,23 +124,23 @@ installs. Neither was run for this.
   touched.
 - **Ours come with the application**, made by us: None (the drawing's own
   colors), Monochrome, Grayscale, and Screening at 25, 50 and 75 %.
-- **In the drawing, only the name**, as AutoCAD keeps it. Choosing it is an
-  edit of the sheet, with its undo step. One button gives it to every sheet.
-- **A table that is not there is said**, in the window and before plotting,
-  with three ways out: find its file, choose another, or plot with the
-  drawing's colors. The name stays in the drawing until another is chosen.
+- **In the drawing, only the name**, as AutoCAD keeps it. It is kept with the
+  sheet's other settings (D6). One button gives it to every sheet.
+- **A table that is not there is said** over the view, before plotting, with
+  three ways out: find its file, choose another, or plot with the drawing's
+  colors. The name stays in the drawing until another is chosen.
 - **`.stb` tables are kept as read.** A drawing that uses them says so, and is
   plotted with its own colors. Honouring them comes later, if a drawing asks.
 
-### D3 — A table is changed while the sheet is seen (I3)
+### D3 — A table is changed while the sheet is seen (B1)
 
 - A button beside the list opens the table in the place of the settings, so
-  that it never covers the sheet: its colors, **first those the
-  sheet uses**, with how many objects each has; all 255 when asked.
+  that it never covers the sheet: its colors, **first those the sheet uses**,
+  with how many objects each has; all 255 when asked.
 - For each color, or several at once: the color it is plotted in (the object's,
   black, or any other), its width (the object's, or one of the list) and its
   screening.
-- The sheet behind changes at once. Save keeps it in its file, Save As in
+- The sheet beside it changes at once. Save keeps it in its file, Save As in
   another. **The tables that come with the application are not changed:** they
   are saved as one's own.
 - What we do not edit, such as the ends and corners or the linetype, is
@@ -119,21 +156,49 @@ installs. Neither was run for this.
   (Display plot styles), and it is kept in the same place of the file.
 - Off, as in both programs, until it is turned on.
 
-### D5 — Model space (I5)
+### D5 — What is plotted, at what scale and where (B1, B4)
 
-- It is one more in the list, called Model, and is not ticked with the others.
-- **What is plotted:** the extents, a window chosen with two corners on the
-  drawing, or what is seen.
-- **Its paper and its scale:** fitted to the paper, or one of the drawing's
-  scales, said as 1:100 (ADR 0073). It is centred. When it does not fit, the
-  window says so before plotting and names the largest scale that does.
+- **Area.** Of a sheet: Layout (the whole sheet, the first choice), Extents or
+  Window. Of the model: Extents, Display (what is seen) or Window. A window is
+  picked with two corners on the drawing, or its corners are typed.
+- An area that a file brings and we do not offer, limits or a named view, is
+  plotted as the extents. The window says so, and it is kept until changed.
+- **Scale.** Fitted to the paper; one of the list, said as 1:100 for the model
+  (ADR 0073); or how much of the drawing a millimetre is. When it does not fit,
+  the window offers to fit it and, for the model, the largest scale that does.
+- **Offset.** Centred, or X and Y in millimetres from the lower left corner of
+  what can be printed.
+- **A sheet on another paper:** an A2 plotted on A3 is reduced to 71 %, and the
+  window says how much. Its size in the drawing does not change. A plan at 1:50
+  is no longer at 1:50 on that paper, so a notice says at what scale it comes
+  out. AutoCAD fits a window but not a whole layout: see D6 for how it is
+  written.
+- **Scaling the lineweights** makes them thinner with a reduced sheet. It has no
+  effect at 1:1.
 
-### D6 — The PDF (I6)
+### D6 — Where the settings are kept (B3)
+
+- **In the layout**, as AutoCAD keeps them: the table, the area, the scale, the
+  offset, the turn and the options. **Creating the PDF keeps them** when Save
+  Changes is ticked, as it is at first; **Apply to Layout** keeps them without
+  plotting. Both are one undo step. Cancel keeps nothing.
+- **Another paper is not kept in the layout.** In the file, the paper of a
+  layout's page is the size of its sheet: writing A3 there would change the
+  sheet. With another paper only the table and the options are kept, and the
+  window says so. The sheet's size is changed in Page Setup (ADR 0072 D6).
+- **To plot on that paper again, it is a page setup with a name:** paper, area,
+  scale, offset and table, kept in the drawing as AutoCAD's named page setups.
+  A whole sheet on another paper is written as a window of its size, fitted,
+  which AutoCAD and ProgeCAD understand.
+- Choosing a page setup here sets the window, not the sheet. When its area does
+  not exist there, as Layout in the model, it takes the extents.
+
+### D7 — The PDF (I6)
 
 - **Lines are lines**, at their true width, and circles stay round however
   close one looks. Only shaded viewports are pictures, at 300 dpi.
-- **At its size:** a sheet of 594 × 420 is a page of 594 × 420 mm, and is
-  measured on paper with a ruler.
+- **At its size:** paper of 594 × 420 is a page of 594 × 420 mm, and a sheet
+  plotted at 1:1 is measured on it with a ruler.
 - **The drawing's layers are the PDF's**, and the reader turns them on and off.
   Unticking it leaves them out, for who should not see their names.
 - **Letters are lines** until 04.7 brings the fonts. Then they are text, which
@@ -146,23 +211,22 @@ installs. Neither was run for this.
 - **When it is done** it offers to open it. A table that was missing is said
   again there.
 
-### D7 — What is honoured
+### D8 — What is honoured
 
 - A layer that is not plotted, and Defpoints, are left out. So is the border of
   a viewport in such a layer.
-- What the page of a sheet says about lineweights, transparency, plot styles
-  and what goes on top, as it was read. In the window they are three boxes:
-  lineweights, transparency and plot styles.
+- What the page of a sheet says about lineweights, transparency and plot
+  styles, which are boxes in the window, and what goes on top, as it was read.
 - The hidden lines and visual style of each viewport, as they are seen.
 
-### D8 — Printers come later (I7)
+### D9 — Printers come later (I7)
 
 - This milestone makes PDF. A printer's name in a drawing is kept as read.
 - To print on paper, the PDF is opened and printed from its reader, at its
-  real size. Printers and plotters of the system, copies, stamps and named
-  page setups come later, if they are missed.
+  real size. Printers and plotters of the system, copies and stamps come
+  later, if they are missed.
 
-### D9 — Made in Rust
+### D10 — Made in Rust
 
 - **A crate of its own, `arq-plot`,** after `arq-render`: it takes the scene of
   a sheet and a table, and gives the bytes of a PDF. It draws nothing on its
@@ -192,26 +256,29 @@ Each its own pull request, with its tests.
    Plotted in the Layout tab.
 2. **The PDF of a sheet:** `arq-plot`, with its lines, fills, layers and
    shaded viewports; the Python API and `-PLOT`.
-3. **The window:** the sheets, the view and the settings; several sheets;
-   missing tables.
-4. **Changing a table.**
-5. **Model space.**
+3. **The window** for a sheet: its groups, the view, the notices, and keeping
+   the settings in the layout.
+4. **Several sheets, and page setups with a name.**
+5. **Changing a table.**
+6. **Model space.**
 
-Left for later: printers, stamps, named page setups, `.stb` tables, PDF/A,
-and links or bookmarks between sheets.
+Left for later: printers and copies, stamps, shaded viewport options, `.stb`
+tables, PDF/A, and links or bookmarks between sheets.
 
 ## Sources
 
 Autodesk's help, read on 2026-12-28: "Plot Dialog Box" (2015 to 2027), "Export
 to PDF Options Dialog Box" and "PDF Options Dialog Box" (2016 to 2027),
 "Publish Dialog Box" (2015 to 2027). ProgeCAD 2026's installed help: printing a
-drawing, print style tables, previewing, and publishing a sheet list. Nothing
-was copied from them: only what each step does is told.
+drawing, print style tables, previewing, and publishing a sheet list; and a
+picture of its Print window. Nothing was copied from them: only what each step
+does is told.
 
 ## Consequences
 
 - A sheet leaves the application, and in black: the one thing that still
   forced opening another program.
 - An office brings its tables once, and its drawings are plotted as always.
-- **To check in ProgeCAD:** a table of ours opened there, and the same sheet
-  plotted by both, compared. What only AutoCAD can show is "to confirm".
+- **To check in ProgeCAD:** a table and a page setup of ours opened there, and
+  the same sheet plotted by both, compared. What only AutoCAD can show is
+  "to confirm".
