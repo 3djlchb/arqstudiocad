@@ -55,6 +55,7 @@ from arqstudiocad.commands.object_scales import OBJECT_SCALE_COMMANDS
 from arqstudiocad.commands.plot_command import PLOT_COMMANDS
 from arqstudiocad.commands.plot_styles import PLOT_STYLE_COMMANDS
 from arqstudiocad.commands.points import POINT_COMMANDS, multiple_command
+from arqstudiocad.commands.scale_places import SCALE_PLACE_COMMANDS
 from arqstudiocad.commands.scales import SCALE_COMMANDS
 from arqstudiocad.commands.solids import SOLID_COMMANDS
 from arqstudiocad.commands.spline import SPLINE_COMMAND
@@ -657,6 +658,7 @@ def builtin_registry() -> CommandRegistry:
             *SCALE_COMMANDS,
             *ANNOTATION_SCALE_COMMANDS,
             *OBJECT_SCALE_COMMANDS,
+            *SCALE_PLACE_COMMANDS,
             *POINT_COMMANDS,
             *BOUNDARY_COMMANDS,
             *HATCH_COMMANDS,

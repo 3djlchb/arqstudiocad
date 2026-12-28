@@ -374,7 +374,8 @@ the same help. System variables keep their English names, as in AutoCAD
      handle. MATCHPROP's Dimension gives the source's style and
      overrides, and a dimension whose layer or colour changes is drawn
      again so its parts follow. An annotative dimension is shown, not
-     edited (04.14);
+     edited (04.14), but for the grips ADR 0073 gives the linear and
+     aligned ones at each of their scales;
 4. **Associativity**, in two pull requests (maintainer, 2026-12-15):
    - 4a: the evaluator (D4), the engine's first real one, set in every
      drawing: the associative linear and aligned dimensions a drawing

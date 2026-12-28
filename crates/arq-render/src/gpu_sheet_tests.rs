@@ -208,3 +208,40 @@ fn panning_and_zooming_a_sheet_build_nothing_again() {
     let drawn = gpu.render_sheet(&near, &Overlay::default()).unwrap();
     assert_same(&cpu, &drawn, near.paper.style, &[], "after zooming");
 }
+
+#[test]
+fn viewports_drawn_together_are_as_each_alone() {
+    let _gpu = one_at_a_time();
+    let Some(mut gpu) = renderer(false) else {
+        return;
+    };
+    let sheet = crate::sheet::tests::side_by_side();
+    let frame = sheet.frame(&camera(), shown(false), &ALL_PAPER, Vec::new(), 1.0);
+    let all = gpu.render_sheet(&frame, &Overlay::default()).unwrap();
+    // The seventh is over two of them.
+    let mut apart = frame.clone();
+    let (seventh, others) = apart.windows.split_last().unwrap();
+    let (seventh, others) = (seventh.clone(), others.to_vec());
+    let of = |l: &SheetLayer<'_>| (l.at, l.camera.size());
+    let inside = |((left, top), (width, height)): ((u32, u32), (u32, u32)), x: u32, y: u32| {
+        (left..left + width).contains(&x) && (top..top + height).contains(&y)
+    };
+    let mut inked = 0;
+    for layer in others {
+        let place = of(&layer);
+        apart.windows = vec![layer];
+        let alone = gpu.render_sheet(&apart, &Overlay::default()).unwrap();
+        let ((left, top), (width, height)) = place;
+        for y in top..top + height {
+            for x in left..left + width {
+                if inside(of(&seventh), x, y) {
+                    continue;
+                }
+                let (one, together) = (pixel(&alone, x, y), pixel(&all, x, y));
+                assert_eq!(one, together, "({x}, {y})");
+                inked += usize::from(together[0] < 128);
+            }
+        }
+    }
+    assert!(inked > 1000, "{inked}");
+}

@@ -1,0 +1,41 @@
+A general pass: the versions of 2026-12-27 at night and of 2026-12-28, on the
+reference machine
+
+LMDE 7, Linux 6.12.122, Intel Core i7-2600 (4 cores, 8 threads), 16 GB,
+GeForce GT 730 on nouveau, Mesa 25.0.7 (OpenGL 4.3). Desktop idle but for the
+code editor. GPU care rules: no trap before, during or after.
+
+67d44819 and 32c4ff19 (all that was in the queue that morning, up to the
+fixes of that day), in turns, three rounds, the order turned round in the
+second. ms, medians of the rounds' medians.
+
+Start-up, 15 starts of each, on the card     before    after   ratio
+    until the window is made                    717      703    0.98
+    until it is shown                           792      782    0.99
+    the recent list, first shown                 93       93    1.01
+    the recent list again                        93       96    1.03
+    back to a drawing, its first frame          105      102    0.98
+
+Without a window (os_time.py)            100,000 lines   20 tables    1,600 rooms
+                                           (DWG)          (DWG)         (DWG)
+    open                                  152  151 0.99  197  174 0.89   20   21 1.03
+    its view made                          47   50 1.05  149  152 1.02   15   15 1.03
+    the first frame                      13.7 11.6 0.85   95   77 0.81   26   26 1.00
+    save as DWG                           413  412 1.00  435  391 0.90   48   48 1.01
+    the same with its preview             485  483 1.00  702  640 0.91   96   97 1.01
+    save as DXF                           679  683 1.00 1001  968 0.97   80   80 1.00
+
+    The same lines read from a DXF: open 268 266 0.99, first frame 13.8 11.6
+    0.84, save as DXF 662 665 1.00.
+
+Drawing in the window, 60,000 lines: plotted-sheet.txt beside this one. On the
+card every sheet and the model follow the screen, 16.7.
+
+GPU tests on the card (tools/gpu_tests_on_the_card.sh): 30 of arq-render and
+19 of the window, 0 failed, no trap.
+
+Nothing got slower beyond the noise. The view of 100,000 lines takes 2 ms more
+to be made and its first frame 2 less.
+
+Script (kept on this machine), sha256:
+  os_time.py     759d249ab73df5c445e0d38cf5b8ed1992997c8bd131fd4af8ec362266ee0512

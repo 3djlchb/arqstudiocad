@@ -29,7 +29,11 @@
 //! following it at its distance from the vertex (0), or left where it is
 //! (1, 2). STRETCH moves the points inside its window the same way.
 //!
-//! Dimensions the generator does not make (annotative ones, ones with
+//! An annotative linear or aligned dimension has those of the scale it is
+//! seen at (ADR 0073 D6): `scale_places` puts its line and its text there
+//! alone, and the points it measures at all of its scales.
+//!
+//! Dimensions the generator does not make (other annotative ones, ones with
 //! tolerances, other kinds, dimensional constraints) have no grips and are
 //! only moved whole.
 
@@ -38,7 +42,7 @@ use acadrust::types::Vector3;
 use acadrust::{EntityType, Handle};
 use arq_geometry::{GeometryError, Point2};
 
-use crate::dimension_block::{generate, is_constraint, line_ends};
+use crate::dimension_block::{generate, generate_at, is_constraint, line_ends};
 use crate::dimension_style::{DimensionStyle, overrides};
 use crate::document::Document;
 use crate::drawing::Shape;
@@ -107,6 +111,19 @@ impl DimensionEdit {
             }
         }
         Ok(edit)
+    }
+
+    /// [`DimensionEdit::grip`], refused for a grip `e` does not have.
+    pub(crate) fn grip_of(e: &EntityType, index: usize, point: Point2) -> DocumentResult<Self> {
+        if let EntityType::Dimension(dim) = e
+            && let Some(grips) = grips_of(dim)
+            && !grips.iter().any(|(i, _)| *i == index)
+        {
+            return Err(DocumentError::UnsupportedOperation(format!(
+                "this dimension has no grip {index}"
+            )));
+        }
+        Self::grip(index, point)
     }
 }
 
@@ -364,6 +381,50 @@ fn line_direction(dim: &Dimension) -> Option<Vector3> {
     (along.length() > 1e-12).then(|| along.normalize())
 }
 
+/// The grips of `dim`, each by its index and where it is; none for a kind
+/// whose points are not edited.
+pub(crate) fn grips_of(dim: &Dimension) -> Option<Vec<(usize, Point2)>> {
+    let text = plan(dim.base().text_middle_point)?;
+    let (p1, p2) = match dim {
+        Dimension::Linear(l) => (l.first_point, l.second_point),
+        Dimension::Aligned(a) => (a.first_point, a.second_point),
+        Dimension::Radius(r) => {
+            return Some(vec![
+                (RADIAL_CENTER, plan(r.angle_vertex)?),
+                (RADIAL_ARROW, plan(r.definition_point)?),
+                (DIMENSION_TEXT, text),
+            ]);
+        }
+        Dimension::Diameter(d) => {
+            return Some(vec![
+                (RADIAL_ARROW, plan(d.angle_vertex)?),
+                (RADIAL_FAR, plan(d.definition_point)?),
+                (DIMENSION_TEXT, text),
+            ]);
+        }
+        Dimension::Angular2Ln(_) | Dimension::Angular3Pt(_) => {
+            let mut grips: Vec<(usize, Point2)> = angular_points(dim)
+                .into_iter()
+                .zip(ANGULAR_POINTS)
+                .filter_map(|(p, i)| Some((i, plan(p?)?)))
+                .collect();
+            let (_, arc) = crate::dimension_block::angular_arc(dim)?;
+            grips.push((ANGULAR_ARC, plan(arc)?));
+            grips.push((DIMENSION_TEXT, text));
+            return Some(grips);
+        }
+        _ => return None,
+    };
+    let [d1, d2] = line_ends(dim)?;
+    Some(vec![
+        (DIMENSION_FIRST, plan(p1)?),
+        (DIMENSION_SECOND, plan(p2)?),
+        (DIMENSION_LINE_FIRST, plan(d1)?),
+        (DIMENSION_LINE_SECOND, plan(d2)?),
+        (DIMENSION_TEXT, text),
+    ])
+}
+
 impl Document {
     /// Dimension `id`, when the generator makes it again after an edit of
     /// its points: a linear or aligned one, not a dimensional constraint.
@@ -393,45 +454,7 @@ impl Document {
     /// not edited (see the module).
     pub(crate) fn dimension_grip_points(&self, id: EntityId) -> Option<Vec<(usize, Point2)>> {
         let (_, dim) = self.editable_dimension(id)?;
-        let text = plan(dim.base().text_middle_point)?;
-        let (p1, p2) = match dim {
-            Dimension::Linear(l) => (l.first_point, l.second_point),
-            Dimension::Aligned(a) => (a.first_point, a.second_point),
-            Dimension::Radius(r) => {
-                return Some(vec![
-                    (RADIAL_CENTER, plan(r.angle_vertex)?),
-                    (RADIAL_ARROW, plan(r.definition_point)?),
-                    (DIMENSION_TEXT, text),
-                ]);
-            }
-            Dimension::Diameter(d) => {
-                return Some(vec![
-                    (RADIAL_ARROW, plan(d.angle_vertex)?),
-                    (RADIAL_FAR, plan(d.definition_point)?),
-                    (DIMENSION_TEXT, text),
-                ]);
-            }
-            Dimension::Angular2Ln(_) | Dimension::Angular3Pt(_) => {
-                let mut grips: Vec<(usize, Point2)> = angular_points(dim)
-                    .into_iter()
-                    .zip(ANGULAR_POINTS)
-                    .filter_map(|(p, i)| Some((i, plan(p?)?)))
-                    .collect();
-                let (_, arc) = crate::dimension_block::angular_arc(dim)?;
-                grips.push((ANGULAR_ARC, plan(arc)?));
-                grips.push((DIMENSION_TEXT, text));
-                return Some(grips);
-            }
-            _ => return None,
-        };
-        let [d1, d2] = line_ends(dim)?;
-        Some(vec![
-            (DIMENSION_FIRST, plan(p1)?),
-            (DIMENSION_SECOND, plan(p2)?),
-            (DIMENSION_LINE_FIRST, plan(d1)?),
-            (DIMENSION_LINE_SECOND, plan(d2)?),
-            (DIMENSION_TEXT, text),
-        ])
+        grips_of(dim)
     }
 
     /// Dimension `id` as `edit` leaves it, its block not made yet; refused
@@ -449,9 +472,23 @@ impl Document {
                 .kind();
             return Err(DocumentError::NotEditable { id, kind });
         };
-        let mut e = e.clone();
+        self.dimension_moved(e.clone(), edit, None)
+    }
+
+    /// The dimension `e` as `edit` leaves it, its block not made yet: drawn
+    /// for the annotation scale of `size`, when it is annotative.
+    pub(crate) fn dimension_moved(
+        &self,
+        mut e: EntityType,
+        edit: &DimensionEdit,
+        size: Option<f64>,
+    ) -> DocumentResult<EntityType> {
+        let generate = |cad: &_, dim: &Dimension, layer: &str| match size {
+            Some(size) => generate_at(cad, dim, layer, size),
+            None => generate(cad, dim, layer),
+        };
         let EntityType::Dimension(dim) = &mut e else {
-            unreachable!("an editable dimension");
+            return Err(degenerate());
         };
         apply(dim, edit)?;
         let base = dim.base();
@@ -549,14 +586,10 @@ impl Document {
         index: usize,
         point: Point2,
     ) -> DocumentResult<DimensionEdit> {
-        if let Some(grips) = self.dimension_grip_points(id)
-            && !grips.iter().any(|(i, _)| *i == index)
-        {
-            return Err(DocumentError::UnsupportedOperation(format!(
-                "this dimension has no grip {index}"
-            )));
+        match self.editable_dimension(id) {
+            Some((e, _)) => DimensionEdit::grip_of(e, index, point),
+            None => DimensionEdit::grip(index, point),
         }
-        DimensionEdit::grip(index, point)
     }
 
     /// Drags grip `index` of dimension `id` to `point` (see the module):
@@ -567,6 +600,9 @@ impl Document {
         index: usize,
         point: Point2,
     ) -> DocumentResult<()> {
+        if self.set_grip_where_seen(id, index, point)?.is_some() {
+            return Ok(());
+        }
         let entity = self.dimension_edited(id, &self.grip_edit(id, index, point)?)?;
         self.put_dimension(id, entity)
     }
@@ -579,6 +615,9 @@ impl Document {
         index: usize,
         point: Point2,
     ) -> DocumentResult<Vec<Shape>> {
+        if let Some(shapes) = self.grip_shapes_where_seen(id, index, point)? {
+            return Ok(shapes);
+        }
         let entity = self.dimension_edited(id, &self.grip_edit(id, index, point)?)?;
         Ok(self.dimension_entity_shapes(&entity))
     }

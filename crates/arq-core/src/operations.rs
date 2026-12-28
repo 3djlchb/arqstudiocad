@@ -1486,7 +1486,7 @@ impl CadDocument {
 
     /// `ids` with the edges of their viewports and the viewports of their
     /// edges (`Document::with_edges`); in model space, each once.
-    fn with_edges(&self, ids: &[EntityId]) -> Vec<EntityId> {
+    pub(crate) fn with_edges(&self, ids: &[EntityId]) -> Vec<EntityId> {
         self.document().with_edges(ids)
     }
 
@@ -2139,7 +2139,7 @@ pub(crate) fn distinct(ids: &[EntityId]) -> Vec<EntityId> {
     ids.iter().copied().filter(|id| seen.insert(*id)).collect()
 }
 
-fn check_transformable(e: &Entity) -> CadResult<()> {
+pub(crate) fn check_transformable(e: &Entity) -> CadResult<()> {
     if e.is_transformable() {
         return Ok(());
     }

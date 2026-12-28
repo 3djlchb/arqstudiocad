@@ -21,6 +21,9 @@ grip would leave it, and a table's columns' ends, rows' ends or corner (ADR
 0069 D5), which change its sizes, and a layout's viewport's corners (ADR 0072
 D4), whose scale stays. Move,
 Rotate, Scale and Mirror apply to every selected entity that can be transformed.
+An annotative text or block (ADR 0073 D6) is stretched and moved at the scale it
+is seen at and stays where it was at its others; so are the line and the text of
+a dimension. Turned, scaled, mirrored or copied, it is so at all of them.
 A grip edit is one
 undo step and keeps the selection.
 """
@@ -38,6 +41,7 @@ from arqstudiocad.commands import (
 from arqstudiocad.commands.modify import reference_angle, reference_length
 from arqstudiocad.core import (
     CadArc,
+    CadChangeSet,
     CadCircle,
     CadDocument,
     CadEllipse,
@@ -221,7 +225,7 @@ def _apply(
         ids, changes = document.copy_entities(ids, (0.0, 0.0))
         ctx.session.report(document, changes)
     if mode == "MOVE":
-        changes = document.move_entities(ids, (answer[0] - base[0], answer[1] - base[1]))
+        changes = _moved(document, ids, (answer[0] - base[0], answer[1] - base[1]), copy)
     elif mode == "ROTATE":
         changes = document.rotate_entities(ids, base, answer)
     elif mode == "SCALE":
@@ -230,6 +234,14 @@ def _apply(
         changes = document.mirror_entities(ids, base, answer)
     ctx.session.report(document, changes)
     return ids if copy else []
+
+
+def _moved(document: CadDocument, ids: list[int], offset: Point, copy: bool) -> CadChangeSet:
+    """Moves them where they are seen: an annotation at that scale alone (ADR
+    0073 D6), but a copy, which is new, at all of its scales."""
+    if copy:
+        return document.move_entities(ids, offset)
+    return document.annotations.move_where_seen(ids, offset)
 
 
 def _stretch(
@@ -271,7 +283,7 @@ def _stretch(
         changes = document.set_spline_point(entity_id, grip.vertex_index, target)
     elif shape is None:
         offset = (target[0] - grip.point[0], target[1] - grip.point[1])
-        changes = document.move_entities([entity_id], offset)
+        changes = _moved(document, [entity_id], offset, copy)
     else:
         changes = document.set_entity_geometry(entity_id, shape)
     ctx.session.report(document, changes)

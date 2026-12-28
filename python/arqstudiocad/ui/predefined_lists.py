@@ -312,6 +312,8 @@ def predefined_lists() -> tuple[ListGroup, ...]:
             one("plot.area", tr("Plot area"), FIXED, _plot_areas),
             one("plot.scale", tr("Plot scale"), FIXED, _plot_scales),
         ),
+        of(tr("New Plot Style Table"), one("plot.copied", tr("Table to copy"), COMPUTER, _tables)),
+        of(tr("Edit Lineweights"), one("plot.width_unit", tr("Unit"), FIXED, _width_units)),
         of(
             tr("Drafting Settings"),
             one("drafting.increment", tr("Increment angle"), FIXED, _increments),
@@ -596,6 +598,8 @@ _papers = _these(lambda: list(PAPERS))
 _margins = _these(margin_choices)
 _plot_papers = _these(paper_names)
 _plot_tables = _these(lambda: [tr("None: the drawing's colors"), *OURS])
+_tables = _these(lambda: list(OURS))
+_width_units = _these(lambda: [tr("mm"), tr("inches")])
 _plot_areas = _these(lambda: list(area_names().values()))
 _plot_scales = _these(scale_names)
 _right_clicks = _these(lambda: [tr("Show the context menu"), tr("Repeat the last command")])

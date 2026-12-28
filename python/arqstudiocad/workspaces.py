@@ -790,7 +790,13 @@ CAD = Discipline(
                 RibbonGroup(
                     "annotation_scaling",
                     lambda: tr("Annotation Scaling"),
-                    ("AIOBJECTSCALEADD", "AIOBJECTSCALEREMOVE", "OBJECTSCALE", "SCALELISTEDIT"),
+                    (
+                        "AIOBJECTSCALEADD",
+                        "AIOBJECTSCALEREMOVE",
+                        "OBJECTSCALE",
+                        "SCALELISTEDIT",
+                        "ANNORESET",
+                    ),
                     large=frozenset({"AIOBJECTSCALEADD", "AIOBJECTSCALEREMOVE"}),
                 ),
             ),
