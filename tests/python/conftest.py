@@ -63,7 +63,7 @@ def _no_modal_dialogs(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
-def _no_windows_left(_isolated_settings: None) -> Iterator[None]:
+def _no_windows_left(_isolated_settings: None, _theme_kept: None) -> Iterator[None]:
     """Destroys the windows a test leaves: pytest-qt only closes them, and
     every live widget is restyled again by each later theme change. The
     pointer goes away too: a list that opens under it would take it."""
@@ -78,6 +78,22 @@ def _no_windows_left(_isolated_settings: None) -> Iterator[None]:
         widget.deleteLater()
     QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
     QCursor.setPos(0, 0)
+
+
+@pytest.fixture(autouse=True)
+def _theme_kept() -> Iterator[None]:
+    """The application's palette is global state, as the language is: a test
+    that changes the theme leaves the next ones what they found, once its
+    windows are gone."""
+    from PySide6.QtGui import QPalette
+    from PySide6.QtWidgets import QApplication
+
+    # Without an application yet, what one starts with.
+    before = QApplication.palette() if QApplication.instance() is not None else QPalette()
+    yield
+    app = QApplication.instance()
+    if isinstance(app, QApplication) and app.palette() != before:
+        app.setPalette(before)
 
 
 @pytest.fixture
