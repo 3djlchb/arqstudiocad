@@ -27,6 +27,7 @@ from arqstudiocad.core import CadApplication, CadColor, CadDocument
 from arqstudiocad.currencies import DECIMAL, THOUSANDS, format_amount
 from arqstudiocad.drafting import POLAR_INCREMENTS
 from arqstudiocad.i18n import available_languages, current_language, language_name, tr
+from arqstudiocad.plan_kinds import FIGURES, usual_kinds
 from arqstudiocad.plot_styles import OURS
 from arqstudiocad.renderer import renderer_settings, renderer_title
 from arqstudiocad.ui.block_data_dialog import list_choices, suggestions
@@ -305,6 +306,8 @@ def predefined_lists() -> tuple[ListGroup, ...]:
             one("page.layout", tr("Layout"), DRAWING, _layouts),
             one("page.base", tr("From"), DRAWING, _page_setups),
             one("page.margins", tr("Margins"), FIXED, _margins),
+            one("page.kind", tr("Kind of plan"), COMPUTER, _plan_kinds),
+            one("plan.figures", tr("Figures"), FIXED, _plan_figures),
         ),
         of(
             tr("Plot PDF"),
@@ -319,6 +322,7 @@ def predefined_lists() -> tuple[ListGroup, ...]:
             one("template.base", tr("Starts as"), COMPUTER, _template_starts),
             one("template.paper", tr("Paper"), FIXED, _plot_papers),
             one("template.viewports", tr("Viewports"), FIXED, _template_viewports),
+            one("template.kind", tr("Kind of plan"), COMPUTER, _plan_kinds),
         ),
         of(tr("New Plot Style Table"), one("plot.copied", tr("Table to copy"), COMPUTER, _tables)),
         of(tr("Edit Lineweights"), one("plot.width_unit", tr("Unit"), FIXED, _width_units)),
@@ -615,6 +619,8 @@ _template_starts = _these(
     lambda: [tr("This sheet: {name}", name=tr("Layout")), tr("Nothing"), tr("My sheet")]
 )
 _template_viewports = _these(window_names)
+_plan_kinds = _these(lambda: [tr("No kind"), *(each.name for each in usual_kinds())])
+_plan_figures = _these(lambda: [str(each) for each in FIGURES])
 _width_units = _these(lambda: [tr("mm"), tr("inches")])
 _plot_areas = _these(lambda: list(area_names().values()))
 _plot_scales = _these(scale_names)

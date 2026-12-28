@@ -78,6 +78,7 @@ mod spatial_index;
 
 pub use app::{CadApplication, DocumentId};
 pub use arq_document::ChangeSet as CadChangeSet;
+pub use arq_document::SheetKind;
 pub use arq_document::TextStyle;
 pub use arq_document::{
     AngleKind, AngleType, BoundaryKind, Combination, Combined, Extruded, FULL_DIGITS, GridSnap,

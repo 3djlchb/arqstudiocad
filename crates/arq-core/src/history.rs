@@ -11,8 +11,8 @@ use std::path::Path;
 
 use arq_document::{
     Brought, Change, ChangeSet, Document, DocumentResult, EntityId, GivenSetup, GridSnap, LayerId,
-    LayoutId, NewViewport, PageSetup, PlotOptions, PlotPlacing, ScaleRow, Space, TiledViewport,
-    ViewportChange, ViewportLayout,
+    LayoutId, NewViewport, PageSetup, PlotOptions, PlotPlacing, ScaleRow, SheetKind, Space,
+    TiledViewport, ViewportChange, ViewportLayout,
 };
 use arq_geometry::Bounds2;
 
@@ -597,6 +597,29 @@ impl CadDocument {
             }
             Ok(())
         })?;
+        Ok(summary)
+    }
+
+    /// Says which kind of plan each sheet of `layouts` is, or that it is none
+    /// (`Document::set_sheet_kind`): one undo step.
+    pub fn set_sheet_kind(
+        &mut self,
+        layouts: &[LayoutId],
+        kind: Option<&SheetKind>,
+    ) -> CadResult<ChangeSet> {
+        let ((), summary) = self.transact("LAYOUT", |doc| {
+            for &id in layouts {
+                doc.set_sheet_kind(id, kind)?;
+            }
+            Ok(())
+        })?;
+        Ok(summary)
+    }
+
+    /// Renames several layouts at once (`Document::rename_layouts`): one undo
+    /// step.
+    pub fn rename_layouts(&mut self, names: &[(LayoutId, String)]) -> CadResult<ChangeSet> {
+        let ((), summary) = self.transact("LAYOUT", |doc| Ok(doc.rename_layouts(names)?))?;
         Ok(summary)
     }
 

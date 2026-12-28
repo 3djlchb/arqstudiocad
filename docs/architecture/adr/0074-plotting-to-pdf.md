@@ -392,6 +392,24 @@ As programmed (delivery 8):
   it; start-up takes what it did. To be measured on the reference machine, not
   in use until the end of January 2027.
 
+As programmed (the kinds of plan and the numbers):
+
+- The user has one list of kinds for every drawing, beside their templates:
+  how each is called, what its numbers start with, and how many figures they
+  have. Until it is changed, it has architecture, structures, plumbing and
+  electrical.
+- A sheet says its kind whole in the drawing, so that whoever opens it numbers
+  the next one alike, without that list.
+- The number is part of the name of the sheet, which is what other programs
+  show: A-03 and then its title. A sheet given a kind takes the next number and
+  keeps its title; one that somebody had numbered so by hand keeps its number.
+- A new sheet made with a template of a kind takes the next number, and so does
+  a copy of a sheet that has one.
+- Changing how a kind is called or numbered changes, in one undo step, the
+  sheets of the open drawing that are of it, and one's templates. They keep
+  their numbers, unless numbering them again is ticked: then they go in the
+  order of their tabs.
+
 ### D13 — One's own title blocks (K1 to K4)
 
 - **In the user's folder, beside the templates** (K1): one serves several

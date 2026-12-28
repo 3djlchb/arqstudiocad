@@ -41,6 +41,7 @@ from arqstudiocad.layout_viewports import front_layout, printable, scale_text
 from arqstudiocad.missing_scales import viewports_scaled
 from arqstudiocad.page_setups import page_of
 from arqstudiocad.paths import sheet_template
+from arqstudiocad.plan_kinds import copy_name, kind_of, next_sheet
 from arqstudiocad.sheet_templates import (
     SheetTemplate,
     SheetTemplates,
@@ -104,7 +105,8 @@ def _with_one(ctx: CommandContext, document: CadDocument, answer: str) -> Comman
     chosen = yield from which_layout(ctx, document, asked[answer])
     if answer == "C":
         message = tr("Enter name for new layout")
-        name = yield from _new_name(ctx, document, message, free_name(document, chosen.name))
+        offered = copy_name(document, chosen.id, free_name(document, chosen.name))
+        name = yield from _new_name(ctx, document, message, offered)
         yield from copy_layout(ctx, document, chosen.id, name)
     elif answer == "D":
         delete_layout(ctx, document, chosen.id)
@@ -249,7 +251,8 @@ def delete_layout(ctx: CommandContext, document: CadDocument, chosen: int) -> No
 def duplicate_layout(ctx: CommandContext, document: CadDocument, chosen: int) -> CommandScript:
     """A copy of ``chosen`` beside it, its name numbered."""
     name = next(each.name for each in document.layouts if each.id == chosen)
-    yield from copy_layout(ctx, document, chosen, free_name(document, name))
+    name = copy_name(document, chosen, free_name(document, name))
+    yield from copy_layout(ctx, document, chosen, name)
 
 
 def move_layout(ctx: CommandContext, document: CadDocument, chosen: int, place: int) -> None:
@@ -407,7 +410,12 @@ def _bring_one(
     """Brings one; the layout made, and what of it could not be. Ours and the
     user's ``template``, which are for any model, show the drawing's as a new
     layout does; those of a drawing, what they showed."""
-    name = free_name(document, next(each.name for each in source.layouts if each.id == layout))
+    kind = None if template is None else kind_of(source, layout)
+    if kind is not None:
+        name = next_sheet(document, kind)
+    else:
+        called = next(each.name for each in source.layouts if each.id == layout)
+        name = free_name(document, called)
     made, left_out, changes = document.bring_layout(source, layout, name)
     ctx.session.report(document, changes)
     if template is not None:

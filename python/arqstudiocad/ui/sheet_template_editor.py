@@ -23,10 +23,12 @@ from arqstudiocad.core import CadDocument, CadError, CadLayout
 from arqstudiocad.i18n import tr
 from arqstudiocad.layout_making import page_text, paper_name
 from arqstudiocad.page_setups import PageDraft, PageTools, SheetPage, plotted_text
+from arqstudiocad.plan_kinds import kinds_for, next_sheet
 from arqstudiocad.sheet_templates import SheetTemplate, TemplateDraft, opened
 from arqstudiocad.ui.dialog_look import Choice, Fieldset, align, dialog_sheet
 from arqstudiocad.ui.page_setup_editor import PageSetupEditor
 from arqstudiocad.ui.page_view import PageView
+from arqstudiocad.ui.plan_kinds_dialog import choose_kind, fill_kinds
 from arqstudiocad.ui.plot_side import AROUND, PlotSide, line_across
 
 #: The window as it opens, in pixels.
@@ -95,6 +97,11 @@ class SheetTemplateEditor(QDialog):
         self.change_page = QPushButton(tr("Change…"), self)
         self.change_page.setAutoDefault(False)
         self.change_page.clicked.connect(self._change_page)
+        #: The kind of plan its sheets are, and what the next is called.
+        self.kinds = Choice("template.kind", self)
+        fill_kinds(self.kinds, kinds_for(document, tools.templates.kinds.load()))
+        self.kinds.activated.connect(self._change_kind)
+        self.next = QLabel(self)
         #: What its page says.
         self.says = QLabel(self)
         self.says.setWordWrap(True)
@@ -125,7 +132,10 @@ class SheetTemplateEditor(QDialog):
         page = Fieldset(tr("Page setup"), self)
         page.add(self.says)
         page.line(self.change_page)
-        for group in (template, sheet, page):
+        plan = Fieldset(tr("Kind of plan"), self)
+        plan.field(tr("Kind"), self.kinds)
+        plan.add(self.next)
+        for group in (template, sheet, plan, page):
             column.addWidget(group)
         column.addStretch(1)
         body.addLayout(column)
@@ -218,6 +228,13 @@ class SheetTemplateEditor(QDialog):
                 ]
             )
         )
+        kind = self.draft.kind
+        choose_kind(self.kinds, kind)
+        self.next.setText(
+            tr("Its sheets are not numbered.")
+            if kind is None
+            else tr("The next sheet will be {name}.", name=next_sheet(self._document, kind))
+        )
         self._view.forget()
         self._view.show(self.draft.sheet.id, page)
         self._say()
@@ -249,6 +266,10 @@ class SheetTemplateEditor(QDialog):
             self.draft.set_windows(count)
             self._fill_windows()
             self._refresh()
+
+    def _change_kind(self, index: int) -> None:
+        self.draft.set_kind(self.kinds.itemData(index))
+        self._refresh()
 
     def _change_page(self) -> None:
         """Has its page setup written, as any other."""
