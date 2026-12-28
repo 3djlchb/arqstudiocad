@@ -27,8 +27,10 @@ def locales_dir() -> Path:
     return package_dir() / "locales"
 
 
+@cache
 def icons_dir() -> Path:
-    """Folder holding the application's bundled SVG icons."""
+    """Folder holding the application's bundled SVG icons. Found once: the
+    window asks for it four hundred times as it is made."""
     if is_frozen():
         return Path(sys._MEIPASS) / "resources" / "icons"  # type: ignore[attr-defined]
     return package_dir().parents[1] / "resources" / "icons"

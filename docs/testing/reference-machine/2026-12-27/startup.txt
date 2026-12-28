@@ -83,6 +83,9 @@ desktop, 6 alternated starts of each. ms, medians:
   - The 10 ms before the window come with the fonts by section (#512).
   - The Hatch tab's tools take under 2 ms.
 
+Corrected the same day in fixes.txt: most of it was the panels' event filter.
+The formula bar, made later, gained nothing.
+
 Conclusion: no change makes the start slow by itself, but together they take
 back what #472 won (the window shown at 797.4 -> 708.5 ms then). The first
 thing to do is to make the formula bar and the Table Editor tab's icons when
