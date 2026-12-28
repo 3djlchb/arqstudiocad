@@ -71,6 +71,12 @@ jobs:
       # drawings, downloaded and checksummed. Source 1 runs in `cargo test`;
       # source 3 (real drawings) is local only and never reaches CI.
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
+      # Kept from one run to the next, as their server is often too busy: the
+      # tool checks each one's SHA-256 and downloads them only when one lacks.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: target/corpus
+          key: sample-drawings-${{ runner.os }}-${{ hashFiles('tools/fetch_codec_samples.py') }}
       - name: Fetch the codec's sample drawings
         run: uv run --no-project --python 3.13 tools/fetch_codec_samples.py
       - name: Round-trip corpus (codec samples)
@@ -119,6 +125,11 @@ jobs:
       - run: uv run ruff format --check
       - run: uv run mypy
       - run: uv run stubtest arqstudiocad._core
+      # Kept between runs, as in the Rust job.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: target/corpus
+          key: sample-drawings-${{ runner.os }}-${{ hashFiles('tools/fetch_codec_samples.py') }}
       # Regression drawings some tests read (ADR 0017 D5.4); required here.
       - name: Fetch the sample and regression drawings
         run: uv run python tools/fetch_codec_samples.py
