@@ -87,7 +87,7 @@ impl Document {
 
     /// How annotations are seen where one works; none on the paper of a
     /// sheet, where they need no scale.
-    fn working_sight(&self) -> Option<AnnotationSight> {
+    pub(crate) fn working_sight(&self) -> Option<AnnotationSight> {
         match (self.viewport_entered(), self.space_in_front()) {
             (Some(viewport), _) => Some(self.viewport_annotations_seen(viewport)),
             (None, Space::Layout(_)) => None,
@@ -700,14 +700,14 @@ impl Document {
 
     // --- What they share ---
 
-    fn entity_to_scale(&self, id: EntityId) -> DocumentResult<EntityType> {
+    pub(crate) fn entity_to_scale(&self, id: EntityId) -> DocumentResult<EntityType> {
         let e = self.cad().get_entity(handle(id));
         e.cloned().ok_or(DocumentError::EntityNotFound(id))
     }
 
     /// Puts `e` in place of the object `id`: also when only its looks
     /// changed, so that whoever shows it knows.
-    fn rewrite(&mut self, id: EntityId, e: EntityType) {
+    pub(crate) fn rewrite(&mut self, id: EntityId, e: EntityType) {
         if let Some(kept) = self.cad_mut().get_entity_mut(handle(id)) {
             *kept = e;
         }
@@ -819,4 +819,4 @@ fn place_of(e: &EntityType) -> Option<ObjectContextKind> {
 
 #[cfg(test)]
 #[path = "object_scales_tests.rs"]
-mod tests;
+pub(crate) mod tests;

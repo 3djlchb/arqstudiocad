@@ -35,6 +35,13 @@ impl Document {
         Looks(looks)
     }
 
+    /// Those of [`Document::looks_to_move`] at the scale of that size.
+    pub(crate) fn looks_to_move_at(&self, id: EntityId, size: f64) -> Looks {
+        let Looks(mut looks) = self.looks_to_move(id);
+        looks.retain(|(leaf, _)| self.is_leaf_at(*leaf, size));
+        Looks(looks)
+    }
+
     /// Moves `looks`, those of `id`, which was moved by `t`.
     pub(crate) fn move_looks(
         &mut self,
