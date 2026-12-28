@@ -242,24 +242,64 @@ pub(crate) fn paint_sheet(frame: &SheetFrame<'_>) -> Image {
     let [r, g, b] = frame.background;
     sheet.fill(tiny_skia::Color::from_rgba8(r, g, b, 255));
     paint_under(&mut sheet, &frame.under, frame.ratio, MARGIN_PX);
-    for layer in &frame.windows {
-        paint_window(&mut sheet, layer);
+    for run in frame.runs_apart() {
+        paint_windows(&mut sheet, run);
     }
     let paper = &frame.paper;
     let sheet = paint_onto(sheet, paper.scene, &paper.camera, paper.style, None);
     cut_out(&sheet, size)
 }
 
-/// Paints what a viewport shows onto its part of `sheet`: over a copy of
-/// what is there, so lines blend with what is under them, then put back
-/// without its margin, or only what its outline holds of it.
-fn paint_window(sheet: &mut Pixmap, layer: &SheetLayer<'_>) {
+/// Paints viewports none of which is over another onto `sheet`, as many at
+/// once as the machine has threads: four of a large drawing in one thread
+/// took three times what the model alone does (reference machine,
+/// 2026-12-27).
+fn paint_windows(sheet: &mut Pixmap, layers: &[SheetLayer<'_>]) {
+    let painted = {
+        let (under, next) = (&*sheet, std::sync::atomic::AtomicUsize::new(0));
+        let paint_some = || {
+            let mut painted = Vec::new();
+            while let Some(layer) =
+                layers.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+            {
+                painted.push((layer, paint_window(under, layer)));
+            }
+            painted
+        };
+        let threads = std::thread::available_parallelism().map_or(1, usize::from);
+        std::thread::scope(|scope| {
+            // This thread paints too: without any other, it does it all.
+            let others: Vec<_> = (1..threads.min(layers.len()))
+                .map_while(|_| {
+                    std::thread::Builder::new()
+                        .spawn_scoped(scope, paint_some)
+                        .ok()
+                })
+                .collect();
+            let mut painted = paint_some();
+            for other in others {
+                match other.join() {
+                    Ok(more) => painted.extend(more),
+                    Err(panic) => std::panic::resume_unwind(panic),
+                }
+            }
+            painted
+        })
+    };
+    for (layer, (own, mask)) in &painted {
+        put_back(sheet, layer, own, mask.as_ref());
+    }
+}
+
+/// What a viewport shows, with its margin: over a copy of what is in its
+/// part of `sheet`, so lines blend with what is under them; and how much of
+/// each pixel its outline holds, if it has one.
+fn paint_window(sheet: &Pixmap, layer: &SheetLayer<'_>) -> (Pixmap, Option<tiny_skia::Mask>) {
     let (width, height) = layer.camera.size();
     let mut own = canvas((width, height));
     let row = own.width() as usize * 4;
     let stride = sheet.width() as usize * 4;
-    // The margin of the part is within the sheet's own: both start alike.
-    let from = layer.at.1 as usize * stride + layer.at.0 as usize * 4;
+    let from = part_start(sheet, layer);
     for (y, line) in own.data_mut().chunks_exact_mut(row).enumerate() {
         let start = from + y * stride;
         line.copy_from_slice(&sheet.data()[start..start + row]);
@@ -283,6 +323,27 @@ fn paint_window(sheet: &mut Pixmap, layer: &SheetLayer<'_>) {
         }
         mask
     });
+    (own, mask)
+}
+
+/// Where the part of `layer` starts in the bytes of `sheet`: both have the
+/// margin, so they start alike.
+fn part_start(sheet: &Pixmap, layer: &SheetLayer<'_>) -> usize {
+    (layer.at.1 as usize * sheet.width() as usize + layer.at.0 as usize) * 4
+}
+
+/// Puts what a viewport shows in its part of `sheet`, without its margin, or
+/// only what its outline holds of it.
+fn put_back(
+    sheet: &mut Pixmap,
+    layer: &SheetLayer<'_>,
+    own: &Pixmap,
+    mask: Option<&tiny_skia::Mask>,
+) {
+    let (width, height) = layer.camera.size();
+    let row = own.width() as usize * 4;
+    let stride = sheet.width() as usize * 4;
+    let from = part_start(sheet, layer);
     let margin = MARGIN_PX as usize;
     let inner = width as usize * 4;
     for y in 0..height as usize {
@@ -290,7 +351,7 @@ fn paint_window(sheet: &mut Pixmap, layer: &SheetLayer<'_>) {
         let here = (y + margin) * row + margin * 4;
         let new = &own.data()[here..here + inner];
         let old = &mut sheet.data_mut()[there..there + inner];
-        let Some(mask) = &mask else {
+        let Some(mask) = mask else {
             old.copy_from_slice(new);
             continue;
         };

@@ -57,9 +57,21 @@ def crosshair_color(style: Crosshair, background: QColor) -> QColor:
     chosen = QColor(style.color) if style.color else QColor()
     if chosen.isValid():
         return chosen
-    # Relative luminance's midpoint, as the eye judges it, not lightness.
-    light = 0.2126 * background.redF() + 0.7152 * background.greenF() + 0.0722 * background.blueF()
-    return ON_LIGHT if light > 0.5 else ON_DARK
+    return ON_LIGHT if _is_light(background) else ON_DARK
+
+
+def ink_on(background: QColor, theme: QColor) -> QColor:
+    """The color of what is drawn over the drawing while a command runs, the
+    rubber band and the previews: the ``theme``'s text, unless it is as light
+    or as dark as ``background`` and would not be seen."""
+    if _is_light(theme) != _is_light(background):
+        return theme
+    return crosshair_color(Crosshair(), background)
+
+
+def _is_light(color: QColor) -> bool:
+    """Relative luminance's midpoint, as the eye judges it, not lightness."""
+    return 0.2126 * color.redF() + 0.7152 * color.greenF() + 0.0722 * color.blueF() > 0.5
 
 
 def crosshair_lines(

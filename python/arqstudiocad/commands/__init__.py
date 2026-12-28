@@ -19,7 +19,7 @@ language may add names of its own (``LINEA``), found after the English ones
 
 import logging
 import math
-from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
+from collections.abc import Callable, Generator, Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, Protocol
@@ -54,7 +54,7 @@ from arqstudiocad.i18n import (
     localized_commands,
     tr,
 )
-from arqstudiocad.layout_making import DEFAULT_PAPER, ChosenLayouts, GivenPaper, Picture
+from arqstudiocad.layout_making import DEFAULT_PAPER, ChosenLayouts, DrawLayout, GivenPaper
 from arqstudiocad.object_scales import ObjectScalesEdit
 from arqstudiocad.plot_styles import PlotStyleLibrary
 from arqstudiocad.points import (
@@ -627,11 +627,10 @@ class UiServices(Protocol):
         D6); None if it was cancelled."""
         ...
 
-    def choose_layouts(
-        self, source: CadDocument, pictures: Mapping[int, Picture]
-    ) -> ChosenLayouts | None:
-        """The layouts to bring from ``source``, by the pictures given of
-        each, or whose are wanted instead; None if it was cancelled."""
+    def choose_layouts(self, source: CadDocument, draw: DrawLayout) -> ChosenLayouts | None:
+        """The layouts to bring from ``source``, by the picture ``draw``
+        gives of each, or whose are wanted instead; None if it was
+        cancelled."""
         ...
 
     def page_setups(

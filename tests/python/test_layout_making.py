@@ -2,7 +2,7 @@
 LAYOUTNEW and PAGESETUP."""
 
 from collections import Counter
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +14,7 @@ from arqstudiocad.core import CadApplication, CadDocument, CadLayout
 from arqstudiocad.events import ViewportsChanged
 from arqstudiocad.layout_making import (
     ChosenLayouts,
+    DrawLayout,
     GivenPaper,
     Picture,
     device_text,
@@ -242,12 +243,13 @@ def template(folder: Path) -> Path:
 
 
 def test_layouts_come_from_a_template_chosen_by_their_picture(tmp_path: Path) -> None:
-    seen: list[Mapping[int, Picture]] = []
+    seen: list[Picture | None] = []
 
-    def both(source: CadDocument, pictures: Mapping[int, Picture]) -> ChosenLayouts:
+    def both(source: CadDocument, draw: DrawLayout) -> ChosenLayouts:
         if "A" not in names(source):
             return "another"
-        seen.append(pictures)
+        for each in source.layouts:
+            draw(each.id, seen.append)
         return [each.id for each in source.layouts]
 
     ui = FakeUi(layout_template=template(tmp_path), layouts_answer=both)
@@ -256,8 +258,10 @@ def test_layouts_come_from_a_template_chosen_by_their_picture(tmp_path: Path) ->
     h.run("LAYOUT", "T")
     assert names(document) == ["Layout1", "A", "B"] and front(document).name == "A"
     assert len(document.undo_history) == steps + 1
-    (pictures,) = seen
-    for width, height, pixels in pictures.values():
+    assert len(seen) == 2
+    for picture in seen:
+        assert picture is not None
+        width, height, pixels = picture
         assert (width, height) == (220, 160) and len(pixels) == 4 * 220 * 160
         assert len(set(zip(*[iter(pixels)] * 4, strict=True))) > 2, "the paper, and what is on it"
     for layout in document.layouts[1:]:

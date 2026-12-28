@@ -18,6 +18,7 @@ from arqstudiocad.ui.crosshair import (
     crosshair_color,
     crosshair_lines,
     crosshair_rects,
+    ink_on,
 )
 from arqstudiocad.ui.viewport import BLOCK_EDITOR_BACKGROUND, PICK_PIXELS, Viewport
 
@@ -124,6 +125,16 @@ def test_the_automatic_color_contrasts_with_the_background() -> None:
     assert crosshair_color(auto, QColor(0, 0, 255)) == ON_DARK
     assert crosshair_color(Crosshair(color="#ff8800"), QColor(0, 0, 0)) == QColor("#ff8800")
     assert crosshair_color(Crosshair(color="nonsense"), QColor(0, 0, 0)) == ON_DARK
+
+
+def test_what_a_command_draws_is_seen_on_any_background() -> None:
+    """The theme's text color, unless the background is as light or as
+    dark (the light theme leaves the drawing's dark)."""
+    light, dark = QColor("#e6e9ee"), QColor("#1f2226")
+    black, white = QColor("#212830"), QColor("#ffffff")
+    assert ink_on(black, light) == light and ink_on(white, dark) == dark
+    assert ink_on(black, dark) == ON_DARK
+    assert ink_on(white, light) == ON_LIGHT
 
 
 def test_the_repaint_covers_the_lines_only() -> None:

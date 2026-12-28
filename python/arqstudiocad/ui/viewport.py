@@ -175,6 +175,7 @@ from arqstudiocad.ui.crosshair import (
     crosshair_color,
     crosshair_rects,
     crosshair_strokes,
+    ink_on,
 )
 from arqstudiocad.ui.custom_mark import palette_theme
 from arqstudiocad.ui.grid import grid_colors
@@ -2842,10 +2843,11 @@ class Viewport(QWidget):
             )
         else:
             out = Overlay()
-        text = rgba(self.palette().text().color())
+        background = QColor(*self.view.background)
+        text = rgba(ink_on(background, self.palette().text().color()))
         if self.on_sheet:
             # On the paper, not on the window's colors.
-            text = rgba(crosshair_color(Crosshair(), QColor(*self.view.background)))
+            text = rgba(crosshair_color(Crosshair(), background))
             self._sheet_words(out, text)
             for path in self.view.entered_edge():
                 # The viewport entered, its border thick, as AutoCAD's.
