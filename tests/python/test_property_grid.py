@@ -3,6 +3,7 @@
 from collections.abc import Sequence
 
 import pytest
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QComboBox, QLineEdit, QTreeWidgetItem
 from pytestqt.qtbot import QtBot
 
@@ -128,12 +129,18 @@ def test_what_was_typed_is_not_given_to_the_next_kind(grid: PropertyGrid) -> Non
 
 
 def test_a_value_being_written_does_not_come_back(grid: PropertyGrid) -> None:
+    def written() -> QLineEdit | None:
+        """The editor of a value; a list's own is inside the list."""
+        only = Qt.FindChildOption.FindDirectChildrenOnly
+        return grid.tree.viewport().findChild(QLineEdit, options=only)
+
     tree = grid.tree
     tree.editItem(row(grid, 1, 0), 1)
+    assert written() is not None
     grid.show_sections("Drawing", [Section("other", "Other", [("Name", "x")])])
     grid.show_sections("One", rows())
     assert grid.tree is not tree
-    assert grid.tree.viewport().findChild(QLineEdit) is None
+    assert written() is None
 
 
 def test_only_the_last_kinds_are_kept(grid: PropertyGrid) -> None:
