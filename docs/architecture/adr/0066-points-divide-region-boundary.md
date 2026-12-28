@@ -282,4 +282,7 @@ boundaries made here open there as AutoCAD's.
 - Points sized by the view are drawn at a size that depends on the view.
   The viewport draws them by their view's height, so they are recomputed
   on zoom, and their cost is measured on the reference machine with many
-  points.
+  points. There
+  (2026-12-27, [report](../../testing/reference-machine/2026-12-27/selection-and-points.txt))
+  10,000 figures take one 60 Hz frame on the GPU and 37 to 49 ms on the CPU;
+  100,000, 44 ms and about 300; dots, the same as before.
