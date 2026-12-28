@@ -128,7 +128,8 @@ pub use arq_document::{
     parse_pattern_file, pattern_file_text,
 };
 pub use arq_document::{
-    LayerLook, LayerLooks, Layout, LayoutId, LayoutViewport, Page, Sight, Space,
+    LayerLook, LayerLooks, Layout, LayoutId, LayoutViewport, NewViewport, Page, Sight, Space,
+    UsualScale, ViewportChange,
 };
 pub use arq_document::{ListValue, ValueChange, ValueList};
 pub use arq_document::{Thumbnail, ThumbnailFormat};

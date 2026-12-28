@@ -1641,7 +1641,7 @@ impl CadDocument {
 
     /// Runs `edit` on each distinct entity of `ids` in one transaction,
     /// after checking it exists and is not on a locked layer.
-    fn edit_entities(
+    pub(crate) fn edit_entities(
         &mut self,
         name: &str,
         ids: &[EntityId],

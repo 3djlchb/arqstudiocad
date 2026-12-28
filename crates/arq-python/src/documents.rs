@@ -24,7 +24,7 @@ use arq_core::{
     Money, Over, RuleChange, RuleProblem, Space, Subtotals, TableEdit, TableExtras, TableSample,
     TableSpec, TableWindow, TrackCurve, ValueChange,
 };
-use arq_geometry::{Geometry2, Line, SelectionPolygon, Tolerance, selection_polygons};
+use arq_geometry::{Bounds2, Geometry2, Line, SelectionPolygon, Tolerance, selection_polygons};
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
@@ -522,6 +522,28 @@ impl CadDocument {
 /// The rule `pairs` say.
 fn read_rule(pairs: &[(String, String)]) -> PyResult<CellRule> {
     CellRule::read(pairs).ok_or_else(|| PyValueError::new_err("the pairs say no rule of a table"))
+}
+
+/// Two opposite corners of a rectangle.
+type PyFrame = (PyPoint, PyPoint);
+type PlainFrame = ((f64, f64), (f64, f64));
+/// A view of the model: from where, its middle on the view's plane, and how
+/// many units it shows, top to bottom.
+type PySeen = ((f64, f64, f64), (f64, f64), f64);
+
+fn plain_frame(frame: Bounds2) -> PlainFrame {
+    let (a, b) = (frame.min(), frame.max());
+    ((a.x(), a.y()), (b.x(), b.y()))
+}
+
+fn kept_view((direction, center, height): PySeen) -> arq_core::KeptView {
+    arq_core::KeptView {
+        direction: direction.into(),
+        target: [0.0; 3],
+        twist: 0.0,
+        center,
+        height,
+    }
 }
 
 #[pymethods]
@@ -1419,6 +1441,169 @@ impl CadDocument {
         self.read(|cad| cad.document().layout_viewports(layout))?
             .map(|found| found.into_iter().map(CadLayoutViewport).collect())
             .ok_or_else(|| PyValueError::new_err(format!("no layout {layout}")))
+    }
+
+    /// Puts viewports on the paper of the layout in front, on the current
+    /// layer, one for each pair of opposite corners: one undo step. They
+    /// show the model as `view` says, ``(direction, center, height)`` as
+    /// `CadView.frame` gives them, or all of it from above at the largest
+    /// scale in use. Returns their ids. Refused in model space.
+    #[pyo3(signature = (frames, *, view = None, visual_style = "2dwireframe", locked = false))]
+    fn add_viewports(
+        &self,
+        frames: Vec<PyFrame>,
+        view: Option<PySeen>,
+        visual_style: &str,
+        locked: bool,
+    ) -> PyResult<(Vec<EntityId>, CadChangeSet)> {
+        let new: Vec<_> = frames
+            .into_iter()
+            .map(|(a, b)| arq_core::NewViewport {
+                frame: Bounds2::new(a.0, b.0),
+                view: view.map(kept_view),
+                visual_style: visual_style.to_owned(),
+                locked,
+            })
+            .collect();
+        self.edit(|cad| cad.add_viewports(&new))
+            .map(|(ids, changes)| (ids, CadChangeSet(changes)))
+    }
+
+    /// Changes viewports of a layout, one undo step for all; what is not
+    /// given stays. `frame` is its rectangle, by two opposite corners: what
+    /// it shows stays where it is on the paper, at its scale. `reduction` is
+    /// a scale, 50 for 1:50, refused when the drawing says no units;
+    /// `factor`, units of the sheet for each of the model. `direction` is
+    /// where to see the model from, what is in the middle staying there.
+    #[pyo3(signature = (
+        viewports, *, frame = None, view = None, direction = None, reduction = None,
+        factor = None, visual_style = None, locked = None, on = None,
+    ))]
+    #[expect(clippy::too_many_arguments, reason = "keywords of one change")]
+    fn change_viewports(
+        &self,
+        viewports: Vec<EntityId>,
+        frame: Option<PyFrame>,
+        view: Option<PySeen>,
+        direction: Option<(f64, f64, f64)>,
+        reduction: Option<f64>,
+        factor: Option<f64>,
+        visual_style: Option<String>,
+        locked: Option<bool>,
+        on: Option<bool>,
+    ) -> PyResult<CadChangeSet> {
+        let change = arq_core::ViewportChange {
+            frame: frame.map(|(a, b)| Bounds2::new(a.0, b.0)),
+            view: view.map(kept_view),
+            direction: direction.map(|(x, y, z)| [x, y, z]),
+            factor,
+            reduction,
+            visual_style,
+            locked,
+            on,
+        };
+        self.change(|cad| cad.change_viewports(&viewports, &change))
+    }
+
+    /// The rectangle a viewport has with its corner `index` (from the lower
+    /// left one, counterclockwise; `grips`, kind "VP") at `point`, for
+    /// `change_viewports`. Refused where it would have no size.
+    fn viewport_with_corner(
+        &self,
+        viewport: EntityId,
+        index: usize,
+        point: PyPoint,
+    ) -> PyResult<PlainFrame> {
+        self.read(|cad| {
+            cad.document()
+                .viewport_with_corner(viewport, index, point.0)
+        })?
+        .map(plain_frame)
+        .map_err(arq_core::CadError::from)
+        .py()
+    }
+
+    /// A rectangle of the sheet in front shared by several viewports as the
+    /// arrangement `name` says (`viewport_layouts`), with a gap between
+    /// them.
+    fn viewport_frames(
+        &self,
+        corner: PyPoint,
+        opposite: PyPoint,
+        name: &str,
+    ) -> PyResult<Vec<PlainFrame>> {
+        let arrangement = arq_core::ViewportLayout::from_name(name)
+            .ok_or_else(|| PyValueError::new_err(format!("no viewport layout {name:?}")))?;
+        let whole = Bounds2::new(corner.0, opposite.0);
+        self.read(|cad| cad.document().viewport_frames(whole, arrangement))?
+            .map(|frames| frames.into_iter().map(plain_frame).collect())
+            .map_err(arq_core::CadError::from)
+            .py()
+    }
+
+    /// The scales in use, from the largest: how each is said and how many
+    /// times smaller than life it is, ``("1:50", 50.0)``.
+    fn usual_scales(&self) -> PyResult<Vec<(String, f64)>> {
+        self.read(|cad| {
+            let usual = cad.document().usual_scales();
+            usual.into_iter().map(|s| (s.name, s.reduction)).collect()
+        })
+    }
+
+    /// How a scale is said: `1:50`, `≈1:98.3`, `5:1`.
+    fn scale_name(&self, reduction: f64) -> PyResult<String> {
+        self.read(|cad| cad.document().scale_name(reduction))
+    }
+
+    /// The scale a text says, how many times smaller than life: 75 for
+    /// `1:75` or `75`, 50 for `0.02`; None when it says none.
+    fn parse_scale(&self, text: &str) -> PyResult<Option<f64>> {
+        self.read(|cad| cad.document().parse_scale(text))
+    }
+
+    /// The largest scale in use at which `size` of the model fits in `room`
+    /// of a layout's sheet; None when the drawing says no units.
+    fn usual_scale_for(
+        &self,
+        size: (f64, f64),
+        room: (f64, f64),
+        layout: u64,
+    ) -> PyResult<Option<f64>> {
+        self.read(|cad| {
+            let doc = cad.document();
+            let page = doc.layouts().into_iter().find(|l| l.id == layout)?.page;
+            doc.usual_scale_for(size, room, page.unit)
+                .map(|s| s.reduction)
+        })
+    }
+
+    /// How many millimeters a model unit is, for the scales: as the user
+    /// said (`set_scale_unit`), or as the drawing's units say; None when
+    /// neither does.
+    #[getter]
+    fn model_unit(&self) -> PyResult<Option<f64>> {
+        self.read(|cad| cad.document().model_unit())
+    }
+
+    /// What the user said a model unit is, for the scales alone, as INSUNITS
+    /// numbers it; None when nobody did.
+    #[getter]
+    fn scale_unit(&self) -> PyResult<Option<i16>> {
+        self.read(|cad| cad.document().scale_unit())
+    }
+
+    /// The box around all that is drawn in the model, seen from above; None
+    /// when nothing is.
+    #[getter]
+    fn model_bounds(&self) -> PyResult<Option<CadBounds2>> {
+        self.read(|cad| cad.document().model_bounds().map(CadBounds2))
+    }
+
+    /// Keeps in the drawing what a model unit is for the scales alone, as
+    /// INSUNITS numbers it: 1 inches, 2 feet, 4 millimeters, 5 centimeters
+    /// or 6 meters; None has INSUNITS say it. One undo step.
+    fn set_scale_unit(&self, unit: Option<i16>) -> PyResult<CadChangeSet> {
+        self.change(|cad| cad.set_scale_unit(unit))
     }
 
     /// Makes `viewport` the current one. Not an edit.

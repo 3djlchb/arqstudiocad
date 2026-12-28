@@ -113,6 +113,10 @@ struct State {
     /// The viewport of the sheet entered, to work on the model through it
     /// (ADR 0072 D4), as the drawing says.
     entered: Option<u64>,
+    /// The viewport entered when it takes the whole view, seen as the model
+    /// is, and the camera the sheet had, to go back to it (ADR 0072 D4,
+    /// VPMAX). Nothing of it is in the drawing.
+    alone: Option<(u64, Camera)>,
     /// What zooming and panning in it changed, until it is taken.
     changed: Option<arq_core::CadChangeSet>,
     style: Style,
@@ -141,6 +145,9 @@ impl State {
         match &self.drawn {
             Drawn::Model(scene) => (self.camera, scene),
             Drawn::Sheet(sheet) => {
+                if let Some(scene) = self.whole() {
+                    return (self.camera, scene);
+                }
                 let through = self.window().and_then(|window| {
                     let scene = sheet.scene.scene_of(window.viewport.id)?;
                     Some((window.camera(&self.camera), scene))
@@ -150,11 +157,37 @@ impl State {
         }
     }
 
-    /// The viewport entered, when it shows something of the model.
+    /// The scene that takes the whole view: model space's, or that of the
+    /// viewport maximized; `None` on a sheet.
+    fn whole(&self) -> Option<&Scene> {
+        match &self.drawn {
+            Drawn::Model(scene) => Some(scene),
+            Drawn::Sheet(sheet) => sheet.scene.scene_of(self.alone?.0),
+        }
+    }
+
+    /// Goes back to the sheet as it was seen, unless the viewport maximized
+    /// is still entered and there.
+    fn follow_alone(&mut self) {
+        let Some((id, mut sheet)) = self.alone else {
+            return;
+        };
+        if self.entered != Some(id) || self.whole().is_none() {
+            let (width, height) = self.camera.size();
+            sheet.resize(width, height);
+            (self.camera, self.alone) = (sheet, None);
+        }
+    }
+
+    /// The viewport entered, when it shows something of the model and is
+    /// seen on its sheet.
     fn window(&self) -> Option<&SheetWindow> {
         let Drawn::Sheet(sheet) = &self.drawn else {
             return None;
         };
+        if self.alone.is_some() {
+            return None;
+        }
         let window = sheet.scene.window(self.entered?)?;
         window.shows().then_some(window)
     }
@@ -213,25 +246,27 @@ impl State {
 
     /// The box around everything drawn, the paper of a sheet too.
     fn bounds(&self) -> Option<Bounds2> {
-        match &self.drawn {
-            Drawn::Model(scene) => scene.bounds(),
-            Drawn::Sheet(sheet) => sheet.scene.bounds(),
+        match (self.whole(), &self.drawn) {
+            (None, Drawn::Sheet(sheet)) => sheet.scene.bounds(),
+            (scene, _) => scene.and_then(Scene::bounds),
         }
     }
 
     /// Whether something in it is drawn shaded.
     fn shaded(&self, ratio: f32) -> bool {
-        match &self.drawn {
-            Drawn::Model(scene) => scene.shaded(),
-            Drawn::Sheet(sheet) => sheet.frame(&self.camera, self.style, ratio).shaded(),
+        match (self.whole(), &self.drawn) {
+            (None, Drawn::Sheet(sheet)) => sheet.frame(&self.camera, self.style, ratio).shaded(),
+            (scene, _) => scene.is_some_and(Scene::shaded),
         }
     }
 
     /// Everything painted by the CPU, `under` over the background.
     fn painted(&self, under: &[OverlayItem], ratio: f32) -> Image {
         match &self.drawn {
-            Drawn::Model(scene) => render_over(scene, &self.camera, self.style, under, ratio),
-            Drawn::Sheet(sheet) => render_sheet(&sheet.frame(&self.camera, self.style, ratio)),
+            Drawn::Sheet(sheet) if self.alone.is_none() => {
+                render_sheet(&sheet.frame(&self.camera, self.style, ratio))
+            }
+            _ => render_over(self.scene(), &self.camera, self.style, under, ratio),
         }
     }
 }
@@ -373,6 +408,9 @@ impl CadView {
     /// Keeps what the camera shows in the drawing, its view, center and
     /// height (ADR 0030 D2): not an edit, saved with its next save.
     fn keep(&self, state: &State) -> PyResult<()> {
+        if state.alone.is_some() {
+            return Ok(());
+        }
         let (view, camera) = (state.model().map_or(View::Top, Scene::view), state.camera);
         self.document
             .get()
@@ -553,6 +591,7 @@ impl CadView {
                 })),
                 camera,
                 entered: None,
+                alone: None,
                 changed: None,
                 style: Style::default(),
                 gpu: None,
@@ -610,6 +649,7 @@ impl CadView {
                 drawn: Drawn::Model(Box::new(scene)),
                 camera,
                 entered: None,
+                alone: None,
                 changed: None,
                 style: Style::default(),
                 gpu: None,
@@ -662,6 +702,9 @@ impl CadView {
         let Drawn::Sheet(sheet) = &state.drawn else {
             return Vec::new();
         };
+        if state.alone.is_some() {
+            return Vec::new();
+        }
         let windows = sheet.scene.windows().iter();
         windows
             .map(|w| {
@@ -701,13 +744,15 @@ impl CadView {
             let mut state = self.state();
             doc.read_core(|cad| {
                 state.entered = self.entered_in(cad.document());
-                match &mut state.drawn {
+                let changed = match &mut state.drawn {
                     Drawn::Model(scene) => scene.update(cad.document(), &changes),
                     Drawn::Sheet(sheet) => {
                         let Sheet { scene, given, .. } = &mut **sheet;
                         scene.update(cad.document(), &changes, given)
                     }
-                }
+                };
+                state.follow_alone();
+                changed
             })
         })
         .py()
@@ -738,6 +783,7 @@ impl CadView {
                 }
             }
             state.entered = doc.read_core(|cad| self.entered_in(cad.document()))?;
+            state.follow_alone();
             Ok::<_, arq_core::CadError>(())
         })
         .py()
@@ -916,6 +962,39 @@ impl CadView {
         let camera = state.camera;
         let width = f64::from(camera.size().0) / camera.scale();
         ((x, y, z), camera.center(), camera.shown_height(), width)
+    }
+
+    /// Shows what :meth:`frame` said, seen from there, all of it in sight,
+    /// high and wide, and keeps it: a view gone back to. A direction of no
+    /// length or not finite raises `ValueError`.
+    fn show_frame(
+        &self,
+        py: Python<'_>,
+        direction: (f64, f64, f64),
+        center: (f64, f64),
+        height: f64,
+        width: f64,
+    ) -> PyResult<()> {
+        let view = looking(direction)?;
+        let sizes = [center.0, center.1, height, width];
+        if sizes.iter().any(|v| !v.is_finite()) || height <= 0.0 || width <= 0.0 {
+            return Err(PyValueError::new_err("a frame is finite and has a size"));
+        }
+        let doc = self.document.get();
+        py.detach(|| {
+            let mut state = self.state();
+            if state.model()?.view() != view {
+                let turned = {
+                    let scene = state.model()?;
+                    doc.read_core(|cad| scene.turned(cad.document(), view))
+                        .py()?
+                };
+                state.drawn = Drawn::Model(Box::new(turned));
+            }
+            let shown = fitted(&state.camera, height, width);
+            state.camera.show(center, shown);
+            self.keep(&state)
+        })
     }
 
     /// Shows the drawing's named view `name` (ADR 0051), all it kept in
@@ -1193,6 +1272,7 @@ impl CadView {
                 camera,
                 style,
                 gpu,
+                alone,
                 ..
             } = &mut *state;
             let Some(renderer) = gpu.as_mut() else {
@@ -1201,12 +1281,16 @@ impl CadView {
             let result = if on_cpu {
                 renderer.present_image(painted.as_ref(), camera, &overlay)
             } else {
+                let mut whole =
+                    |scene| renderer.present_over(scene, camera, *style, &under, &overlay);
                 match drawn {
-                    Drawn::Model(scene) => {
-                        renderer.present_over(scene, camera, *style, &under, &overlay)
-                    }
+                    Drawn::Model(scene) => whole(scene),
                     Drawn::Sheet(sheet) => {
-                        renderer.present_sheet(&sheet.frame(camera, *style, ratio), &overlay)
+                        match alone.and_then(|(id, _)| sheet.scene.scene_of(id)) {
+                            Some(scene) => whole(scene),
+                            None => renderer
+                                .present_sheet(&sheet.frame(camera, *style, ratio), &overlay),
+                        }
                     }
                 }
             };
@@ -1263,6 +1347,9 @@ impl CadView {
             })
             .py()?;
         let mut state = self.state();
+        if state.alone.is_some() {
+            return Ok(true);
+        }
         let State { drawn, camera, .. } = &mut *state;
         Ok(match drawn {
             Drawn::Model(scene) => show_kept(camera, scene, kept),
@@ -1287,7 +1374,39 @@ impl CadView {
             .get()
             .read_core(|cad| self.entered_in(cad.document()))
             .py()?;
+        state.follow_alone();
         Ok(())
+    }
+
+    /// Has the viewport entered take the whole view, its middle in the
+    /// middle and all of it in sight (ADR 0072 D4): nothing of the drawing changes, whatever is then
+    /// zoomed or panned. It ends when that viewport is left. Whether one is
+    /// maximized.
+    fn maximize(&self) -> bool {
+        let mut state = self.state();
+        if state.alone.is_some() {
+            return true;
+        }
+        let Some(window) = state.window() else {
+            return false;
+        };
+        let (sheet, eye) = (state.camera, window.camera(&state.camera));
+        let middle = window.place.center();
+        let (x, y) = sheet.to_screen(middle.x(), middle.y());
+        let units = sheet.scale() / eye.scale();
+        let size = (window.place.width() * units, window.place.height() * units);
+        let id = window.viewport.id;
+        state
+            .camera
+            .show(eye.to_world(x, y), fitted(&sheet, size.1, size.0));
+        state.alone = Some((id, sheet));
+        true
+    }
+
+    /// The viewport maximized; ``None`` when none is.
+    #[getter]
+    fn maximized(&self) -> Option<u64> {
+        self.state().alone.map(|(id, _)| id)
     }
 
     /// Pixel ``(x, y)``, or the closest one of the viewport entered: where
@@ -1306,7 +1425,9 @@ impl CadView {
     /// model space.
     #[getter]
     fn entered(&self) -> Option<u64> {
-        self.state().window().map(|w| w.viewport.id)
+        let state = self.state();
+        let alone = state.alone.map(|(id, _)| id);
+        alone.or_else(|| state.window().map(|w| w.viewport.id))
     }
 
     /// The viewport under pixel ``(x, y)`` that shows something of the
@@ -1316,6 +1437,9 @@ impl CadView {
         let Drawn::Sheet(sheet) = &state.drawn else {
             return None;
         };
+        if state.alone.is_some() {
+            return None;
+        }
         let (u, v) = state.camera.to_world(x, y);
         let at = arq_geometry::Point2::new(u, v).ok()?;
         let mut windows = sheet.scene.windows().iter().rev();

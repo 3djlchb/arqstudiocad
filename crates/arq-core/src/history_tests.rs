@@ -977,3 +977,63 @@ fn what_a_viewport_freezes_is_not_found_through_it() {
     cad.enter_viewport(Some(with)).unwrap();
     assert_eq!(found(&cad), (Some(line), vec![line]));
 }
+
+/// A viewport `width` by 100 on the paper, showing the whole model.
+fn new_viewport(width: f64) -> arq_document::NewViewport {
+    arq_document::NewViewport {
+        frame: arq_geometry::Bounds2::new(p(0.0, 0.0), p(width, 100.0)),
+        view: None,
+        visual_style: "2dwireframe".to_owned(),
+        locked: false,
+    }
+}
+
+#[test]
+fn viewports_are_made_and_changed_in_a_step() {
+    let mut cad = CadDocument::new();
+    let sheet = cad.document().layouts()[0].id;
+    cad.bring_to_front(Space::Layout(sheet)).unwrap();
+    let count = |cad: &CadDocument| cad.document().layout_viewports(sheet).unwrap().len();
+    let (ids, _) = cad
+        .add_viewports(&[new_viewport(50.0), new_viewport(80.0)])
+        .unwrap();
+    assert_eq!(count(&cad), 2);
+    // One that cannot be leaves none.
+    let bad = cad.add_viewports(&[new_viewport(50.0), new_viewport(0.0)]);
+    assert!(bad.is_err());
+    assert_eq!(count(&cad), 2);
+    let locked = arq_document::ViewportChange {
+        locked: Some(true),
+        ..Default::default()
+    };
+    let changes = cad.change_viewports(&ids, &locked).unwrap();
+    assert_eq!(changes.modified(), ids);
+    let all = |cad: &CadDocument| {
+        let kept = cad.document().layout_viewports(sheet).unwrap();
+        kept.iter().map(|v| v.locked).collect::<Vec<_>>()
+    };
+    assert_eq!(all(&cad), [true, true]);
+    assert!(cad.change_viewports(&ids, &locked).unwrap().is_empty());
+    cad.undo().unwrap();
+    assert_eq!(all(&cad), [false, false]);
+    cad.undo().unwrap();
+    assert_eq!(count(&cad), 0);
+    cad.redo().unwrap();
+    assert_eq!(count(&cad), 2);
+    // Erased and brought back, the layout lists it still.
+    cad.delete_entities(&ids[..1]).unwrap();
+    assert_eq!(count(&cad), 1);
+    cad.undo().unwrap();
+    assert_eq!(all(&cad), [false, false]);
+}
+
+#[test]
+fn the_unit_of_the_scales_is_undone() {
+    let mut cad = CadDocument::new();
+    cad.set_scale_unit(Some(6)).unwrap();
+    assert_eq!(cad.document().scale_unit(), Some(6));
+    cad.undo().unwrap();
+    assert_eq!(cad.document().scale_unit(), None);
+    cad.redo().unwrap();
+    assert_eq!(cad.document().scale_unit(), Some(6));
+}

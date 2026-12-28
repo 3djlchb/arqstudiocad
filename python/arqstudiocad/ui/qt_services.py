@@ -259,6 +259,12 @@ class QtUiServices:
         box.exec()
         return box.clickedButton() == save
 
+    def ask_scale_unit(self, document: CadDocument) -> int | Literal["units"] | None:
+        # Not at start-up: it is asked once in a drawing, if ever.
+        from arqstudiocad.ui.scale_unit_dialog import ask_scale_unit
+
+        return ask_scale_unit(document, self._parent)
+
     def choose_block(self, names: Sequence[str], title: str) -> str | None:
         name, chosen = QInputDialog.getItem(
             self._parent, title, tr("Block:"), list(names), 0, False

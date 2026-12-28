@@ -18,7 +18,8 @@ polyline vertex at a time, and a spline's fit point (the spline fitted
 again) or control vertex (ADR 0043 D4), and a dimension's extension line
 origin, dimension line or text (ADR 0059 D5), the dimension shown as the
 grip would leave it, and a table's columns' ends, rows' ends or corner (ADR
-0069 D5), which change its sizes. Move,
+0069 D5), which change its sizes, and a layout's viewport's corners (ADR 0072
+D4), whose scale stays. Move,
 Rotate, Scale and Mirror apply to every selected entity that can be transformed.
 A grip edit is one
 undo step and keeps the selection.
@@ -60,8 +61,9 @@ MODES = ("STRETCH", "MOVE", "ROTATE", "SCALE", "MIRROR")
 MOVING = {"MID", "CEN", "INS", "VTX"}
 
 #: Grips that move one point of their entity: a polyline's vertex, a
-#: spline's fit point or control vertex, a dimension's point, a table's edge.
-POINTS = {"VTX", "FIT", "CV", "DIM", "TBL"}
+#: spline's fit point or control vertex, a dimension's point, a table's edge,
+#: a viewport's corner.
+POINTS = {"VTX", "FIT", "CV", "DIM", "TBL", "VP"}
 
 
 def shown_grips(session: Session, document: CadDocument) -> list[CadGrip]:
@@ -159,6 +161,9 @@ def _ask(
         if grip.kind == "TBL" and grip.vertex_index is not None:
             where = (grip.vertex_index, grip.point)
             drag = Drag("table_grip", (grip.entity_id,), grip=where)
+        if grip.kind == "VP" and grip.vertex_index is not None:
+            where = (grip.vertex_index, grip.point)
+            drag = Drag("viewport_grip", (grip.entity_id,), grip=where)
         message = tr("** STRETCH ** Specify stretch point")
         return ctx.point(message, base=base, options=options, optional=True, drag=drag)
     if mode == "MOVE":
@@ -235,6 +240,8 @@ def _stretch(
         return _stretch_dimension(ctx, document, grip, target, copy)
     if grip.kind == "TBL":
         return _stretch_table(ctx, document, grip, target, copy)
+    if grip.kind == "VP":
+        return _stretch_viewport(ctx, document, grip, target, copy)
     shape = None
     if grip.kind in ("FIT", "CV"):
         # Checked first: a refusal within the grip edit's group undoes it.
@@ -310,6 +317,27 @@ def _stretch_table(
         ctx.session.report(document, changes)
     changes = document.set_table_grip(entity_id, grip.vertex_index, target)
     ctx.session.report(document, changes)
+    return [entity_id] if copy else []
+
+
+def _stretch_viewport(
+    ctx: CommandContext, document: CadDocument, grip: CadGrip, target: Point, copy: bool
+) -> list[int] | None:
+    """A viewport's corner taken by its grip (ADR 0072 D4), or a copy's: what
+    it shows stays where it was, at its scale."""
+    assert grip.vertex_index is not None
+    entity_id = grip.entity_id
+    try:
+        # Checked first: a refusal within the grip edit's group undoes it.
+        frame = document.viewport_with_corner(entity_id, grip.vertex_index, target)
+    except CadError:
+        ctx.message(tr("The object cannot take that shape."))
+        return None
+    if copy:
+        (entity_id,), changes = document.copy_entities([entity_id], (0.0, 0.0))
+        ctx.session.report(document, changes)
+    ctx.session.report(document, document.change_viewports([entity_id], frame=frame))
+    ctx.message(tr("Viewport stretched; its scale does not change."))
     return [entity_id] if copy else []
 
 

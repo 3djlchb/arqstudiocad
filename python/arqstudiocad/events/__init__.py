@@ -282,6 +282,8 @@ class Drag:
         "table",
         "window",
         "crossing",
+        "viewport",
+        "viewport_grip",
     ]
     entity_ids: tuple[int, ...] = ()
     #: Whether a rubber band joins the base point to the cursor.
@@ -293,6 +295,12 @@ class Drag:
     size: tuple[float, float] | None = None
     fillet: float = 0.0
     chamfer: tuple[float, float] = (0.0, 0.0)
+    #: A layout's viewport being made (ADR 0072 D4), about the cursor: its
+    #: ``size``, its scale and what it shows, a picture's width, height and
+    #: pixels; or the rectangle of the model framed so far.
+    label: str = ""
+    picture: tuple[int, int, bytes] | None = None
+    frame: tuple[tuple[float, float], tuple[float, float]] | None = None
     #: ELLIPSE's (ADR 0040): its center, the end of the first axis drawn,
     #: the other semi-axis once known, and the arc's start, from the first
     #: axis, once known, and whether as a parameter; the cursor gives the rest.

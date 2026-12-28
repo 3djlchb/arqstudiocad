@@ -43,7 +43,7 @@ type Look = tuple[int, int, int]
 type Target = (
     tuple[Literal["view", "menu"], str]
     | tuple[Literal["look"], Look]
-    | tuple[Literal["home", "pan", "zoom", "orbit"], None]
+    | tuple[Literal["home", "pan", "zoom", "orbit", "restore"], None]
 )
 #: The viewport controls' menus, in their order from the left (ADR 0050
 #: D2), the tiled viewports' layouts last, in the current viewport only

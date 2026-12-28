@@ -200,6 +200,9 @@ class Prompt:
     #: A distance, angle or measured number prompt's default, as sent on
     #: Enter: exact, whatever its shown text rounds (``default``).
     value: float | None = None
+    #: More answers, listed only in the menu of a right click: the scales
+    #: a view may be placed at (ADR 0072 D4).
+    menu: tuple[Option, ...] = ()
     #: A number prompt's: what its number measures, which it is shown and
     #: typed in: a plain number (a count, a scale, an area), a length (a
     #: fillet radius, a spacing), an angle's size (a chamfer angle) or a
@@ -333,6 +336,36 @@ class ViewControl(Protocol):
         """What is shown, as a named view keeps it (ADR 0051): the
         direction it is seen from, the middle on the view's plane, and
         the height and width shown."""
+        ...
+
+    def show_frame(
+        self, frame: tuple[tuple[float, float, float], tuple[float, float], float, float]
+    ) -> None:
+        """Shows again what :meth:`frame` said, seen from where it is."""
+        ...
+
+    def seen_point(self, point: tuple[float, float]) -> tuple[float, float]:
+        """Where a point of the XY plane is on the view's plane, as its
+        middle is said."""
+        ...
+
+    def picture(
+        self, corner: tuple[float, float], opposite: tuple[float, float]
+    ) -> tuple[int, int, bytes] | None:
+        """What is drawn in a rectangle of the XY plane, as on paper: its
+        width and height in pixels, and them, RGBA; None when it is out of
+        sight."""
+        ...
+
+    @property
+    def maximized(self) -> bool:
+        """Whether a viewport of the layout takes the whole view (VPMAX, ADR
+        0072 D4)."""
+        ...
+
+    def maximize(self) -> bool:
+        """Has the viewport entered take the whole view, until it is left;
+        whether one takes it."""
         ...
 
     def see_named(self, name: str) -> bool:
@@ -575,6 +608,12 @@ class UiServices(Protocol):
         palette's Clear block data)."""
         ...
 
+    def ask_scale_unit(self, document: CadDocument) -> int | Literal["units"] | None:
+        """What a unit of the model is, for the scales of its layouts alone
+        (ADR 0072 D5), as INSUNITS numbers it; ``"units"`` to correct the
+        drawing's units instead; None without an answer."""
+        ...
+
     def choose_block(self, names: Sequence[str], title: str) -> str | None:
         """One of the drawing's blocks, chosen in a window called ``title``
         (INSERT, BEDIT, ADR 0023); None if it was cancelled."""
@@ -756,13 +795,15 @@ class CommandContext:
         spatial: bool = False,
         outline: Literal["window", "crossing", "fence"] = "crossing",
         viewport: bool = False,
+        menu: Sequence[Option] = (),
     ) -> Prompt:
         """A prompt for a point (ADR 0016 D6); yield it to get ``(x, y)``,
         or the key of one of ``options``, or ``None`` for Enter if it is
         ``optional``. ``base`` is the last point; ``drag`` follows the
         cursor from it. ``spatial`` requests read-only XYZ input for ID,
         without enabling 3D editing in other commands. ``viewport`` picks
-        a tiled viewport: the command reads the current one after it."""
+        a tiled viewport: the command reads the current one after it.
+        ``menu`` are more answers, listed only in a right click's menu."""
         return Prompt(
             message,
             "point",
@@ -775,6 +816,7 @@ class CommandContext:
             spatial=spatial,
             outline=outline,
             viewport=viewport,
+            menu=tuple(menu),
         )
 
     def distance(
@@ -1306,7 +1348,7 @@ class CommandRunner:
             drafting.override = None
             self._advance(lambda script: script.send(None))
             return
-        key = _option_key(prompt.options, typed) if typed else None
+        key = _option_key((*prompt.options, *prompt.menu), typed) if typed else None
         if key is not None:
             drafting.override = None
             self._advance(lambda script: script.send(key))

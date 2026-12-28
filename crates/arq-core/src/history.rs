@@ -10,7 +10,8 @@
 use std::path::Path;
 
 use arq_document::{
-    Change, ChangeSet, Document, EntityId, GridSnap, LayoutId, Space, TiledViewport, ViewportLayout,
+    Change, ChangeSet, Document, EntityId, GridSnap, LayoutId, NewViewport, Space, TiledViewport,
+    ViewportChange, ViewportLayout,
 };
 
 use crate::error::{CadError, CadResult};
@@ -319,6 +320,34 @@ impl CadDocument {
                 sees: Some(id),
             }),
         }
+        Ok(summary)
+    }
+
+    /// Puts viewports on the paper of the layout in front (ADR 0072 D4), one
+    /// undo step for all; returns their ids.
+    pub fn add_viewports(&mut self, new: &[NewViewport]) -> CadResult<(Vec<EntityId>, ChangeSet)> {
+        self.transact("MVIEW", |doc| {
+            let made = new.iter().map(|one| doc.add_viewport(one));
+            Ok(made.collect::<Result<_, _>>()?)
+        })
+    }
+
+    /// Changes viewports of a layout (`Document::change_viewport`), one undo
+    /// step for all.
+    pub fn change_viewports(
+        &mut self,
+        ids: &[EntityId],
+        change: &ViewportChange,
+    ) -> CadResult<ChangeSet> {
+        self.edit_entities("MVIEW", ids, |doc, viewport| {
+            Ok(doc.change_viewport(viewport.id(), change)?)
+        })
+    }
+
+    /// Keeps in the drawing what a model unit is for the scales of its
+    /// viewports (`Document::set_scale_unit`): one undo step.
+    pub fn set_scale_unit(&mut self, unit: Option<i16>) -> CadResult<ChangeSet> {
+        let ((), summary) = self.transact("MVIEW", |doc| Ok(doc.set_scale_unit(unit)?))?;
         Ok(summary)
     }
 

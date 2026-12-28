@@ -29,6 +29,7 @@ from arqstudiocad.ui.command_icons import (
     table_icon,
     table_icon_files,
     view_icon_files,
+    viewport_icon_files,
 )
 from arqstudiocad.ui.main_window import MainWindow
 from arqstudiocad.ui.ribbon import Ribbon
@@ -76,7 +77,23 @@ OTHER_COMMANDS = {
     "LINETYPE": "icons_properties",
     "RENAME": "icons_manage",
     "PURGE": "icons_manage",
+    "MVIEW": "icons_layouts",
+    "MVIEW NE": "icons_layouts",
+    "MVIEW F": "icons_layouts",
+    "MVIEW 2": "icons_layouts",
+    "MVIEW 3": "icons_layouts",
+    "MVIEW 4": "icons_layouts",
+    "VPMAX": "icons_layouts",
+    "VPMIN": "icons_layouts",
 }
+#: The tools of a layout's viewports, as they show what they do next.
+VIEWPORT_TOOLS = (
+    "viewport:content",
+    "viewport:lock",
+    "viewport:maximize",
+    "viewport:restore",
+    "viewport:unlock",
+)
 STROKE = {"dark": "#D4D7DC", "light": "#3D434B"}
 ACCENT = "#FF8A1F"
 #: Stroke width and pick point radius by size.
@@ -101,7 +118,9 @@ def test_each_has_16_and_32_px_artwork_in_both_themes_in_its_folder(
     assert other_icon_files("LINE", "dark") == {} and other_icon_files("LAYER", "dark") == {}
 
 
-@pytest.mark.parametrize("folder", ["icons_modeling", "icons_view", "icons_manage", "icons_tools"])
+@pytest.mark.parametrize(
+    "folder", ["icons_layouts", "icons_modeling", "icons_view", "icons_manage", "icons_tools"]
+)
 def test_the_new_folders_hold_only_these_drawings(folder: str) -> None:
     for theme in THEMES:
         files = [
@@ -120,6 +139,9 @@ def test_the_new_folders_hold_only_these_drawings(folder: str) -> None:
             # The palettes without a command, for Palette Settings.
             for palette in ("history", "command_line"):
                 files.extend(palette_icon_files(palette, theme).values())
+        if folder == "icons_layouts":
+            for tool in VIEWPORT_TOOLS:
+                files.extend(viewport_icon_files(tool, theme).values())
         if folder == "icons_manage":
             # The gear on a ribbon group's name (ADR 0061 D4).
             files.append(group_settings_icon_file(theme))
@@ -129,8 +151,13 @@ def test_the_new_folders_hold_only_these_drawings(folder: str) -> None:
 
 
 def drawings(name: str, theme: Theme) -> dict[int, Path]:
-    """A command's drawings, or those of a tool of the Table Editor tab."""
-    return other_icon_files(name, theme) or table_icon_files(name, theme)
+    """A command's drawings, or those of a tool of the Table Editor tab or
+    of the Layout tab."""
+    return (
+        other_icon_files(name, theme)
+        or table_icon_files(name, theme)
+        or viewport_icon_files(name, theme)
+    )
 
 
 @pytest.mark.parametrize("tool", tool_labels())
@@ -156,7 +183,7 @@ OF_ONE_COLOR = {
 }
 
 
-@pytest.mark.parametrize("command", [*OTHER_COMMANDS, *tool_labels()])
+@pytest.mark.parametrize("command", [*OTHER_COMMANDS, *tool_labels(), *VIEWPORT_TOOLS])
 def test_they_follow_the_house_style(command: str) -> None:
     """The theme's strokes for what is there (faded for what goes), orange
     for what the command makes or works on and the points it asks for; the
