@@ -1,9 +1,9 @@
 """The layouts of a drawing (ADR 0072 D6). LAYOUT, AutoCAD's (Spanish
 PRESENTACION), copies, deletes, makes, renames and brings to the front;
-Template brings layouts of another drawing, with a picture of each, and
-Saveas keeps one in a drawing of its own, to be a template. LAYOUTNEW, the +
-beside the tabs, makes one at once. PAGESETUP (Spanish PREPPAGINA) gives one
-another paper, seen as it is chosen.
+Template brings layouts of ours, with their title block, or of another
+drawing, with a picture of each, and Saveas keeps one in a drawing of its
+own, to be a template. LAYOUTNEW, the + beside the tabs, makes one at once.
+PAGESETUP (Spanish PREPPAGINA) gives one another paper, seen as it is chosen.
 
 Each is one undo step, whatever it makes."""
 
@@ -22,12 +22,14 @@ from arqstudiocad.commands import (
 )
 from arqstudiocad.commands.viewports import settle_unit
 from arqstudiocad.core import CadDocument, CadError, CadLayout
-from arqstudiocad.i18n import tr
+from arqstudiocad.i18n import current_language, tr
 from arqstudiocad.layout_making import (
+    ChosenLayouts,
     GivenPaper,
     Picture,
     find_layout,
     free_name,
+    is_included,
     layout_picture,
     left_out_text,
     next_name,
@@ -36,6 +38,7 @@ from arqstudiocad.layout_making import (
     valid_page,
 )
 from arqstudiocad.layout_viewports import front_layout, printable, scale_text
+from arqstudiocad.paths import sheet_template
 
 #: The size of the pictures of a template's layouts, in pixels.
 PICTURE = (220, 160)
@@ -165,9 +168,15 @@ def make_layout(ctx: CommandContext, document: CadDocument, name: str) -> Comman
         _undo(ctx, document, before)
         raise
     document.end_group()
-    viewport = document.layout_viewports(made)[0]
-    page = page_text(size)
-    if viewport.reduction is None:
+    _tell(ctx, document, made)
+
+
+def _tell(ctx: CommandContext, document: CadDocument, made: int) -> None:
+    """Says a layout was made: its paper, and the scale of its viewport."""
+    layout = next(each for each in document.layouts if each.id == made)
+    name, page = layout.name, page_text(layout.paper_size or ctx.layout_paper()[0])
+    viewport = next(iter(document.layout_viewports(made)), None)
+    if viewport is None or viewport.reduction is None:
         ctx.message(tr("Layout {name}: {page}.", name=name, page=page))
     else:
         scale = scale_text(document, viewport)
@@ -239,32 +248,39 @@ def rename_layout(ctx: CommandContext, document: CadDocument, chosen: int, name:
 
 
 def from_template(ctx: CommandContext) -> CommandScript:
-    """Layouts of another drawing: their paper, their viewports and what is
-    drawn on them. The last drawing used is offered first."""
+    """Layouts of ours, with their title block (D7), or of another drawing:
+    their paper, their viewports and what is drawn on them. The last drawing
+    used is offered first."""
     document = _drawing(ctx)
-    path: Path | None = ctx.remembered.get(TEMPLATE)
-    if path is not None and not path.is_file():
-        path = None
-    ask = path is None or ctx.ui is None
+    ours = sheet_template(current_language())
+    path: Path = ctx.remembered.get(TEMPLATE, ours)
+    if not path.is_file():
+        path = ours
+    ask = ctx.ui is None or not path.is_file()
     while True:
         if ask:
-            path = yield from _template_path(ctx)
-        assert path is not None
+            path = yield from _template_path(ctx, ours)
         source = yield from _read(ctx, path)
         try:
             chosen = yield from _chosen(ctx, source)
-            if chosen is not None:
+            if isinstance(chosen, list):
                 ctx.remembered[TEMPLATE] = path
-                _bring(ctx, document, source, chosen)
+                yield from _bring(ctx, document, source, chosen)
                 return
         finally:
             ctx.session.app.close_document(source.id)
-        ask = True
+        ask = chosen == "another"
+        if chosen == "included":
+            path = ours
 
 
-def _template_path(ctx: CommandContext) -> Asking[Path]:
+def _template_path(ctx: CommandContext, ours: Path) -> Asking[Path]:
+    """The drawing to take layouts from; on the command line, Enter is for
+    ours."""
     if ctx.ui is None:
-        return Path(str((yield ctx.ask(tr("Drawing with the layouts")))))
+        question = tr("Drawing with the layouts, or Enter for the included sheets")
+        answer = str((yield ctx.ask(question, optional=True)))
+        return Path(answer) if answer else ours
     path = ctx.ui.choose_layout_template_path()
     if path is None:
         raise CommandCancelledError()
@@ -284,8 +300,8 @@ def _read(ctx: CommandContext, path: Path) -> Asking[CadDocument]:
     return source
 
 
-def _chosen(ctx: CommandContext, source: CadDocument) -> Asking[list[int] | None]:
-    """The layouts wanted of ``source``; None for another drawing."""
+def _chosen(ctx: CommandContext, source: CadDocument) -> Asking[ChosenLayouts]:
+    """The layouts wanted of ``source``, or whose are."""
     if ctx.ui is None:
         for each in source.layouts:
             ctx.message(each.name)
@@ -299,12 +315,16 @@ def _chosen(ctx: CommandContext, source: CadDocument) -> Asking[list[int] | None
     chosen = ctx.ui.choose_layouts(source, pictures)
     if chosen is None:
         raise CommandCancelledError()
-    return chosen or None
+    return chosen
 
 
 def _bring(
     ctx: CommandContext, document: CadDocument, source: CadDocument, chosen: list[int]
-) -> None:
+) -> CommandScript:
+    """Brings them, in one undo step. Ours, which are for any model, show
+    the drawing's as a new layout does; those of a drawing, what they
+    showed."""
+    ours = is_included(source)
     before = document.front_layout
     names = {each.id: each.name for each in source.layouts}
     first, missing = None, dict[str, int]()
@@ -314,8 +334,12 @@ def _bring(
             name = free_name(document, names[each])
             made, left_out, changes = document.bring_layout(source, each, name)
             ctx.session.report(document, changes)
-            ctx.message(tr("Layout {name} made.", name=name))
             first = made if first is None else first
+            if ours:
+                yield from _show_model(ctx, document, made)
+                _tell(ctx, document, made)
+            else:
+                ctx.message(tr("Layout {name} made.", name=name))
             for kind, count in left_out.items():
                 missing[kind] = missing.get(kind, 0) + count
     except BaseException:
@@ -325,6 +349,19 @@ def _bring(
     ctx.session.show_layout(document, first)
     if missing:
         ctx.message(tr("Not copied yet: {objects}.", objects=left_out_text(missing)))
+
+
+def _show_model(ctx: CommandContext, document: CadDocument, made: int) -> CommandScript:
+    """Has its viewports show all of the model at the largest scale in
+    use."""
+    layout = next(each for each in document.layouts if each.id == made)
+    viewports = document.layout_viewports(made)
+    if not viewports:
+        return
+    yield from settle_unit(ctx, document, layout, (viewports[0].width, viewports[0].height))
+    known = document.model_unit is not None
+    ids = [each.id for each in viewports]
+    ctx.session.report(document, document.change_viewports(ids, whole=True, locked=known))
 
 
 def save_layout(ctx: CommandContext, document: CadDocument, chosen: CadLayout) -> CommandScript:

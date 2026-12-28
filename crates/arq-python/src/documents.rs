@@ -1631,9 +1631,10 @@ impl CadDocument {
     /// a scale, 50 for 1:50, refused when the drawing says no units;
     /// `factor`, units of the sheet for each of the model. `direction` is
     /// where to see the model from, what is in the middle staying there.
+    /// `whole`, all of the model as a new viewport shows it.
     #[pyo3(signature = (
-        viewports, *, frame = None, view = None, direction = None, reduction = None,
-        factor = None, visual_style = None, locked = None, on = None,
+        viewports, *, frame = None, view = None, direction = None, whole = false,
+        reduction = None, factor = None, visual_style = None, locked = None, on = None,
     ))]
     #[expect(clippy::too_many_arguments, reason = "keywords of one change")]
     fn change_viewports(
@@ -1642,6 +1643,7 @@ impl CadDocument {
         frame: Option<PyFrame>,
         view: Option<PySeen>,
         direction: Option<(f64, f64, f64)>,
+        whole: bool,
         reduction: Option<f64>,
         factor: Option<f64>,
         visual_style: Option<String>,
@@ -1652,6 +1654,7 @@ impl CadDocument {
             frame: frame.map(|(a, b)| Bounds2::new(a.0, b.0)),
             view: view.map(kept_view),
             direction: direction.map(|(x, y, z)| [x, y, z]),
+            whole,
             factor,
             reduction,
             visual_style,

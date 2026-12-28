@@ -61,6 +61,14 @@ def sample_template() -> Path:
     return templates_dir() / "arqstudiocad-sample.dwt"
 
 
+def sheet_template(language: str) -> Path:
+    """The sheets with our title blocks (ADR 0072 D7) in ``language``, or in
+    English: public domain (CC0 1.0), made by
+    `tools/make_sheet_templates.py`."""
+    file = templates_dir() / f"arqstudiocad-sheets.{language}.dwt"
+    return file if file.is_file() else templates_dir() / "arqstudiocad-sheets.en.dwt"
+
+
 PORTABLE_MARKER = "portable.txt"
 
 

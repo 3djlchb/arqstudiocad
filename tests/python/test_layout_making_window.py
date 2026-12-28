@@ -16,6 +16,7 @@ from test_layouts_window import opened, said
 
 from arqstudiocad.core import CadApplication, CadDocument
 from arqstudiocad.layout_making import GivenPaper, layout_picture
+from arqstudiocad.paths import sheet_template
 from arqstudiocad.ui.layout_tabs import LayoutTabs
 from arqstudiocad.ui.main_window import MainWindow
 from arqstudiocad.ui.model_space import ModelSpace
@@ -302,6 +303,10 @@ def test_a_page_that_cannot_be_is_not_told(qtbot: QtBot, tmp_path: Path) -> None
 # The window of a template
 
 
+def picked(dialog: TemplateDialog) -> object:
+    return dialog.chosen
+
+
 def test_the_layouts_of_a_drawing_with_their_picture(qtbot: QtBot, tmp_path: Path) -> None:
     source = CadApplication().open_document(sheet_file(tmp_path))
     source.add_layout("B", *A4)
@@ -318,5 +323,16 @@ def test_the_layouts_of_a_drawing_with_their_picture(qtbot: QtBot, tmp_path: Pat
     dialog.list.clearSelection()
     assert not dialog.create_button.isEnabled()
     dialog.list.item(1).setSelected(True)
+    assert not dialog.included_button.isHidden()
     dialog.other_button.click()
-    assert dialog.chosen == [] and dialog.result() == QDialog.DialogCode.Accepted
+    assert picked(dialog) == "another" and dialog.result() == QDialog.DialogCode.Accepted
+    dialog.included_button.click()
+    assert picked(dialog) == "included"
+
+
+def test_our_sheets_say_no_file(qtbot: QtBot) -> None:
+    source = CadApplication().open_document(sheet_template("en"))
+    dialog = TemplateDialog(source, {})
+    qtbot.addWidget(dialog)
+    assert dialog.windowTitle() == "Layout from Template"
+    assert dialog.included_button.isHidden(), "these are they"

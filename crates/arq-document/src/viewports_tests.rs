@@ -67,6 +67,40 @@ fn change(doc: &mut Document, id: EntityId, change: ViewportChange) {
 }
 
 #[test]
+fn a_viewport_is_made_to_show_the_whole_model_as_a_new_one_does() {
+    // The paper in millimetres, and in inches.
+    for (units, high) in [(1, 220.0), (0, 8.0)] {
+        let (mut doc, sheet) = drawing();
+        if let Some(ObjectType::Layout(layout)) = doc.cad_mut().objects.get_mut(&Handle::new(sheet))
+        {
+            layout.plot_paper_units = units;
+        }
+        let id = doc
+            .add_viewport(&new(frame(0.0, 0.0, 1.5 * high, high)))
+            .unwrap();
+        let made = doc.window_of(id).unwrap().clone();
+        let away = ViewportChange {
+            view: Some(KeptView {
+                direction: [1.0, 0.0, 0.0],
+                target: [3.0, 0.0, 0.0],
+                twist: 0.5,
+                center: (900.0, 900.0),
+                height: 7.0,
+            }),
+            ..Default::default()
+        };
+        change(&mut doc, id, away);
+        assert_ne!(*doc.window_of(id).unwrap(), made);
+        let whole = ViewportChange {
+            whole: true,
+            ..Default::default()
+        };
+        change(&mut doc, id, whole);
+        assert_eq!(*doc.window_of(id).unwrap(), made, "{units}");
+    }
+}
+
+#[test]
 fn a_viewport_shows_the_whole_model_at_a_usual_scale() {
     let (mut doc, layout) = drawing();
     let id = doc

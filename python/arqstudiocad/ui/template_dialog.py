@@ -2,6 +2,7 @@
 with its picture, its name and its paper."""
 
 from collections.abc import Mapping
+from typing import Literal
 
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QIcon, QImage, QPixmap
@@ -18,7 +19,7 @@ from PySide6.QtWidgets import (
 
 from arqstudiocad.core import CadDocument
 from arqstudiocad.i18n import tr
-from arqstudiocad.layout_making import Picture, page_text
+from arqstudiocad.layout_making import ChosenLayouts, Picture, is_included, page_text
 
 
 class TemplateDialog(QDialog):
@@ -29,9 +30,11 @@ class TemplateDialog(QDialog):
     ) -> None:
         super().__init__(parent)
         self.setObjectName("layout_template")
-        self.setWindowTitle(tr("Layout from Template: {name}", name=source.name))
-        #: Whether another drawing is wanted instead.
-        self.another = False
+        ours = is_included(source)
+        title = tr("Layout from Template: {name}", name=source.name)
+        self.setWindowTitle(tr("Layout from Template") if ours else title)
+        #: Whose layouts are wanted instead of these.
+        self.instead: Literal["another", "included"] | None = None
         self.list = QListWidget(self)
         self.list.setViewMode(QListView.ViewMode.IconMode)
         self.list.setResizeMode(QListView.ResizeMode.Adjust)
@@ -65,35 +68,39 @@ class TemplateDialog(QDialog):
         self.other_button = buttons.addButton(
             tr("Another Drawing…"), QDialogButtonBox.ButtonRole.ActionRole
         )
-        self.other_button.clicked.connect(self._other)
+        self.other_button.clicked.connect(lambda: self._leave("another"))
+        self.included_button = buttons.addButton(
+            tr("Included Sheets"), QDialogButtonBox.ButtonRole.ActionRole
+        )
+        self.included_button.clicked.connect(lambda: self._leave("included"))
+        self.included_button.setHidden(ours)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         rows = QVBoxLayout(self)
         rows.addWidget(self.list, 1)
         rows.addWidget(buttons)
-        self.resize(780, 520)
+        self.resize(780, 640)
         self._refresh()
 
     def _refresh(self) -> None:
         self.create_button.setEnabled(bool(self.list.selectedItems()))
 
-    def _other(self) -> None:
-        self.another = True
+    def _leave(self, instead: Literal["another", "included"]) -> None:
+        self.instead = instead
         self.accept()
 
     @property
-    def chosen(self) -> list[int]:
-        """Those chosen, in the order of their tabs; none for another
-        drawing."""
-        if self.another:
-            return []
+    def chosen(self) -> ChosenLayouts:
+        """Those chosen, in the order of their tabs, or whose instead."""
+        if self.instead is not None:
+            return self.instead
         items = [self.list.item(row) for row in range(self.list.count())]
         return [item.data(Qt.ItemDataRole.UserRole) for item in items if item.isSelected()]
 
 
 def choose_layouts(
     source: CadDocument, pictures: Mapping[int, Picture], parent: QWidget | None = None
-) -> list[int] | None:
-    """The layouts chosen; none for another drawing; None if cancelled."""
+) -> ChosenLayouts | None:
+    """The layouts chosen, or whose instead; None if cancelled."""
     dialog = TemplateDialog(source, pictures, parent)
     return dialog.chosen if dialog.exec() == QDialog.DialogCode.Accepted else None

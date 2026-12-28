@@ -31,7 +31,7 @@ from arqstudiocad.core import (
 )
 from arqstudiocad.currencies import CurrencyRegister
 from arqstudiocad.i18n import tr
-from arqstudiocad.layout_making import GivenPaper, Picture
+from arqstudiocad.layout_making import ChosenLayouts, GivenPaper, Picture
 from arqstudiocad.table_designs import read_kept
 from arqstudiocad.tables import TableDialogState
 from arqstudiocad.ui import (
@@ -276,7 +276,7 @@ class QtUiServices:
 
     def choose_layouts(
         self, source: CadDocument, pictures: Mapping[int, Picture]
-    ) -> list[int] | None:
+    ) -> ChosenLayouts | None:
         from arqstudiocad.ui.template_dialog import choose_layouts
 
         return choose_layouts(source, pictures, self._parent)

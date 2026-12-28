@@ -1,12 +1,14 @@
 //! Each tiled viewport's visual style, kept in its `*Active` entry as
 //! AutoCAD keeps it (maintainer, 2026-12-13): the handle of the named
-//! VISUALSTYLE object (DXF 348) when the drawing has one by that name, and
-//! the older render mode (DXF 281) always, which drawings without those
-//! objects are read by. Not an edit, as the view is not.
+//! VISUALSTYLE object (DXF 348), and the older render mode (DXF 281)
+//! always, which drawings without those objects are read by. Not an edit,
+//! as the view is not.
 //!
-//! X-Ray has no render mode of its own, so a drawing keeps it by its object
-//! alone: the first viewport set to it in a drawing without that object
-//! adds AutoCAD's (ADR 0057, amendments from delivery 5).
+//! ProgeCAD reads the object alone, and X-Ray has no render mode of its
+//! own: so the first viewport set to a style whose object the drawing
+//! lacks adds AutoCAD's (ADR 0057, amendments from delivery 5 and from
+//! ADR 0072's delivery 7). 2D Wireframe needs none: it is what a viewport
+//! without one is in.
 
 use acadrust::Handle;
 use acadrust::entities::ViewportRenderMode;
@@ -65,8 +67,8 @@ impl Document {
     }
 
     /// Keeps `style` (one of the application's names) in the tiled
-    /// viewport `viewport`: its render mode, and the drawing's VISUALSTYLE
-    /// object of that name when it has one (else none). Not an edit.
+    /// viewport `viewport`: its render mode, and the VISUALSTYLE object of
+    /// that name, which the drawing is given when it lacks it. Not an edit.
     /// Returns whether anything changed; refused for an unknown style or
     /// viewport.
     pub fn set_visual_style_of(&mut self, viewport: u64, style: &str) -> DocumentResult<bool> {
@@ -84,8 +86,9 @@ impl Document {
     }
 
     /// What a viewport keeps to be in `style`, one of the application's
-    /// names: the drawing's VISUALSTYLE object, when it has one, and the
-    /// render mode. X-Ray's is added when it lacks it.
+    /// names: the drawing's VISUALSTYLE object and the render mode. A
+    /// drawing that lacks the object is given AutoCAD's, except for 2D
+    /// Wireframe.
     pub(crate) fn style_to_keep(
         &mut self,
         style: &str,
@@ -98,19 +101,20 @@ impl Document {
             })?;
         let handle = match self.visual_style_handle(autocad) {
             Some(handle) => handle,
-            None if style == "xray" => {
+            // 2D Wireframe is what a viewport without one is in.
+            None if style == STYLES[0].0 => Handle::NULL,
+            None => {
                 self.touch_structure();
-                self.add_xray_style().unwrap_or(Handle::NULL)
+                self.add_style(autocad).unwrap_or(Handle::NULL)
             }
-            None => Handle::NULL,
         };
         Ok((handle, mode))
     }
 
-    /// Adds AutoCAD's "X-Ray" VISUALSTYLE object to the drawing's
+    /// Adds AutoCAD's VISUALSTYLE object of this name to the drawing's
     /// `ACAD_VISUALSTYLE` dictionary and returns its handle; `None`, adding
     /// nothing, when the drawing has no such dictionary.
-    fn add_xray_style(&mut self) -> Option<Handle> {
+    fn add_style(&mut self, name: &str) -> Option<Handle> {
         let dictionary = self.cad().header.acad_visualstyle_dict_handle;
         if !matches!(
             self.cad().objects.get(&dictionary),
@@ -119,10 +123,10 @@ impl Document {
             return None;
         }
         let handle = self.cad_mut().allocate_handle();
-        let style = xray_style(handle, dictionary);
+        let style = autocads_style(name, handle, dictionary)?;
         let cad = self.cad_mut();
         if let Some(ObjectType::Dictionary(entries)) = cad.objects.get_mut(&dictionary) {
-            entries.add_entry(XRAY, handle);
+            entries.add_entry(name, handle);
         }
         cad.objects.insert(handle, ObjectType::VisualStyle(style));
         Some(handle)
@@ -198,41 +202,109 @@ impl Document {
 /// AutoCAD's name of the X-Ray visual style.
 const XRAY: &str = "X-Ray";
 
-/// AutoCAD's "X-Ray" visual style, as AutoCAD 2018 writes it in a new
-/// drawing (the public sample `anonymous-names.dwg`): its kind, lighting,
-/// colors and edges, and the 58 properties AutoCAD 2010 and later keep,
-/// in AutoCAD's order. `handle` is its own; `dictionary`, the drawing's
-/// `ACAD_VISUALSTYLE`, owns it.
-fn xray_style(handle: Handle, dictionary: Handle) -> VisualStyle {
+/// One of AutoCAD's visual styles beside 2dWireframe, as AutoCAD 2018 writes
+/// it in a new drawing (the public sample `anonymous-names.dwg`): its kind,
+/// lighting, colors and edges, and the 58 properties AutoCAD 2010 and later
+/// keep, in AutoCAD's order. `handle` is its own; `dictionary`, the
+/// drawing's `ACAD_VISUALSTYLE`, owns it. `None` for any other name.
+fn autocads_style(name: &str, handle: Handle, dictionary: Handle) -> Option<VisualStyle> {
     use VisualStylePropertyValue::{Bool, Color as Col, Double, Long, Text};
     let rgb = |r, g, b| Col(Color::Rgb { r, g, b });
+    let seven = || Col(Color::Index(7));
+    let none = || Col(Color::None);
+    // What tells them apart; the other properties are the same in all.
+    let own = match name {
+        "Wireframe" => Own {
+            kind: 5,
+            faces: [0, 2, 0, 0],
+            opacity: 0.6,
+            edges: [1, 4],
+            hidden_edges: 1,
+            crease: 1.0,
+            edge_modifiers: 0,
+            edge_color: none(),
+            silhouette: seven(),
+            shown: 1,
+        },
+        "Hidden" => Own {
+            kind: 6,
+            faces: [1, 2, 2, 0],
+            opacity: 0.6,
+            edges: [2, 2],
+            hidden_edges: 2,
+            crease: 40.0,
+            edge_modifiers: 0,
+            edge_color: none(),
+            silhouette: seven(),
+            shown: 1,
+        },
+        "Shaded" => Own {
+            kind: 27,
+            faces: [2, 2, 1, 2],
+            opacity: 0.6,
+            edges: [0, 4],
+            hidden_edges: 1,
+            crease: 1.0,
+            edge_modifiers: 8,
+            edge_color: none(),
+            silhouette: rgb(120, 120, 120),
+            shown: 5,
+        },
+        "Shaded with edges" => Own {
+            kind: 26,
+            faces: [2, 2, 1, 2],
+            opacity: 0.6,
+            edges: [1, 2],
+            hidden_edges: 2,
+            crease: 1.0,
+            edge_modifiers: 8,
+            edge_color: none(),
+            silhouette: seven(),
+            shown: 5,
+        },
+        XRAY => Own {
+            kind: 25,
+            faces: [2, 2, 1, 1],
+            opacity: 0.5,
+            edges: [1, 0],
+            hidden_edges: 1,
+            crease: 1.0,
+            edge_modifiers: 8,
+            edge_color: seven(),
+            silhouette: seven(),
+            shown: 13,
+        },
+        _ => return None,
+    };
+    let [lighting, quality, colors, modifier] = own.faces;
+    let [edge_model, edge_style] = own.edges;
     let values = [
-        Long(2),
-        Long(2),
-        Long(1),
-        Long(1),
-        Double(0.5),
+        Long(lighting),
+        Long(quality),
+        Long(colors),
+        Long(modifier),
+        Double(own.opacity),
         Double(30.0),
         rgb(255, 255, 255),
+        Long(edge_model),
+        Long(edge_style),
+        seven(),
+        none(),
+        Long(own.hidden_edges),
         Long(1),
-        Long(0),
-        Col(Color::Index(7)),
-        Col(Color::None),
-        Long(1),
-        Long(1),
-        Double(1.0),
-        Long(8),
-        Col(Color::Index(7)),
+        Double(own.crease),
+        Long(own.edge_modifiers),
+        own.edge_color,
         Double(1.0),
         Long(1),
         Long(6),
         Long(2),
-        Col(Color::Index(7)),
+        own.silhouette,
         Long(3),
         Long(0),
         Long(0),
         Bool(false),
-        Long(13),
+        Long(own.shown),
         Double(0.0),
         Long(0),
         Bool(false),
@@ -275,23 +347,45 @@ fn xray_style(handle: Handle, dictionary: Handle) -> VisualStyle {
             enabled: i16::from(!matches!(index, 51 | 52)),
         })
         .collect();
-    VisualStyle {
+    let short = |value: i32| i16::try_from(value).unwrap_or_default();
+    Some(VisualStyle {
         handle,
         owner: dictionary,
         reactors: vec![dictionary],
-        description: XRAY.to_owned(),
-        style_type: 25,
-        face_lighting_model: 2,
-        face_lighting_quality: 2,
-        face_color_mode: 1,
-        face_modifier: 1,
-        edge_model: 1,
-        edge_style: 0,
+        description: name.to_owned(),
+        style_type: own.kind,
+        face_lighting_model: short(lighting),
+        face_lighting_quality: short(quality),
+        face_color_mode: short(colors),
+        face_modifier: modifier,
+        edge_model,
+        edge_style,
         internal_use_only: false,
         extended_lighting_model: 2,
         properties,
         ..VisualStyle::new()
-    }
+    })
+}
+
+/// What one of AutoCAD's visual styles has of its own.
+struct Own {
+    /// AutoCAD's number of it.
+    kind: i16,
+    /// How faces are lit, the quality of it, how colored and what is
+    /// applied to them.
+    faces: [i32; 4],
+    opacity: f64,
+    /// Which edges are drawn, and how.
+    edges: [i32; 2],
+    /// The line of the edges that others hide.
+    hidden_edges: i32,
+    /// The angle, in degrees, from which a crease is an edge.
+    crease: f64,
+    edge_modifiers: i32,
+    edge_color: VisualStylePropertyValue,
+    silhouette: VisualStylePropertyValue,
+    /// AutoCAD's display settings.
+    shown: i32,
 }
 
 #[cfg(test)]

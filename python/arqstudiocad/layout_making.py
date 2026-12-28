@@ -3,9 +3,11 @@ of their page (ADR 0072 D6): their names, their papers, and pictures of
 them."""
 
 from collections.abc import Iterable, Mapping
+from typing import Literal
 
 from arqstudiocad.core import CadDocument, CadLayout, CadView
 from arqstudiocad.i18n import tr
+from arqstudiocad.paths import templates_dir
 
 #: A paper as it is seen: its width and height, and its margins at the left,
 #: the bottom, the right and the top, in millimeters.
@@ -23,6 +25,14 @@ PICTURE_PAPER = (255, 255, 255)
 
 #: A picture: its width and height in pixels, and them, RGBA.
 type Picture = tuple[int, int, bytes]
+#: What is chosen of a template: some of its layouts, or the layouts of
+#: another drawing, or those shipped with the application.
+type ChosenLayouts = list[int] | Literal["another", "included"]
+
+
+def is_included(template: CadDocument) -> bool:
+    """Whether ``template`` is one shipped with the application (D7)."""
+    return template.path is not None and template.path.parent == templates_dir()
 
 
 def find_layout(document: CadDocument, name: str) -> CadLayout | None:
@@ -99,10 +109,12 @@ def layout_picture(
 
 __all__ = [
     "DEFAULT_PAPER",
+    "ChosenLayouts",
     "GivenPaper",
     "Picture",
     "find_layout",
     "free_name",
+    "is_included",
     "layout_picture",
     "left_out_text",
     "next_name",
