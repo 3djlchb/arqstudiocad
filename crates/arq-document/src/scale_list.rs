@@ -275,8 +275,24 @@ impl Document {
     /// Has the scale 1:`reduction` in the list, for something that takes it:
     /// all the list is written, configured by the unit.
     pub(crate) fn enlist_scale(&mut self, reduction: f64) {
+        self.enlist(reduction, |s| same(s.reduction, reduction));
+    }
+
+    /// Whether the list was written here, for the unit the drawing is in.
+    pub(crate) fn scales_written(&self) -> bool {
+        self.kept_said(MEASURE).is_some()
+    }
+
+    /// The same for the scale of so many units of the drawing for one of the
+    /// paper, whatever one that is not so large is called.
+    pub(crate) fn enlist_size(&mut self, size: f64) {
+        let reduction = size * self.scale_measure();
+        self.enlist(reduction, |s| same(s.drawing / s.paper, size));
+    }
+
+    fn enlist(&mut self, reduction: f64, is_it: impl Fn(&ListedScale) -> bool) {
         let now = self.scale_list();
-        let has = now.scales.iter().any(|s| same(s.reduction, reduction));
+        let has = now.scales.iter().any(is_it);
         let mut rows: Vec<ScaleRow> = now.scales.iter().map(ListedScale::row).collect();
         if !has {
             let said = self.scale_name(reduction);
