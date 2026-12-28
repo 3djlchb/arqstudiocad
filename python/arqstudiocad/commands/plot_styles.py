@@ -88,14 +88,14 @@ def plot_styles(ctx: CommandContext) -> CommandScript:
         ctx.session.edit(document, lambda d: d.set_plot_styles(ids, name))
         ctx.message(tr("Plot styles of every layout: {name}.", name=table_text(name)))
         return
-    name = yield from _typed_table(ctx, sheet.plot_styles)
+    name = yield from typed_table(ctx, sheet.plot_styles)
     ctx.session.edit(document, lambda d: d.set_plot_styles([sheet.id], name))
     ctx.message(tr("Plot styles: {name}.", name=table_text(name)))
     if sheet.plot_styles_shown:
         _say_table(ctx, name)
 
 
-def _typed_table(ctx: CommandContext, now: str) -> Asking[str]:
+def typed_table(ctx: CommandContext, now: str) -> Asking[str]:
     """A table there is, by its name with or without ``.ctb``."""
     names = ctx.plot_styles.names()
     none = tr("None")
@@ -170,4 +170,4 @@ PLOT_STYLE_COMMANDS = (
     Command("STYLESMANAGER", plot_styles),
 )
 
-__all__ = ["PLOT_STYLE_COMMANDS"]
+__all__ = ["PLOT_STYLE_COMMANDS", "typed_table"]

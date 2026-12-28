@@ -240,6 +240,9 @@ pub struct LineStyle {
     pub lineweight: Lineweight,
     /// The transparency it is drawn with.
     pub transparency: Transparency,
+    /// The layer it is on, a block's contents on layer 0 on its reference's.
+    /// Said only of what is seen to be plotted ([`Sight::plotted`]).
+    pub layer: Option<Shared<str>>,
 }
 
 /// One polyline or curve to draw in space, in world coordinates: what a
@@ -355,6 +358,8 @@ struct Painter<'a> {
     /// The layer last looked up and its style, as named: entities come in
     /// runs on one layer, so most lookups need no hashing.
     last_layer: RefCell<Option<(String, LayerStyle)>>,
+    /// Whether it draws what is plotted ([`Sight::plotted`]).
+    plotted: bool,
     /// Draw what off and frozen layers hide too (an extent, not a picture).
     every_layer: bool,
     /// Where what is drawn goes placed in space, when it is wanted there.
@@ -664,7 +669,9 @@ impl<'a> Painter<'a> {
             .into_iter()
             .map(|l| {
                 let style = LayerStyle {
-                    shown: l.is_visible(),
+                    // Not plotted is as off: a block's contents on other
+                    // layers are.
+                    shown: l.is_visible() && (!sight.plotted || l.reaches_paper()),
                     frozen: l.is_frozen(),
                     color: l.color(),
                 };
@@ -677,6 +684,7 @@ impl<'a> Painter<'a> {
             layers,
             layer_linetypes,
             last_layer: RefCell::default(),
+            plotted: sight.plotted,
             every_layer: false,
             space: None,
             faces: None,
@@ -696,6 +704,7 @@ impl<'a> Painter<'a> {
             layers: self.layers.clone(),
             layer_linetypes: self.layer_linetypes.clone(),
             last_layer: RefCell::default(),
+            plotted: self.plotted,
             every_layer: self.every_layer,
             space: None,
             faces: None,
@@ -865,6 +874,7 @@ impl<'a> Painter<'a> {
             },
             lineweight,
             transparency,
+            layer: self.plotted.then(|| layer.into()),
         }
     }
 

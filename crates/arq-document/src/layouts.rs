@@ -23,6 +23,7 @@ use crate::error::{DocumentError, DocumentResult};
 use crate::hatch_shapes::loops_of;
 use crate::kept_view::KeptView;
 use crate::layers::LayerId;
+use crate::plot_options::PlotOptions;
 use crate::regions::Part;
 use crate::seen::{LayerLooks, Sight};
 
@@ -78,11 +79,14 @@ pub struct Page {
     pub paper_name: String,
     /// The printer or the plotter configuration it names.
     pub printer: String,
-    /// The plot style table (`.ctb` or `.stb`) it names.
+    /// The plot style table (`.ctb` or `.stb`) it names, without the folder
+    /// some programs write before it, one of the computer it was made on.
     pub plot_styles: String,
     /// Whether the sheet is seen with that table while working on it, as it
     /// will be plotted (ADR 0074 D4).
     pub plot_styles_shown: bool,
+    /// How it is plotted.
+    pub options: PlotOptions,
 }
 
 /// A viewport of a layout: a window on the paper that shows model space.
@@ -132,13 +136,17 @@ impl Document {
             .filter(|l| self.sheet_block(l).is_some())
             .collect();
         found.sort_by_key(|l| (l.tab_order, l.handle.value()));
-        found.into_iter().map(read_layout).collect()
+        found.into_iter().map(|l| self.read_layout(l)).collect()
     }
 
     /// The layout `id`; `None` when there is none, or it is Model.
     pub fn layout(&self, id: LayoutId) -> Option<Layout> {
         let layout = self.codec_layout(id)?;
-        self.sheet_block(layout).map(|_| read_layout(layout))
+        self.sheet_block(layout).map(|_| self.read_layout(layout))
+    }
+
+    fn read_layout(&self, layout: &CodecLayout) -> Layout {
+        read_layout(layout, self.plot_options(layout))
     }
 
     /// The space whose tab is in front: the one last chosen, else the one
@@ -600,7 +608,7 @@ fn by_limits(layout: &CodecLayout, unit: f64) -> Option<((f64, f64), bool)> {
     }
 }
 
-fn read_layout(layout: &CodecLayout) -> Layout {
+fn read_layout(layout: &CodecLayout, options: PlotOptions) -> Layout {
     let unit = sheet_unit(layout);
     let (width, height) = (layout.paper_width, layout.paper_height);
     let given = width.is_finite() && height.is_finite() && width > 0.0 && height > 0.0;
@@ -648,10 +656,16 @@ fn read_layout(layout: &CodecLayout) -> Layout {
             inches: inches(layout),
             paper_name: layout.paper_size.clone(),
             printer: layout.plot_printer_name.clone(),
-            plot_styles: layout.plot_style_sheet.clone(),
+            plot_styles: file_name(&layout.plot_style_sheet).to_owned(),
             plot_styles_shown: layout.plot_flags.show_plot_styles,
+            options,
         },
     }
+}
+
+/// The name of a file a drawing names with its folder or without.
+fn file_name(path: &str) -> &str {
+    path.rsplit(['/', '\\']).next().unwrap_or(path).trim()
 }
 
 #[cfg(test)]

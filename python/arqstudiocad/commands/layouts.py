@@ -94,7 +94,7 @@ def _with_one(ctx: CommandContext, document: CadDocument, answer: str) -> Comman
         "S": tr("Enter layout to make current"),
         "SA": tr("Enter layout to save as template"),
     }
-    chosen = yield from _which(ctx, document, asked[answer])
+    chosen = yield from which_layout(ctx, document, asked[answer])
     if answer == "C":
         message = tr("Enter name for new layout")
         name = yield from _new_name(ctx, document, message, free_name(document, chosen.name))
@@ -111,7 +111,7 @@ def _with_one(ctx: CommandContext, document: CadDocument, answer: str) -> Comman
         yield from save_layout(ctx, document, chosen)
 
 
-def _which(ctx: CommandContext, document: CadDocument, message: str) -> Asking[CadLayout]:
+def which_layout(ctx: CommandContext, document: CadDocument, message: str) -> Asking[CadLayout]:
     front = front_layout(document) or document.layouts[0]
     while True:
         typed = yield ctx.ask(message, default=front.name)
@@ -305,7 +305,7 @@ def _chosen(ctx: CommandContext, source: CadDocument) -> Asking[ChosenLayouts]:
     if ctx.ui is None:
         for each in source.layouts:
             ctx.message(each.name)
-        return [(yield from _which(ctx, source, tr("Enter layout name"))).id]
+        return [(yield from which_layout(ctx, source, tr("Enter layout name"))).id]
     paper = ctx.layout_paper()
 
     def draw() -> dict[int, Picture]:
@@ -404,7 +404,7 @@ def pagesetup(ctx: CommandContext) -> CommandScript:
     if document.entered_viewport is not None:
         ctx.session.enter_viewport(document, None)
     if ctx.ui is None:
-        size = yield from _typed_page(ctx, sheet)
+        size = yield from typed_page(ctx, sheet)
         ctx.session.edit(document, lambda d: d.set_page(sheet.id, size, sheet.margins))
     else:
         control = ctx.ui.view(document)
@@ -433,7 +433,7 @@ def pagesetup(ctx: CommandContext) -> CommandScript:
         ctx.message(tr("Page: {page}.", page=page_text(now.paper_size)))
 
 
-def _typed_page(ctx: CommandContext, sheet: CadLayout) -> Asking[tuple[float, float]]:
+def typed_page(ctx: CommandContext, sheet: CadLayout) -> Asking[tuple[float, float]]:
     """A paper by its name or its size, and which way it lies."""
     now = sheet.paper_size or ctx.layout_paper()[0]
     default = paper_name(now) or f"{now[0]:g}x{now[1]:g}"
@@ -477,4 +477,6 @@ __all__ = [
     "from_template",
     "move_layout",
     "rename_layout",
+    "typed_page",
+    "which_layout",
 ]

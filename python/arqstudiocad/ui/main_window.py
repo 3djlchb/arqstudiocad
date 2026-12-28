@@ -188,6 +188,7 @@ from arqstudiocad.ui.history_panel import HistoryPanel
 from arqstudiocad.ui.interface_font import GENERAL, InterfaceFont, dress, section
 from arqstudiocad.ui.layers_panel import LayersPanel
 from arqstudiocad.ui.layout_paper import given_paper
+from arqstudiocad.ui.linetype_render import linetype_shape_glyphs
 from arqstudiocad.ui.list_settings import (
     save_settings,
     saved_settings,
@@ -882,6 +883,8 @@ class MainWindow(QMainWindow):
         self.runner.context.drawing_shown = lambda: not self.full_window.active
         self.runner.context.on_sheet = self._on_sheet
         self.runner.context.layout_paper = lambda: given_paper(self._options.layout_paper)
+        self.runner.context.lineweight_default = lambda: self._options.lineweight_default
+        self.runner.context.linetype_glyphs = linetype_shape_glyphs
         self.runner.context.plot_styles = PlotStyleLibrary(plot_styles_folder)
         self.properties_panel.plot_styles = self.runner.context.plot_styles
         self._coordinates = QLabel()

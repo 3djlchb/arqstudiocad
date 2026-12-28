@@ -55,6 +55,7 @@ from arqstudiocad.i18n import (
 )
 from arqstudiocad.layout_making import DEFAULT_PAPER, ChosenLayouts, GivenPaper, Picture
 from arqstudiocad.plot_styles import PlotStyleLibrary
+from arqstudiocad.plotting import Glyphs
 from arqstudiocad.points import (
     SPATIAL_SNAPS,
     PointSyntaxError,
@@ -796,6 +797,10 @@ class CommandContext:
     layout_paper: Callable[[], GivenPaper] = lambda: DEFAULT_PAPER
     #: The plot style tables there are: ours and the user's (ADR 0074 D2).
     plot_styles: PlotStyleLibrary = field(default_factory=PlotStyleLibrary)
+    #: How wide the default lineweight is, in millimeters: the user's.
+    lineweight_default: Callable[[], float] = lambda: 0.25
+    #: What the complex linetypes of a drawing draw, to plot it.
+    linetype_glyphs: Callable[[CadDocument], Glyphs] = lambda document: []
 
     def message(self, text: str) -> None:
         """A line for the command window's history."""

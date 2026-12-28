@@ -246,7 +246,10 @@ there, several sheets in the same window, and a missing table said beforehand.
 
 Nothing at start-up or while drawing: the crate is used when the window opens.
 The view is one more sheet on the screen. How long the PDF of a large sheet
-takes, and how big it is, is measured with delivery 2.
+takes, and how big it is, was measured with delivery 2, on the development
+machine: a sheet of 60,000 lines, 0.2 s and 1.0 MB; Autodesk's samples, 0.6 s
+and 1.6 MB the largest; four shaded and hidden viewports on an A3,
+0.3 s.
 
 ## Deliveries (I8)
 

@@ -129,6 +129,7 @@ pub(crate) fn block_contents() -> Scene {
             scale: 1.0,
             lineweight: Lineweight::Default,
             transparency: Transparency::from_percent(percent),
+            layer: None,
         }))
     };
     let line = |y: f64| Shape::Line(Line::new(p(-29.5, y), p(29.5, y)).unwrap());
