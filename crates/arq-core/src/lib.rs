@@ -73,6 +73,7 @@ mod history;
 mod object_scales;
 mod operations;
 mod queries;
+mod scale_places;
 mod spatial_index;
 
 pub use app::{CadApplication, DocumentId};
@@ -90,7 +91,8 @@ pub use arq_document::{
     DimensionProperties, DimensionProperty, DimensionSpec, RadialDimensionSpec,
 };
 pub use arq_document::{
-    AnnotationSight, CurrentScale, HeldScale, ObjectScales, ScalesChanged, ViewportAnnotations,
+    AnnotationSight, CurrentScale, HeldScale, ObjectScales, PlacesReset, ScalesChanged,
+    ViewportAnnotations,
 };
 pub use arq_document::{
     AreaFinder, AreaLoop, AreaSearch, FoundArea, HatchFill, HatchLook, HatchParts, LoopKind,
@@ -145,6 +147,7 @@ pub use arq_geometry::snap::{SnapKind, SnapPoint};
 pub use error::{CadError, CadResult};
 pub use history::{CadDocument, Snapshot};
 pub use operations::{Joined, Matched};
+pub use scale_places::ResetCount;
 
 /// Version of the CAD core, taken from the workspace version.
 pub fn version() -> &'static str {

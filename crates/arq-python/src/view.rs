@@ -23,6 +23,7 @@ use crate::documents::CadDocument;
 use crate::errors::IntoPy;
 use crate::hatching::{CadHatchArea, CadHatchLook};
 use crate::plot_styles::CadPlotStyles;
+use crate::scale_places::CadOtherPlaces;
 use crate::values::{CadBounds2, PyPoint, PyVector};
 use arq_core::{KeptView, PlotStyleTable};
 use arq_geometry::{Bounds2, Line};
@@ -2100,6 +2101,13 @@ impl CadView {
             .py()?;
         let state = self.state();
         Ok(state.outlined(&shapes))
+    }
+
+    /// What some objects draw at their other scales, in pixels, as polylines,
+    /// texts as their boxes: to be laid over the drawing while they are
+    /// selected.
+    fn other_places_outlines(&self, places: &CadOtherPlaces) -> Vec<Vec<(f64, f64)>> {
+        self.state().outlined(&places.0)
     }
 
     /// Table `entity_id` with grip `index` dragged to `point`, in pixels: the

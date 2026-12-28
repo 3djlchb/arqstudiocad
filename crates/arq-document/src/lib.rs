@@ -124,6 +124,7 @@ mod sample_annotations;
 #[cfg(any(test, feature = "test-support"))]
 pub mod sample_sheets;
 mod scale_list;
+mod scale_places;
 mod scales;
 mod seen;
 mod sheets;
@@ -244,6 +245,7 @@ pub use reading::Recovery;
 pub use regions::Regions;
 pub use revolving::{Revolved, Unrevolved};
 pub use scale_list::{ListedScale, ScaleList, ScaleRow, usual_scales_in};
+pub use scale_places::PlacesReset;
 pub use scales::UsualScale;
 pub use seen::{LayerLook, LayerLooks, Sight};
 pub use sheets::{Brought, PAPERS, PageSetup, Paper, paper_of};

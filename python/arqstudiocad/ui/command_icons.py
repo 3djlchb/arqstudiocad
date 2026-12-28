@@ -169,6 +169,7 @@ _OTHER_ICONS = {
     "AIOBJECTSCALEADD": ("icons_annotate", "object-scale-add"),
     "AIOBJECTSCALEREMOVE": ("icons_annotate", "object-scale-remove"),
     "OBJECTSCALE": ("icons_annotate", "object-scales"),
+    "ANNORESET": ("icons_annotate", "object-scale-places"),
     "RIBBONTABS": ("icons_manage", "ribbon-tab-order"),
     # Interface Settings (ADR 0055) and its pages' commands, their own
     # drawings (maintainer, 2026-12-14, proposal A of each).

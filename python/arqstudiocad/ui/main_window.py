@@ -203,6 +203,7 @@ from arqstudiocad.ui.options_dialog import (
     save_options,
     saved_options,
 )
+from arqstudiocad.ui.other_places import places_elsewhere
 from arqstudiocad.ui.palette_layout import (
     BOTTOM,
     COMMAND_LINE_LOCATIONS,
@@ -1296,7 +1297,7 @@ class MainWindow(QMainWindow):
         # AutoCAD's Modify > Annotative Object Scale (ADR 0073 D6).
         self._object_scale_menu = self._modify_menu.addMenu("")
         self._object_scale_menu.setObjectName("menu_modify_object_scale")
-        for name in ("AIOBJECTSCALEADD", "AIOBJECTSCALEREMOVE", "OBJECTSCALE"):
+        for name in ("AIOBJECTSCALEADD", "AIOBJECTSCALEREMOVE", "OBJECTSCALE", "ANNORESET"):
             self._object_scale_menu.addAction(self.command_actions[name])
 
         self._help_menu = menu_bar.addMenu("")
@@ -2495,6 +2496,7 @@ class MainWindow(QMainWindow):
         them again; it is modified, as with another view."""
         for viewport in self._panes(event.document_id):
             viewport.show_annotations()
+        self._refresh_grips()
         self._update_tab_titles(event)
         self._update_title(event)
 
@@ -4022,8 +4024,10 @@ class MainWindow(QMainWindow):
             if document.id not in self.model_spaces or not document.is_open:
                 continue
             grips = tuple(shown_grips(self.session, document)) if idle else ()
+            elsewhere = places_elsewhere(self.session, document) if idle else None
             for viewport in self._panes(document.id):
                 viewport.show_grips(grips, self._hot_grip if idle else None)
+                viewport.show_other_places(elsewhere)
 
     def _show_coordinates(self, x: float, y: float) -> None:
         """The cursor's coordinates, in the drawing's units with its

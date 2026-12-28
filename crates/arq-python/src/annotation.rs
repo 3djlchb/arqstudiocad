@@ -9,6 +9,8 @@ use crate::changes::CadChangeSet;
 use crate::documents::CadDocument;
 use crate::errors::IntoPy;
 use crate::object_scales::{CadObjectScales, CadScalesChange};
+use crate::scale_places::{CadOtherPlaces, CadPlacesReset};
+use crate::values::PyVector;
 
 /// A scale annotations are seen at.
 #[pyclass(frozen, eq, skip_from_py_object, module = "arqstudiocad._core")]
@@ -180,6 +182,30 @@ impl CadAnnotations {
         let set =
             |cad: &mut arq_core::CadDocument| cad.set_annotative_height(&ids, height, on_paper);
         self.0.get().edit(set).map(CadChangeSet)
+    }
+
+    /// Moves the objects `ids` by `offset` as their grips do: an annotative
+    /// one only at the scale it is seen at where one works, staying where it
+    /// is at its others; any other as `CadDocument.move_entities`.
+    fn move_where_seen(&self, ids: Vec<EntityId>, offset: PyVector) -> PyResult<CadChangeSet> {
+        let moved = |cad: &mut arq_core::CadDocument| cad.move_where_seen(&ids, offset.0);
+        self.0.get().edit(moved).map(CadChangeSet)
+    }
+
+    /// Puts the objects `ids`, at each of their scales, where they are at the
+    /// one they are seen at, in one undo step (ANNORESET). One on a locked
+    /// layer stays as it is.
+    fn reset_places(&self, ids: Vec<EntityId>) -> PyResult<CadPlacesReset> {
+        let reset = |cad: &mut arq_core::CadDocument| cad.reset_places(&ids);
+        let (count, changes) = self.0.get().edit(reset)?;
+        Ok(CadPlacesReset { count, changes })
+    }
+
+    /// What the objects `ids` draw at the scales they are not seen at where
+    /// one works, for `CadView.other_places_outlines`.
+    fn other_places(&self, ids: Vec<EntityId>) -> PyResult<CadOtherPlaces> {
+        let read = |cad: &arq_core::CadDocument| cad.other_places(&ids);
+        self.0.get().read(read).map(CadOtherPlaces)
     }
 }
 

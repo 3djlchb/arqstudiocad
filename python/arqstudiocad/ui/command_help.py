@@ -321,6 +321,9 @@ def help_texts() -> dict[str, str]:
             "Gives the selected annotations the current scale: they show at it, with its size."
         ),
         "AIOBJECTSCALEREMOVE": tr("Takes the current scale from the selected annotations."),
+        "ANNORESET": tr(
+            "Puts the selected annotations, at all their scales, where they are at the current one."
+        ),
         "RENAME": tr("Renames layers, blocks, styles and other named items."),
         "PURGE": tr("Removes the items the drawing does not use, such as layers and blocks."),
         "OPTIONS": tr("Customizes the program's preferences."),

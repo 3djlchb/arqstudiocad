@@ -521,8 +521,7 @@ What each delivery settled as it was made.
   object lacks the current scale, the second is that of the nearest one, and
   the group says so.
 - **Where it is:** the group Annotation Scaling at the end of the Annotate tab,
-  and Modify › Annotative Object Scale. Synchronize Positions comes with
-  delivery 6.
+  and Modify › Annotative Object Scale.
 - **Checked** with local copies of four real drawings, up to 88 annotative
   objects in one. Each scale was taken from each object and given back, and
   what it draws was compared with what AutoCAD had made for that scale: blocks
@@ -550,6 +549,53 @@ What each delivery settled as it was made.
   with the same 5,000 texts: 90 ms to make them annotative, 131 to give a scale,
   96 to take one away, 18 for what Properties asks, or 0.5 with none annotative,
   and 114 to move them.
+
+### A place at each scale (delivery 6)
+
+- **Each in a file of its own:** `scale_places.rs` in the document, the core and
+  the bindings; `scale_places.py` in the application and in its commands;
+  `other_places.py` in the interface.
+- **A grip belongs to the scale the annotation is seen at,** in the model or
+  through the viewport entered. Stretching it, or its Move, moves the annotation
+  there and nowhere else. When it lacks the current scale it is seen, dimmed, at
+  the nearest one, and that one moves. Hidden, it has no grips. On the paper of a
+  sheet there is no scale, and it moves whole.
+- **All of its scales at once** go with MOVE, and with the grips' Rotate, Scale
+  and Mirror. A copy, which is a new object, goes whole too.
+- **What has a place at each scale:** texts, paragraphs, and blocks with their
+  attributes. A linear or aligned dimension has its line and its text at each,
+  and measures the same points at all: one of those moved, it is drawn again at
+  every scale. Until now annotative dimensions had no grips.
+- **What does not yet:** the other dimensions, leaders, multileaders,
+  tolerances and hatches. Their grips move them whole, as before, or they have
+  none; ANNORESET leaves them and says how many. They come with their own
+  milestones (04.14 to 04.16). STRETCH still refuses the points of an annotative
+  dimension, as before.
+- **The other places** are drawn dashed while the annotation is selected, a text
+  as its box, for up to 100 objects, as grips are. They go away while another
+  command works, and stay while a grip is dragged.
+- **ANNORESET** puts each object, at every scale it has, where it is at the one
+  it is seen at. Its size and its rotation at each stay. It works on what is
+  selected or asks for it, is one undo step, and none when nothing moved. It is
+  Synchronize Positions in the ribbon and in Modify › Annotative Object Scale.
+  On the paper it says there is no current scale.
+- **Checked** with local copies of three real drawings, up to 88 annotative
+  objects in one. At each of their scales every object was moved by its grip:
+  it moved there, and stayed where it was at all the others. ANNORESET put all
+  of them together, and undo gave back every place.
+- **Checked in ProgeCAD 2026,** with a drawing made here, as DWG and as DXF, and
+  the real one with 88 annotative objects, as DWG, moved here at one scale.
+  Texts, paragraphs and dimensions are moved at that scale and stay at the
+  others; its audit finds nothing new. Put together here, they are together
+  there. One thing differs: ProgeCAD moves the block at that scale, and leaves
+  its attributes where they were. The file does say where they are at each
+  scale, and ProgeCAD keeps that when it saves; it does not go by it. How
+  AutoCAD shows them could not be tried.
+- **Measured** on the development machine with 5000 texts of three scales: moving
+  them at one takes 134 ms, against 129 to move them whole; putting them
+  together takes 237 ms, or 76 when they are already. With 100 texts selected,
+  their other places take 2 ms, and nothing is asked again while the view moves.
+  The reference machine is still to measure it.
 
 ## Sources
 

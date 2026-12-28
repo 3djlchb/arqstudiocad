@@ -70,6 +70,7 @@ OTHER_COMMANDS = {
     "AIOBJECTSCALEADD": "icons_annotate",
     "AIOBJECTSCALEREMOVE": "icons_annotate",
     "OBJECTSCALE": "icons_annotate",
+    "ANNORESET": "icons_annotate",
     "BSAVE": "icons_block",
     "BCLOSE": "icons_block",
     "CLOSE": "icons_actions",

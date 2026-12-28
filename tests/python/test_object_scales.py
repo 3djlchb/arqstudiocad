@@ -409,10 +409,11 @@ def test_its_scales_open_the_dialog(qtbot: QtBot, tmp_path: Path) -> None:
 def test_the_ribbon_and_the_menu_have_them(qtbot: QtBot) -> None:
     window = make_window(qtbot)
     window.session.new_document()
-    names = ("AIOBJECTSCALEADD", "AIOBJECTSCALEREMOVE", "OBJECTSCALE")
+    names = ("AIOBJECTSCALEADD", "AIOBJECTSCALEREMOVE", "OBJECTSCALE", "ANNORESET")
     groups = {g.group.name: g.group for g in ribbon_groups(window)}
     scaling = groups["annotation_scaling"]
-    assert scaling.commands == (*names, "SCALELISTEDIT") and scaling.large == set(names[:2])
+    assert scaling.commands == (*names[:3], "SCALELISTEDIT", "ANNORESET")
+    assert scaling.large == set(names[:2])
     actions = [window.command_actions[name] for name in names]
     assert window._object_scale_menu.actions() == actions
     assert all(not action.icon().isNull() for action in actions)
