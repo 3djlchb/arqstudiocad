@@ -80,12 +80,12 @@ pub(crate) enum Seen {
 }
 
 /// One of the scales of an object.
-struct Look<'a> {
-    scale: Handle,
+pub(crate) struct Look<'a> {
+    pub(crate) scale: Handle,
     /// Units of the drawing for one of the paper.
-    size: f64,
+    pub(crate) size: f64,
     /// Where it is there; none when the engine does not read it.
-    data: Option<&'a ObjectContextData>,
+    pub(crate) data: Option<&'a ObjectContextData>,
 }
 
 /// What of all this undo leaves as it is.
@@ -220,16 +220,18 @@ impl Document {
         })
     }
 
-    /// The looks an extension dictionary has.
-    pub(crate) fn leaves_in(&self, root: Handle) -> Vec<Handle> {
-        let cad = self.cad();
-        let dictionary = |h: Handle, key: &str| match cad.objects.get(&h) {
+    /// The dictionary an extension dictionary keeps an object's looks in.
+    pub(crate) fn looks_in(&self, root: Handle) -> Option<Handle> {
+        let within = |h: Handle, key: &str| match self.cad().objects.get(&h) {
             Some(ObjectType::Dictionary(d)) => d.get(key),
             _ => None,
         };
-        let list = dictionary(root, "AcDbContextDataManager")
-            .and_then(|h| dictionary(h, "ACDB_ANNOTATIONSCALES"))
-            .and_then(|h| cad.objects.get(&h));
+        within(root, "AcDbContextDataManager").and_then(|h| within(h, "ACDB_ANNOTATIONSCALES"))
+    }
+
+    /// The looks an extension dictionary has.
+    pub(crate) fn leaves_in(&self, root: Handle) -> Vec<Handle> {
+        let list = self.looks_in(root).and_then(|h| self.cad().objects.get(&h));
         let Some(ObjectType::Dictionary(list)) = list else {
             return Vec::new();
         };
@@ -237,7 +239,7 @@ impl Document {
     }
 
     /// The scales `common`'s object has a look for.
-    fn looks_of(&self, common: &EntityCommon) -> Vec<Look<'_>> {
+    pub(crate) fn looks_of(&self, common: &EntityCommon) -> Vec<Look<'_>> {
         let cad = self.cad();
         let Some(root) = common.xdictionary_handle else {
             return Vec::new();
@@ -254,7 +256,7 @@ impl Document {
     }
 
     /// Which of `looks` the object's own data is.
-    fn own_look(&self, looks: &[Look<'_>]) -> usize {
+    pub(crate) fn own_look(&self, looks: &[Look<'_>]) -> usize {
         let marked = |l: &Look<'_>| l.data.is_some_and(|d| d.is_default);
         let current = || self.current_listed().map(|s| s.handle);
         looks
@@ -268,7 +270,7 @@ impl Document {
     }
 
     /// `e` as it is at the scale `to`, its own data being those of `from`.
-    fn looking(&self, e: &EntityType, from: &Look<'_>, to: &Look<'_>) -> EntityType {
+    pub(crate) fn looking(&self, e: &EntityType, from: &Look<'_>, to: &Look<'_>) -> EntityType {
         let mut e = e.clone();
         let larger = to.size / from.size;
         let kind = to.data.map(|data| &data.kind);
@@ -389,7 +391,7 @@ impl Document {
     /// The attributes of `insert`, `before` as it is seen, at the scale of
     /// `to`: those with scales of their own as they are at it, the others
     /// moved with their block. None when they stay as they are.
-    fn attributes_seen(
+    pub(crate) fn attributes_seen(
         &self,
         insert: &Insert,
         before: &EntityType,
@@ -489,7 +491,7 @@ impl Document {
     }
 
     /// Units of the drawing for one of the paper at the current scale.
-    fn current_size(&self) -> f64 {
+    pub(crate) fn current_size(&self) -> f64 {
         let value = self.cad().header.annotation_scale_value;
         let size = value.recip();
         if size.is_finite() && size > 0.0 {
@@ -514,7 +516,7 @@ impl Document {
 
     /// How the scale of so many units of the drawing for one of the paper is
     /// called, `kept` being the one the drawing has for it.
-    fn scale_of_size(&self, size: f64, kept: Option<&Scale>) -> CurrentScale {
+    pub(crate) fn scale_of_size(&self, size: f64, kept: Option<&Scale>) -> CurrentScale {
         let list = self.scale_list();
         let id = kept.map(|s| s.handle.value());
         let alike = |s: &&crate::ListedScale| same(s.drawing / s.paper, size);
@@ -662,7 +664,7 @@ impl Document {
 
     /// How the viewport `id` shows annotations: at the scale the file says,
     /// or else at the one it shows the model.
-    fn viewport_annotations_seen(&self, id: EntityId) -> AnnotationSight {
+    pub(crate) fn viewport_annotations_seen(&self, id: EntityId) -> AnnotationSight {
         let said = self
             .cad()
             .viewport_annotation_scale(handle(id))
@@ -702,7 +704,7 @@ impl Document {
         self.read_viewport(kept, unit).factor().map(f64::recip)
     }
 
-    fn kept_scale(&self, scale: Handle) -> Option<&Scale> {
+    pub(crate) fn kept_scale(&self, scale: Handle) -> Option<&Scale> {
         match self.cad().objects.get(&scale) {
             Some(ObjectType::Scale(s)) if usable(s) => Some(s),
             _ => None,
@@ -720,14 +722,14 @@ fn look_for(looks: &[Look<'_>], sight: &AnnotationSight) -> Option<usize> {
 }
 
 /// Which of `looks` is nearest to `size`, as many times larger as smaller.
-fn nearest(looks: &[Look<'_>], size: f64) -> Option<usize> {
+pub(crate) fn nearest(looks: &[Look<'_>], size: f64) -> Option<usize> {
     let far = |l: &Look<'_>| (l.size / size).ln().abs();
     (0..looks.len()).min_by(|&a, &b| far(&looks[a]).total_cmp(&far(&looks[b])))
 }
 
 /// Units of the drawing for one of the paper at `scale`; none when there is
 /// no such scale.
-fn size_of(cad: &CadDocument, scale: Handle) -> Option<f64> {
+pub(crate) fn size_of(cad: &CadDocument, scale: Handle) -> Option<f64> {
     match cad.objects.get(&scale) {
         Some(ObjectType::Scale(s)) if usable(s) => Some(s.drawing_units / s.paper_units),
         _ => None,

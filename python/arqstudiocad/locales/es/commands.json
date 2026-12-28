@@ -17,6 +17,9 @@
     "-EDITSOMB",
     "-EDITSOMBREADO"
   ],
+  "-OBJECTSCALE": [
+    "-ESCALAOBJETO"
+  ],
   "-PLOT": [
     "-TRAZAR"
   ],
@@ -44,6 +47,8 @@
   "3DORBIT": [
     "3DORBITA"
   ],
+  "AIOBJECTSCALEADD": [],
+  "AIOBJECTSCALEREMOVE": [],
   "ALIASEDIT": [
     "EDITALIAS"
   ],
@@ -317,6 +322,9 @@
   "NAVVCUBE": [],
   "NEW": [
     "NUEVO"
+  ],
+  "OBJECTSCALE": [
+    "ESCALAOBJETO"
   ],
   "OFFSET": [
     "EQDIST"

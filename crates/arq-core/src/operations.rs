@@ -2134,7 +2134,7 @@ fn stretch_regions(
 }
 
 /// `ids` without repeats, in first-seen order.
-fn distinct(ids: &[EntityId]) -> Vec<EntityId> {
+pub(crate) fn distinct(ids: &[EntityId]) -> Vec<EntityId> {
     let mut seen = std::collections::HashSet::new();
     ids.iter().copied().filter(|id| seen.insert(*id)).collect()
 }
@@ -2448,7 +2448,7 @@ fn by_height(pieces: &[Piece], tol: Tolerance) -> Vec<Vec<Piece>> {
     levels
 }
 
-fn check_unlocked(doc: &Document, e: &Entity) -> CadResult<()> {
+pub(crate) fn check_unlocked(doc: &Document, e: &Entity) -> CadResult<()> {
     check_layer_unlocked(doc, e.id(), e.layer())
 }
 

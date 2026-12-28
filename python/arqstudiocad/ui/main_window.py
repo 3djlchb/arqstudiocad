@@ -821,6 +821,9 @@ class MainWindow(QMainWindow):
         self.viewport_tools.maximized = self._is_maximized
         self.viewport_tools.ask_unit = self._ask_scale_unit
         self.properties_panel.scale_to = self.viewport_tools.scale_to
+        self.properties_panel.open_scales = lambda: self.command_actions.run("OBJECTSCALE")
+        self.properties_panel.open_units = lambda: self.command_actions.run("UNITS")
+        self.properties_panel.ask_unit = self._ask_scale_unit
         section(self.formula_bar, "ribbon")
         self._formula_bar_place = self.tabs_strip.addWidget(self.formula_bar)
         self._formula_bar_place.setVisible(False)
@@ -1293,6 +1296,11 @@ class MainWindow(QMainWindow):
         self._solid_editing_menu = self._modify_menu.addMenu("")
         for name in ("UNION", "SUBTRACT", "INTERSECT"):
             self._solid_editing_menu.addAction(self.command_actions[name])
+        # AutoCAD's Modify > Annotative Object Scale (ADR 0073 D6).
+        self._object_scale_menu = self._modify_menu.addMenu("")
+        self._object_scale_menu.setObjectName("menu_modify_object_scale")
+        for name in ("AIOBJECTSCALEADD", "AIOBJECTSCALEREMOVE", "OBJECTSCALE"):
+            self._object_scale_menu.addAction(self.command_actions[name])
 
         self._help_menu = menu_bar.addMenu("")
         self._about_action = self._help_menu.addAction("")
@@ -1388,6 +1396,7 @@ class MainWindow(QMainWindow):
         self._dimension_menu.setTitle(tr("Dime&nsion"))
         self._modify_menu.setTitle(tr("&Modify"))
         self._solid_editing_menu.setTitle(tr("&Solid Editing"))
+        self._object_scale_menu.setTitle(tr("Annotative Ob&ject Scale"))
         self._help_menu.setTitle(tr("&Help"))
         self._about_action.setText(tr("&About {app}"))
         self._welcome.setText(

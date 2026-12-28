@@ -70,6 +70,7 @@ mod annotation;
 mod app;
 mod error;
 mod history;
+mod object_scales;
 mod operations;
 mod queries;
 mod spatial_index;
@@ -88,7 +89,9 @@ pub use arq_document::{
     AngularDimensionSpec, AngularMeasured, ChainedDimensionSpec, DIMENSION_ARROWS, DimensionAnchor,
     DimensionProperties, DimensionProperty, DimensionSpec, RadialDimensionSpec,
 };
-pub use arq_document::{AnnotationSight, CurrentScale, ViewportAnnotations};
+pub use arq_document::{
+    AnnotationSight, CurrentScale, HeldScale, ObjectScales, ScalesChanged, ViewportAnnotations,
+};
 pub use arq_document::{
     AreaFinder, AreaLoop, AreaSearch, FoundArea, HatchFill, HatchLook, HatchParts, LoopKind,
     distinct_areas,
