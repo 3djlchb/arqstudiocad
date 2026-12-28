@@ -1,6 +1,6 @@
 # 0074. Plotting to PDF
 
-Date: 2026-12-28 · Status: Proposed (the window is decided, points B1 to B4, maintainer, 2026-12-28; I2, I4, I6, I7 and I8 wait) · Milestone 04.6 · Builds on [0002](0002-dwg-native-format.md), [0047](0047-lineweight-display.md) (lineweights), [0048](0048-transparency-display.md) (transparency), [0071](0071-color-selector.md) D4 (index and true colors plot differently), [0072](0072-layouts.md) (layouts, whose scene this plots)
+Date: 2026-12-28 · Status: Accepted (maintainer, 2026-12-28: B1 to B4, I2, I4 and I6 to I8, on an interactive mockup) · Milestone 04.6 · Builds on [0002](0002-dwg-native-format.md), [0047](0047-lineweight-display.md) (lineweights), [0048](0048-transparency-display.md) (transparency), [0071](0071-color-selector.md) D4 (index and true colors plot differently), [0072](0072-layouts.md) (layouts, whose scene this plots)
 
 ## Context
 
