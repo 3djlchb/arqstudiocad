@@ -43,6 +43,7 @@ use crate::info::{
     CadTableSheet, CadValueList,
 };
 use crate::layouts::{CadLayout, CadLayoutViewport};
+use crate::scales::CadScaleList;
 use crate::table_styles;
 use crate::text_styles::CadTextStyle;
 use crate::units::CadUnits;
@@ -1722,6 +1723,51 @@ impl CadDocument {
         })
     }
 
+    /// The drawing's list of scales, configured by its unit: those it
+    /// keeps, and the usual ones unless it was edited.
+    fn scale_list(&self) -> PyResult<CadScaleList> {
+        self.read(|cad| cad.document().scale_list().into())
+    }
+
+    /// The usual scales as this drawing has them: name, units of paper and
+    /// units of the drawing.
+    fn usual_scale_rows(&self) -> PyResult<Vec<(String, f64, f64)>> {
+        self.read(|cad| {
+            let usual = cad.document().usual_scale_rows();
+            let row = |r: arq_core::ScaleRow| (r.name, r.paper, r.drawing);
+            usual.into_iter().map(row).collect()
+        })
+    }
+
+    /// The units of paper and of the drawing that make the scale a text
+    /// says in this drawing: 1000 and 30 for `1:30` in meters; None when it
+    /// says none.
+    fn configure_scale(&self, text: &str) -> PyResult<Option<(f64, f64)>> {
+        self.read(|cad| cad.document().configure_scale(text))
+    }
+
+    /// Leaves the list of scales as `rows` say, all of it: the scale each
+    /// was, or None, its name, and its units of paper and of the drawing.
+    /// Refused when a name is missing or twice, a number is not above zero,
+    /// or one in use is changed or gone. One undo step.
+    fn set_scale_list(&self, rows: Vec<(Option<u64>, String, f64, f64)>) -> PyResult<CadChangeSet> {
+        let row = |(id, name, paper, drawing)| arq_core::ScaleRow {
+            id,
+            name,
+            paper,
+            drawing,
+        };
+        let rows: Vec<_> = rows.into_iter().map(row).collect();
+        self.change(|cad| cad.set_scale_list(&rows))
+    }
+
+    /// At which scale its annotations are seen, in the model and in each
+    /// viewport.
+    #[getter]
+    fn annotations(slf: Py<Self>) -> crate::annotation::CadAnnotations {
+        crate::annotation::CadAnnotations::of(slf)
+    }
+
     /// How a scale is said: `1:50`, `≈1:98.3`, `5:1`.
     fn scale_name(&self, reduction: f64) -> PyResult<String> {
         self.read(|cad| cad.document().scale_name(reduction))
@@ -1749,16 +1795,23 @@ impl CadDocument {
         })
     }
 
-    /// How many millimeters a model unit is, for the scales: as the user
-    /// said (`set_scale_unit`), or as the drawing's units say; None when
-    /// neither does.
+    /// How many millimeters a model unit is: as the user said
+    /// (`set_scale_unit`), or as the drawing's units say; None when neither
+    /// does.
     #[getter]
     fn model_unit(&self) -> PyResult<Option<f64>> {
         self.read(|cad| cad.document().model_unit())
     }
 
-    /// What the user said a model unit is, for the scales alone, as INSUNITS
-    /// numbers it; None when nobody did.
+    /// What a model unit is, as INSUNITS numbers it: as the user said, or as
+    /// the drawing's units say; 0 when neither does.
+    #[getter]
+    fn model_unit_code(&self) -> PyResult<i16> {
+        self.read(|cad| cad.document().model_unit_code())
+    }
+
+    /// What the user said a model unit is, as INSUNITS numbers it, for all
+    /// that measures paper or a real thing; None when nobody did.
     #[getter]
     fn scale_unit(&self) -> PyResult<Option<i16>> {
         self.read(|cad| cad.document().scale_unit())
@@ -1771,9 +1824,11 @@ impl CadDocument {
         self.read(|cad| cad.document().model_bounds().map(CadBounds2))
     }
 
-    /// Keeps in the drawing what a model unit is for the scales alone, as
-    /// INSUNITS numbers it: 1 inches, 2 feet, 4 millimeters, 5 centimeters
-    /// or 6 meters; None has INSUNITS say it. One undo step.
+    /// Keeps in the drawing what a model unit is, as INSUNITS numbers it: 1
+    /// inches, 2 feet, 4 millimeters, 5 centimeters or 6 meters; None has
+    /// INSUNITS say it. Scales, new sheets, hatches and patterns go by it,
+    /// and a block inserted by INSUNITS still; `set_units` with other
+    /// insertion units replaces it. One undo step.
     fn set_scale_unit(&self, unit: Option<i16>) -> PyResult<CadChangeSet> {
         self.change(|cad| cad.set_scale_unit(unit))
     }
@@ -2954,8 +3009,8 @@ impl CadDocument {
         })
     }
 
-    /// How many millimetres a unit of the drawing is (INSUNITS); without
-    /// any, 1 in a metric drawing and 25.4 in another.
+    /// How many millimetres a unit of the drawing is (`model_unit`); when
+    /// nobody says it, 1 in a metric drawing and 25.4 in another.
     fn millimetres_per_unit(&self) -> PyResult<f64> {
         self.read(|cad| cad.document().millimetres_per_unit())
     }

@@ -1,0 +1,41 @@
+Moving 1,600 rooms with associative hatches, on the reference machine, 2026-12-27
+
+LMDE 7, Linux 6.12.122, Intel Core i7-2600, 16 GB. Desktop idle but for the
+code editor. No window and no GPU.
+
+Builds, each with `uv sync`: 67d44819, before, and 5867ee98, with this
+correction. Between them is also that of table-cell.txt, which does not take
+part here. The drawing of hatches.txt: 1,600 rooms, each a closed polyline, a
+round column in it and the associative hatch between them. Three rounds of
+hf_core.py, the order turned round in the second; ms, medians of the rounds'
+medians. Undoing each is as before, 0.99 to 1.08.
+
+                                      before    after   ratio
+    move the walls and columns         166.4     68.4    0.41
+    move all                           115.5     68.5    0.59
+    move the hatches alone              99.0     65.5    0.66
+    move one room                       0.11     0.06    0.49
+    move one room's walls               0.07     0.05    0.68
+    add an area to a hatch              0.14     0.10    0.71
+    copy all                            68.4     67.7    0.99
+    move a line of no hatch             0.01     0.01    1.00
+
+Where the time went, of the 125 that following the walls took:
+
+  - 60 in reading the loops of the hatches as they were and are, some seven
+    times each hatch. The curves of a loop were drawn every time, and those of
+    a loop kept as a polyline, as HATCH makes them, were not used: its
+    vertices say it all. They are not drawn now;
+  - 37 in the columns. What moves as one takes its loop with it, without
+    looking for it; but a circle has only its center to tell how it moved,
+    and its loop was looked for among its objects again. Its center and its
+    size tell it now, and only if the ends of its arcs agree.
+
+The hatches are where they were before: the walls and columns moved, turned,
+scaled and mirrored one after another with both versions and saved as DXF
+(hf_same.py), the 311,373 lines of each file are the same, their numbers
+within 8e-14.
+
+Scripts (kept on this machine), sha256:
+  hf_core.py  fd522d4aed2246e13aaa6be2e9314c9dea6f041a6e46a0729711c57176c11768
+  hf_same.py  0199fbc101832499453959aefa29d629ba00f73e57b78140537de14aa7e673ef

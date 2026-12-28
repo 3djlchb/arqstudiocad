@@ -85,6 +85,9 @@ def help_names() -> dict[str, str]:
         "status:DYN": tr("Dynamic Input"),
         "status:LWT": tr("Lineweight"),
         "status:SPACE": tr("Paper or Model"),
+        "status:UNITS": tr("Drawing Units"),
+        "status:ANNOSCALE": tr("Annotation Scale"),
+        "status:ANNOALL": tr("All Annotations"),
         "control:viewport_scale": tr("Viewport scale"),
         "menu:viewports": tr("Multiple Viewports"),
         "status:TRANSPARENCY": tr("Transparency"),
@@ -312,6 +315,7 @@ def help_texts() -> dict[str, str]:
         "ALIASEDIT": tr("Creates and changes the short names of commands."),
         "TOOLBAR": tr("Shows, hides and customizes the toolbars."),
         "UNITS": tr("Sets the format and the precision of lengths and angles."),
+        "SCALELISTEDIT": tr("Adds, changes and removes the scales the drawing offers."),
         "RENAME": tr("Renames layers, blocks, styles and other named items."),
         "PURGE": tr("Removes the items the drawing does not use, such as layers and blocks."),
         "OPTIONS": tr("Customizes the program's preferences."),
@@ -590,6 +594,18 @@ def help_texts() -> dict[str, str]:
             "Says whether you work on the layout's paper or in the model. A click goes from "
             "the paper into a viewport and back."
         ),
+        "status:UNITS": tr(
+            "Says what a unit of the drawing is, for its scales and hatches. Click to "
+            "choose another: nothing drawn changes size."
+        ),
+        "status:ANNOSCALE": tr(
+            "Says at which scale the model's annotations are seen. Click to choose another: "
+            "those that have it take its size and place."
+        ),
+        "status:ANNOALL": tr(
+            "Shows all the annotations, dimmed those without the current scale, or only "
+            "those with it."
+        ),
         "status:TRANSPARENCY": tr("Shows or hides the transparency of the objects."),
     }
 
@@ -605,6 +621,9 @@ COMMANDS = {
     "status:DYN": "DYNMODE",
     "status:LWT": "LWDISPLAY",
     "status:TRANSPARENCY": "TRANSPARENCYDISPLAY",
+    "status:UNITS": "UNITS",
+    "status:ANNOSCALE": "CANNOSCALE",
+    "status:ANNOALL": "ANNOALLVISIBLE",
     "control:viewport_scale": "VPSCALE",
     "menu:viewports": "MVIEW",
     "viewport:maximize": "VPMAX",

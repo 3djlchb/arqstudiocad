@@ -1,0 +1,49 @@
+Start-up without the dialogs, and the panels' event filter, on the reference
+machine, 2026-12-27 and 28
+
+LMDE 7, Linux 6.12.122, Intel Core i7-2600, 16 GB, GeForce GT 730 (NV106) on
+nouveau, Mesa 25.0.7 (OpenGL 4.3), X11 (Cinnamon) at 1920 x 1080 and 60 Hz.
+Desktop idle but for the code editor. GPU care rules; traps: 0 throughout.
+
+1. Start-up. Builds: 67d44819, before, and 70cda27c, with this correction.
+   Between them are also those of table-cell.txt and walls-with-hatches.txt,
+   which do not take part. startup_marks.py, STARTUP 0, 10 recent drawings, 5
+   starts a round, four rounds with the order turned round in every other
+   one; ms, medians of the rounds' medians.
+
+                                     before    after   ratio
+     window shown (a)                 717.3    692.5   0.965
+     start page there (s)             803.6    772.7   0.961
+     window responds (r)              839.0    814.2   0.971
+     renderer chosen (b)             1051.8   1023.2   0.973
+
+   Rounds of a: before 713.5, 720.2, 723.6, 714.4; after 694.7, 690.9, 687.6,
+   694.0. The Recent Files list and the change of tab, as before.
+
+   Reading our modules took 306 ms and takes 281. A third of it is making 118
+   data classes, 0.7 each, and 37 reading the files. The object that opens
+   the dialogs read some twenty of them, with what the tables, their export
+   and the block tables bring, though none is used until it is opened. Each
+   is read then, once: 3 to 15 ms the first time. 146 modules of ours are
+   read at start, 177 before. startup.txt gives 676 before #506.
+
+   A test starts the window and fails if any of those is read.
+
+2. The panels' auto-hide listens to every event of the application, in
+   Python; fixes.txt left without measure what that costs while drawing.
+   ah_cost.py, the main window with 10,000 lines, with the filter and
+   without it by turns in one run; three runs on the CPU and two on the
+   GPU; ms, medians.
+
+                                       events     CPU            GPU
+                                       a move  with without  with without
+     cursor moved, nothing running       33    10.1    9.8   33.3   33.3
+     cursor moved at a point prompt      33    13.3   13.3   33.3   33.3
+     panned                               6    13.3   13.2   33.3   33.3
+
+   One event costs 3.2 microseconds more with it, and a move of the cursor
+   0.1 ms of 10: less than a run differs from the next. It is left as it is.
+   (The GPU's 33.3 is two refreshes: the script asks for a second frame.)
+
+Script (kept on this machine), sha256:
+  ah_cost.py  8d678f26712fd4a1646ec99c100b79ea13e9ff8989fa32ffa17c87e5e52cdc6b

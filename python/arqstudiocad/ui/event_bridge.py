@@ -11,6 +11,7 @@ from PySide6.QtCore import QObject, Signal, SignalInstance
 from arqstudiocad.events import (
     ActiveDocumentChanged,
     ActiveLayerChanged,
+    AnnotationsChanged,
     BlockRenamed,
     BlockSaved,
     BlockUsed,
@@ -64,6 +65,7 @@ class QtEventBridge(QObject):
     command_message = Signal(object)
     language_changed = Signal(object)
     grid_snap_changed = Signal(object)
+    annotations_changed = Signal(object)
     lineweight_display_changed = Signal(object)
     options_changed = Signal(object)
     transparency_display_changed = Signal(object)
@@ -96,6 +98,7 @@ class QtEventBridge(QObject):
             CommandMessage: self.command_message,
             LanguageChanged: self.language_changed,
             GridSnapChanged: self.grid_snap_changed,
+            AnnotationsChanged: self.annotations_changed,
             LineweightDisplayChanged: self.lineweight_display_changed,
             OptionsChanged: self.options_changed,
             TransparencyDisplayChanged: self.transparency_display_changed,

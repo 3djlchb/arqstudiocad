@@ -169,6 +169,7 @@ interactive mockup, and accepted as proposed (2026-12-27).
   answer is used for the scales alone and kept in the drawing, in a record
   of our own. INSUNITS is not touched, since it would change the size of the
   blocks inserted later. The same window offers to correct it with UNITS.
+  Since ADR 0073 (D10) hatches, patterns and new sheets go by it too.
 - **In the file** the scale is only the viewport's height and its view's, so
   every program reads it the same. The annotation scale goes with 04.12.
 
@@ -282,8 +283,8 @@ with every change.
 
 Start-up with a new drawing, with `tools/startup_marks.py --startup 1`,
 offscreen, on the CPU, twelve starts of each version in turn: the first frame
-at 636 ms, 633 before (1.00). The reference machine's come later, when the
-maintainer arranges it.
+at 636 ms, 633 before (1.00). The reference machine
+[measured it on 2026-12-27](../../testing/reference-machine/2026-12-27/layouts.txt).
 
 ### Delivery 3, how it works
 
@@ -353,7 +354,8 @@ left as it is when nothing of its space changes, in the Model tab as well.
 
 Measured as deliveries 2 and 3 were, nothing worsens: 8.3 ms on the card in
 the three systems; on the CPU 8.8 ms with one viewport and 9.2 with four,
-8.6 and 9.4 through one of them. The reference machine has not measured it.
+8.6 and 9.4 through one of them. The reference machine
+[measured it on 2026-12-27](../../testing/reference-machine/2026-12-27/layouts.txt).
 
 ### Delivery 5, how it works
 
@@ -385,8 +387,8 @@ the three systems; on the CPU 8.8 ms with one viewport and 9.2 with four,
 Measured against delivery 4, taking turns on the development machine: start-up
 is the same (1,003 and 1,007 ms to a window ready, the median of five starts,
 four times each), and so is drawing a sheet (8.3 ms on the card; 8.7 and
-9.3 ms on the CPU with one and four viewports). The reference machine has not
-measured it.
+9.3 ms on the CPU with one and four viewports). The reference machine
+[measured it on 2026-12-27](../../testing/reference-machine/2026-12-27/layouts.txt).
 
 ### Delivery 6, how it works
 
@@ -422,8 +424,8 @@ Measured against delivery 5, taking turns on the development machine: nothing
 worsens. A sheet takes 8.3 ms on the card; on the CPU 9.2 and 9.7 ms with one
 and four viewports, against 9.3 and 10.0 before. A window is ready in 988 ms,
 against 1,042 (the median of five starts, three times each), which is within
-what one start differs from the next. The reference machine has not measured
-it.
+what one start differs from the next. The reference machine
+[measured it on 2026-12-27](../../testing/reference-machine/2026-12-27/layouts.txt).
 
 ### Delivery 7, how it works
 
@@ -451,7 +453,8 @@ it.
   test checks.
 
 Reading a template takes 2 ms on the development machine, the seven pictures 2
-more, and bringing a sheet 0.3. The reference machine has not measured it.
+more, and bringing a sheet 0.3. The reference machine
+[measured it on 2026-12-27](../../testing/reference-machine/2026-12-27/layouts.txt).
 
 ### Checked in ProgeCAD
 

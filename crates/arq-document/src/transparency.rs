@@ -18,34 +18,76 @@ pub enum TransparencySetting {
     Own(Transparency),
 }
 
+/// How much of its opacity something dimmed keeps.
+const DIMMED: f64 = 0.35;
+
 /// The transparency something is drawn with: a percentage from 0 (opaque)
-/// to 90 (ADR 0048 D2).
+/// to 90 (ADR 0048 D2); and whether it is dimmed besides, as an annotation
+/// is that lacks the current scale (ADR 0073 D5).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct Transparency(u8);
+pub struct Transparency {
+    percent: u8,
+    dimmed: bool,
+}
 
 impl Transparency {
     /// Opaque: 0 %.
-    pub const OPAQUE: Self = Self(0);
+    pub const OPAQUE: Self = Self {
+        percent: 0,
+        dimmed: false,
+    };
 
     /// `percent`, at most 90.
     pub fn from_percent(percent: u8) -> Self {
-        Self(percent.min(MAX_TRANSPARENCY_PERCENT))
+        Self {
+            percent: percent.min(MAX_TRANSPARENCY_PERCENT),
+            dimmed: false,
+        }
     }
 
     /// Its percentage, 0 to 90.
     pub fn percent(self) -> u8 {
-        self.0
+        self.percent
     }
 
-    /// Whether it is opaque (0 %).
+    /// The same, dimmed.
+    #[must_use]
+    pub fn dimmed(self) -> Self {
+        Self {
+            dimmed: true,
+            ..self
+        }
+    }
+
+    /// Whether it is dimmed.
+    pub fn is_dimmed(self) -> bool {
+        self.dimmed
+    }
+
+    /// Whether it is opaque: 0 %, and not dimmed.
     pub fn is_opaque(self) -> bool {
-        self.0 == 0
+        self == Self::OPAQUE
+    }
+
+    /// What of it is seen when transparency is `shown`, or is not
+    /// (TRANSPARENCYDISPLAY): what is dimmed is dimmed all the same.
+    #[must_use]
+    pub fn seen(self, shown: bool) -> Self {
+        Self {
+            percent: if shown { self.percent } else { 0 },
+            ..self
+        }
     }
 
     /// The opacity it is drawn with, `1 − percent / 100`: 1 opaque, 0.1 at
-    /// 90 % (ADR 0048 D3).
+    /// 90 % (ADR 0048 D3); about a third of that when dimmed.
     pub fn opacity(self) -> f64 {
-        1.0 - f64::from(self.0) / 100.0
+        let opacity = 1.0 - f64::from(self.percent) / 100.0;
+        if self.dimmed {
+            opacity * DIMMED
+        } else {
+            opacity
+        }
     }
 
     /// The codec's amount (0 opaque, 255 transparent) as a percentage,

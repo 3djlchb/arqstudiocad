@@ -34,6 +34,7 @@ from arqstudiocad.i18n import tr
 from arqstudiocad.ui.app_style import Dropdown
 from arqstudiocad.ui.linetype_files import lin_text, read_lin, resolve_shape_numbers
 from arqstudiocad.ui.linetype_load_dialog import LoadLinetypesDialog, Report
+from arqstudiocad.ui.linetype_preview import current_text
 from arqstudiocad.ui.linetype_select_dialog import (
     NAME,
     fill_linetypes,
@@ -41,13 +42,6 @@ from arqstudiocad.ui.linetype_select_dialog import (
     loaded_in_order,
 )
 from arqstudiocad.ui.number_format import format_number, parse_number
-
-
-def current_text(name: str) -> str:
-    """A current linetype as shown: ByLayer and ByBlock in the user's
-    language, a loaded one by its name."""
-    return {"bylayer": tr("ByLayer"), "byblock": tr("ByBlock")}.get(name.casefold(), name)
-
 
 #: Listed first, as AutoCAD lists them, and never deleted or edited.
 STANDARD = ("ByLayer", "ByBlock", "Continuous")

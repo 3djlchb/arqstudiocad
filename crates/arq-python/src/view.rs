@@ -772,7 +772,12 @@ impl CadView {
             doc.read_core(|cad| {
                 state.entered = self.entered_in(cad.document());
                 let changed = match &mut state.drawn {
-                    Drawn::Model(scene) => scene.update(cad.document(), &changes),
+                    Drawn::Model(scene) => {
+                        // At another annotation scale it is built again, the
+                        // changes in it.
+                        let doc = cad.document();
+                        scene.look(doc, doc.model_sight()) || scene.update(doc, &changes)
+                    }
                     Drawn::Sheet(sheet) => {
                         let Sheet { scene, given, .. } = &mut **sheet;
                         scene.update_plotted(cad.document(), &changes, given, table)
@@ -780,6 +785,24 @@ impl CadView {
                 };
                 state.follow_alone();
                 changed
+            })
+        })
+        .py()
+    }
+
+    /// Shows the model's annotations as the drawing says now: its current
+    /// scale, all or only those with it, and its linetypes (ADR 0073 D5,
+    /// D8). Whether anything is seen otherwise; a sheet does not go by them.
+    fn show_annotations(&self, py: Python<'_>) -> PyResult<bool> {
+        let doc = self.document.get();
+        py.detach(|| {
+            let mut state = self.state();
+            doc.read_core(|cad| match &mut state.drawn {
+                Drawn::Model(scene) => {
+                    let doc = cad.document();
+                    scene.look(doc, doc.model_sight())
+                }
+                Drawn::Sheet(_) => false,
             })
         })
         .py()

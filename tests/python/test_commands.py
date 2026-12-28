@@ -66,6 +66,7 @@ from arqstudiocad.hatch_patterns import HatchPattern
 from arqstudiocad.hatch_settings import Filling
 from arqstudiocad.layout_making import ChosenLayouts, GivenPaper, Picture
 from arqstudiocad.pattern_drafts import PatternDraft
+from arqstudiocad.scale_lists import ScaleListEdit
 from arqstudiocad.session import Session
 from arqstudiocad.tables import TableDialogState
 
@@ -347,6 +348,9 @@ class FakeUi:
     def ask_scale_unit(self, document: CadDocument) -> int | Literal["units"] | None:
         self.asked.append("scale unit")
         return self.scale_unit_answer
+
+    def edit_scale_list(self, document: CadDocument) -> ScaleListEdit | None:
+        return None
 
     def choose_match_settings(self, chosen: frozenset[str]) -> frozenset[str] | None:
         return None

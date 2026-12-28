@@ -11,7 +11,7 @@ use std::path::Path;
 
 use arq_document::{
     Brought, Change, ChangeSet, Document, EntityId, GridSnap, LayerId, LayoutId, NewViewport,
-    PageSetup, Space, TiledViewport, ViewportChange, ViewportLayout,
+    PageSetup, ScaleRow, Space, TiledViewport, ViewportChange, ViewportLayout,
 };
 
 use crate::error::{CadError, CadResult};
@@ -170,6 +170,17 @@ impl CadDocument {
         if changed {
             self.views += 1;
         }
+    }
+
+    /// Has `change` alter how the drawing is seen, which is kept in it but
+    /// is no edit; it says whether anything changed.
+    pub(crate) fn keep_seen(
+        &mut self,
+        change: impl FnOnce(&mut Document) -> CadResult<bool>,
+    ) -> CadResult<()> {
+        let changed = change(&mut self.doc)?;
+        self.seen(changed);
+        Ok(())
     }
 
     /// The state the history is in: the serial of the last applied step, or
@@ -473,10 +484,17 @@ impl CadDocument {
         Ok(summary)
     }
 
-    /// Keeps in the drawing what a model unit is for the scales of its
-    /// viewports (`Document::set_scale_unit`): one undo step.
+    /// Keeps in the drawing what a model unit is, whatever INSUNITS says
+    /// (`Document::set_scale_unit`): one undo step.
     pub fn set_scale_unit(&mut self, unit: Option<i16>) -> CadResult<ChangeSet> {
-        let ((), summary) = self.transact("MVIEW", |doc| Ok(doc.set_scale_unit(unit)?))?;
+        let ((), summary) = self.transact("UNITS", |doc| Ok(doc.set_scale_unit(unit)?))?;
+        Ok(summary)
+    }
+
+    /// Leaves the drawing's list of scales as `rows` say
+    /// (`Document::set_scale_list`): one undo step.
+    pub fn set_scale_list(&mut self, rows: &[ScaleRow]) -> CadResult<ChangeSet> {
+        let ((), summary) = self.transact("SCALELISTEDIT", |doc| Ok(doc.set_scale_list(rows)?))?;
         Ok(summary)
     }
 

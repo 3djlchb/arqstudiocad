@@ -35,7 +35,6 @@ from arqstudiocad.i18n import tr
 from arqstudiocad.plot_styles import PlotStyleLibrary
 from arqstudiocad.session import Session
 from arqstudiocad.ui import text_dialog
-from arqstudiocad.ui.block_data_dialog import ask_add_to_lists, list_choices
 from arqstudiocad.ui.color_picker import (
     ColorPickerDialog,
     color_name,
@@ -382,6 +381,8 @@ def _listed_row(lists: Mapping[str, CadValueList], name: str, data: CadBlockData
     0060 D6), with the value the block has though the list lacks it, and
     only those that go under the one above; where the list takes others, one
     may be typed too."""
+    from arqstudiocad.ui.block_data_dialog import list_choices
+
     values, text = lists.get(name), str(getattr(data, name))
     key, title = f"block_data.{name}", field_name(name)
     if values is None:
@@ -925,6 +926,7 @@ class PropertiesPanel(QDockWidget):
             events.document_saved,
             events.selection_changed,
             events.viewports_changed,
+            events.annotations_changed,
         ):
             signal.connect(self.refresh)
         self.grid.property_edited.connect(self._edit_property)
@@ -1245,6 +1247,8 @@ class PropertiesPanel(QDockWidget):
         """One field of the selected references' block's data, one undo step
         (BLOCKDATA); every field is optional. A cost typed wrong is said and
         changes nothing."""
+        from arqstudiocad.ui.block_data_dialog import ask_add_to_lists
+
         name = selected_block(document, document.get_entities(ids))
         if name is None:
             return

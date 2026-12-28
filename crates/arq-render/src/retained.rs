@@ -144,7 +144,7 @@ impl Retained {
             region,
             height: None,
         };
-        let translucent = style.transparency && scene.translucent();
+        let translucent = scene.translucent(style.transparency);
         let mut builder = Builder::new(
             (center.x(), center.y()),
             region,
@@ -226,7 +226,7 @@ impl Retained {
                         .linetype
                         .as_deref()
                         .map_or(entry.style.transparency, |l| l.transparency);
-                    alpha(transparency)
+                    alpha(transparency.seen(style.transparency))
                 } else {
                     255
                 };

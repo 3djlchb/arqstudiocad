@@ -878,7 +878,10 @@ CAD = Discipline(
                     titles=(("CUI", lambda: tr("Configuration")),),
                 ),
                 RibbonGroup(
-                    "drawing", lambda: tr("Drawing"), ("UNITS",), large=frozenset({"UNITS"})
+                    "drawing",
+                    lambda: tr("Drawing"),
+                    ("UNITS", "SCALELISTEDIT"),
+                    large=frozenset({"UNITS"}),
                 ),
             ),
         ),

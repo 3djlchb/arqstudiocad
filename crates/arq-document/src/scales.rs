@@ -11,39 +11,17 @@ use crate::units_text::parse_feet_inches;
 
 /// The key of our record in the drawing's root dictionary.
 const RECORD: &str = "ARQSTUDIOCAD_LAYOUTS";
-/// What it keeps: what a model unit is, for the scales alone.
+/// What it keeps: what a model unit is, as the user said it.
 const UNIT: &str = "scale_unit";
 /// The units it may be, as INSUNITS says them: inches, feet, millimetres,
 /// centimetres and metres.
 const UNITS: [i16; 5] = [1, 2, 4, 5, 6];
 
-/// The scales in use, 1 on the paper for so many in the model.
-const METRIC: [f64; 18] = [
+/// The scales a view of the model takes by itself, 1 on the paper for so
+/// many in the model: those a plan is drawn at.
+const PLANS: [f64; 18] = [
     1.0, 2.0, 5.0, 10.0, 20.0, 25.0, 50.0, 75.0, 100.0, 125.0, 200.0, 250.0, 500.0, 750.0, 1000.0,
     2000.0, 2500.0, 5000.0,
-];
-/// The same in an imperial drawing, as they are said there.
-const IMPERIAL: [(&str, f64); 20] = [
-    ("1:1", 1.0),
-    ("6\" = 1'-0\"", 2.0),
-    ("3\" = 1'-0\"", 4.0),
-    ("1 1/2\" = 1'-0\"", 8.0),
-    ("1\" = 1'-0\"", 12.0),
-    ("3/4\" = 1'-0\"", 16.0),
-    ("1/2\" = 1'-0\"", 24.0),
-    ("3/8\" = 1'-0\"", 32.0),
-    ("1/4\" = 1'-0\"", 48.0),
-    ("3/16\" = 1'-0\"", 64.0),
-    ("1/8\" = 1'-0\"", 96.0),
-    ("3/32\" = 1'-0\"", 128.0),
-    ("1/16\" = 1'-0\"", 192.0),
-    ("1/32\" = 1'-0\"", 384.0),
-    ("1\" = 40'", 480.0),
-    ("1\" = 50'", 600.0),
-    ("1\" = 60'", 720.0),
-    ("1\" = 100'", 1200.0),
-    ("1\" = 200'", 2400.0),
-    ("1\" = 400'", 4800.0),
 ];
 /// How much a scale may differ from a usual one, relative to it, and be it.
 const SAME: f64 = 1e-6;
@@ -59,27 +37,14 @@ pub struct UsualScale {
 }
 
 impl Document {
-    /// How many millimetres a model unit is, for the scales: what the user
-    /// said when asked, or what INSUNITS says; `None` when neither does.
-    pub fn model_unit(&self) -> Option<f64> {
-        let units = match self.scale_unit() {
-            Some(said) => said,
-            None => self.units().insertion_units,
-        };
-        (units != 0).then(|| {
-            crate::light_glyph::metres_per_unit(units, self.cad().header.measurement) * 1000.0
-        })
-    }
-
-    /// What a model unit is for the scales alone, as INSUNITS says units,
+    /// What the user said a model unit is (`model_unit`), as INSUNITS says units,
     /// when the user was asked; INSUNITS itself says otherwise, or nothing.
     pub fn scale_unit(&self) -> Option<i16> {
-        let (_, pairs) = read_pairs(self.layouts_record()?.1)?;
-        let (_, kept) = pairs.into_iter().find(|(name, _)| name == UNIT)?;
+        let kept = self.kept_said(UNIT)?;
         kept.parse().ok().filter(|unit| UNITS.contains(unit))
     }
 
-    /// Keeps in the drawing what a model unit is for the scales alone, or
+    /// Keeps in the drawing what a model unit is, whatever INSUNITS says, or
     /// that INSUNITS says it (`None`). An edit; refused for any unit but
     /// inches, feet, millimetres, centimetres and metres.
     pub fn set_scale_unit(&mut self, unit: Option<i16>) -> DocumentResult<()> {
@@ -92,40 +57,24 @@ impl Document {
             return Ok(());
         }
         self.touch_structure();
-        let handle = self.ensure_layouts_record();
-        if let Some(ObjectType::XRecord(record)) = self.cad_mut().objects.get_mut(&handle) {
-            let kept = keep_unknown(record, &[UNIT]);
-            let said = unit.map(|unit| (UNIT.to_owned(), unit.to_string()));
-            write_pairs(record, kept.into_iter().chain(said));
-        }
+        self.keep_said(&[(UNIT, unit.map(|unit| unit.to_string()))]);
         self.note_document();
+        self.measure_scales_again();
         Ok(())
     }
 
-    /// The scales in use, from the largest: the architectural ones when the
-    /// model is in inches or feet.
+    /// The scales offered, from the largest: those of the drawing's list
+    /// (`scale_list`), each once.
     pub fn usual_scales(&self) -> Vec<UsualScale> {
-        if self.imperial() {
-            let said = |(name, reduction): &(&str, f64)| UsualScale {
-                name: (*name).to_owned(),
-                reduction: *reduction,
-            };
-            IMPERIAL.iter().map(said).collect()
-        } else {
-            let said = |&reduction: &f64| UsualScale {
-                name: format!("1:{reduction}"),
-                reduction,
-            };
-            METRIC.iter().map(said).collect()
-        }
+        let said = |(name, reduction)| UsualScale { name, reduction };
+        self.offered_scales().into_iter().map(said).collect()
     }
 
     /// `reduction` as it is said: `1:50`; `≈1:98` when it is no round one;
     /// `5:1` when larger than life.
     pub fn scale_name(&self, reduction: f64) -> String {
-        let usual = self.usual_scales();
-        if let Some(scale) = usual.iter().find(|s| same(s.reduction, reduction)) {
-            return scale.name.clone();
+        if let Some(name) = self.architectural(reduction) {
+            return name.to_owned();
         }
         let (a, larger) = if reduction >= 1.0 {
             (reduction, false)
@@ -160,7 +109,15 @@ impl Document {
             let on_paper = |length: f64| length * model / (s.reduction * unit);
             on_paper(size.0) <= room.0 * (1.0 + SAME) && on_paper(size.1) <= room.1 * (1.0 + SAME)
         };
-        let mut usual = self.usual_scales();
+        let mut usual: Vec<UsualScale> = if self.imperial() {
+            crate::scale_list::architectural_scales().collect()
+        } else {
+            let plan = |&reduction: &f64| UsualScale {
+                name: self.scale_name(reduction),
+                reduction,
+            };
+            PLANS.iter().map(plan).collect()
+        };
         let found = usual.iter().position(fits).unwrap_or(usual.len() - 1);
         Some(usual.swap_remove(found))
     }
@@ -170,25 +127,11 @@ impl Document {
     /// size a length has on the paper, 50 for `0.02`. `None` when it says
     /// none.
     pub fn parse_scale(&self, text: &str) -> Option<f64> {
-        let said: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+        let said = close_up(text);
         let plain = said.trim_start_matches('≈');
-        let without = |name: &str| name.chars().filter(|c| *c != ' ').collect::<String>();
-        if let Some(usual) = self
-            .usual_scales()
-            .iter()
-            .find(|s| without(&s.name) == plain)
-        {
-            return Some(usual.reduction);
-        }
-        let number = |text: &str| {
-            let text = text.replace(',', ".");
-            text.parse::<f64>()
-                .ok()
-                .or_else(|| parse_feet_inches(&text))
-        };
-        let reduction = if let Some((paper, model)) = plain.split_once('=') {
-            number(model)? / number(paper)?
-        } else if let Some((paper, model)) = plain.split_once([':', '/']) {
+        let reduction = if let Some((paper, model)) = sides(plain) {
+            model / paper
+        } else if let Some((paper, model)) = plain.split_once('/') {
             number(model)? / number(paper)?
         } else {
             let said = number(plain)?;
@@ -197,12 +140,24 @@ impl Document {
         (reduction.is_finite() && reduction > 0.0).then_some(reduction)
     }
 
-    /// Whether its scales are said, and its new sheets measured, in inches.
-    pub(crate) fn imperial(&self) -> bool {
-        let units = self.scale_unit().unwrap_or(self.units().insertion_units);
-        match units {
-            0 => self.cad().header.measurement == 0,
-            units => matches!(units, 1 | 2),
+    /// What our record of the layouts says of `key`.
+    pub(crate) fn kept_said(&self, key: &str) -> Option<String> {
+        let (_, pairs) = read_pairs(self.layouts_record()?.1)?;
+        pairs
+            .into_iter()
+            .find_map(|(name, said)| (name == key).then_some(said))
+    }
+
+    /// Has our record say each of `said`, or nothing of it.
+    pub(crate) fn keep_said(&mut self, said: &[(&str, Option<String>)]) {
+        let handle = self.ensure_layouts_record();
+        if let Some(ObjectType::XRecord(record)) = self.cad_mut().objects.get_mut(&handle) {
+            let keys: Vec<&str> = said.iter().map(|(key, _)| *key).collect();
+            let kept = keep_unknown(record, &keys);
+            let now = said
+                .iter()
+                .filter_map(|(key, said)| Some(((*key).to_owned(), said.clone()?)));
+            write_pairs(record, kept.into_iter().chain(now));
         }
     }
 
@@ -240,8 +195,44 @@ impl Document {
     }
 }
 
+/// `text` without spaces; one between two figures parts a whole number from
+/// its fraction, `1 1/2"`, and is written as both programs do, `1-1/2"`.
+fn close_up(text: &str) -> String {
+    let mut closed = String::new();
+    let mut parts = text.split_whitespace().peekable();
+    while let Some(part) = parts.next() {
+        closed.push_str(part);
+        let figure = |c: Option<char>| c.is_some_and(|c| c.is_ascii_digit());
+        let next = parts.peek();
+        if figure(part.chars().last())
+            && next.is_some_and(|next| figure(next.chars().next()) && next.contains('/'))
+        {
+            closed.push('-');
+        }
+    }
+    closed
+}
+
+/// A length typed: a number, or feet and inches, in inches.
+fn number(text: &str) -> Option<f64> {
+    let text = text.replace(',', ".");
+    text.parse::<f64>()
+        .ok()
+        .or_else(|| parse_feet_inches(&text))
+}
+
+/// The two sides of a scale said by both: 1 and 50 for `1:50`, 0.25 and 12
+/// for `1/4" = 1'-0"`; none for a text that says no scale so.
+pub(crate) fn sides(text: &str) -> Option<(f64, f64)> {
+    let text = close_up(text);
+    let (paper, model) = text.split_once('=').or_else(|| text.split_once(':'))?;
+    let (paper, model) = (number(paper)?, number(model)?);
+    let good = |n: f64| n.is_finite() && n > 0.0;
+    (good(paper) && good(model)).then_some((paper, model))
+}
+
 /// Whether two scales are the same.
-fn same(a: f64, b: f64) -> bool {
+pub(crate) fn same(a: f64, b: f64) -> bool {
     (a - b).abs() <= SAME * a.abs().max(b.abs())
 }
 

@@ -163,6 +163,7 @@ _OTHER_ICONS = {
     "PALETTES": ("icons_view", "active-palettes"),
     # Manage: Drawing and Interface.
     "UNITS": ("icons_manage", "units"),
+    "SCALELISTEDIT": ("icons_manage", "scale-list"),
     "RIBBONTABS": ("icons_manage", "ribbon-tab-order"),
     # Interface Settings (ADR 0055) and its pages' commands, their own
     # drawings (maintainer, 2026-12-14, proposal A of each).
@@ -375,6 +376,7 @@ _DRAFTING_ICONS = {
     "DYN": "dynamic-input-18.svg",
     "LWT": "lineweight-18.svg",
     "TRANSPARENCY": "transparency-18.svg",
+    "ANNOALL": "annotations-18.svg",
 }
 #: The icons' sides: small buttons, menus and classic toolbars; large ribbon
 #: buttons (Open CAD Studio's ``SMALL_ICON`` and ``LARGE_ICON``).

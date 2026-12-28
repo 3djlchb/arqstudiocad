@@ -409,6 +409,9 @@ impl Motion {
         if from.len() != to.len() {
             return None;
         }
+        if let ([from], [to]) = (from.as_slice(), to.as_slice()) {
+            return Self::of_circle((*from, before), (*to, now));
+        }
         // The farther two are, the better they say how it turned.
         let start = *from.first()?;
         let apart = |n: &usize| start.distance_to(from[*n]);
@@ -422,6 +425,34 @@ impl Motion {
             from.iter().zip(&to).all(fits).then_some(motion)
         };
         of(false).or_else(|| of(true))
+    }
+
+    /// The one that took a whole circle, the only object, to another: its
+    /// center to the other's, and its size. Not one that turned the ends of
+    /// its arcs, which would say more than the center.
+    fn of_circle(from: (Point2, &Sides), to: (Point2, &Sides)) -> Option<Self> {
+        let circle = |sides: &Sides| match sides.chains.as_slice() {
+            [(_, runs, _)] if sides.ellipses.is_empty() && sides.texts.is_empty() => {
+                let ends: Vec<Point2> = runs.iter().flat_map(|r| [r.start(), r.end()]).collect();
+                match runs.first()?.curve {
+                    Geometry2::Arc(arc) => Some((arc.radius(), ends)),
+                    _ => None,
+                }
+            }
+            _ => None,
+        };
+        let ((old, before), (new, now)) = (circle(from.1)?, circle(to.1)?);
+        let size = new / old;
+        let motion = Self {
+            turn: (size, 0.0),
+            to: (to.0.x() - size * from.0.x(), to.0.y() - size * from.0.y()),
+            mirror: false,
+        };
+        let near = 1e-6_f64.max(1e-9 * old);
+        let fits = |(&a, &b): (&Point2, &Point2)| {
+            motion.point(a).is_some_and(|a| a.distance_to(b) <= near)
+        };
+        (before.len() == now.len() && before.iter().zip(&now).all(fits)).then_some(motion)
     }
 
     fn taking(from: (Point2, Point2), to: (Point2, Point2), mirror: bool) -> Option<Self> {

@@ -324,6 +324,155 @@ room for them.
 | E8 | And when the units change with annotations made? | Show which scales change, and ask whether to adjust the annotations or leave their size | Adjust them always, without asking |
 | E9 | What comes first? | Finishing the units, then seeing the drawings that have scales as they are, then making and editing | Making new ones first |
 
+## How it works
+
+What each delivery settled as it was made.
+
+**Delivery 1, one answer to how long a unit is.**
+
+- `unit_length` in the document crate is the one place. `model_unit` says it
+  when it is known: what the user said when asked, or else INSUNITS.
+  `millimetres_per_unit` is the same for what cannot wait to be told: when
+  nobody says it, 1 in a metric drawing and 25.4 in another. Scales and
+  viewports ask the first; hatches, patterns and the glyphs of lights, the
+  second. It took the place of three, of which two did not know what the user
+  had said.
+- **Every unit of INSUNITS**, 1 to 24: the US survey inch, yard and mile were
+  missing, and a drawing in them had no scales.
+- **Choosing other insertion units** drops what was said, in the same undo
+  step. Changing only a precision, or the angles, does not.
+- **Linetypes and pattern files** still go by MEASUREMENT, as in AutoCAD: it
+  says which file they come from, not how long a unit is.
+- The question, and what may be answered, are the ones of ADR 0072; its note
+  now says that hatches go by the answer too.
+
+**Delivery 2, the Units button.**
+
+- **It is always in the status bar**, in the Model tab and on a sheet, between
+  PAPER / MODEL and the viewport's lock and scale. It shows the unit all goes
+  by: what was said, or else the drawing's.
+- **Its list** has millimetres, centimetres, metres, feet and inches, and the
+  drawing's own when it is another; each with a usual scale as it is written
+  in it, 1:100 or 1/4" = 1'-0". Choosing one sets INSUNITS and drops what had
+  been said, in one undo step named UNITS. Nothing drawn changes size.
+- **When what was said is not what the drawing declares**, the list says in
+  which unit blocks are inserted.
+- **Choose by the Size of the Model** opens the question of ADR 0072 (P3) from
+  the model too. Its answer leaves INSUNITS as it is. An answer that is what
+  the drawing declares is kept as well, and a sheet asks no more.
+- It is no part of the block editor, whose units are the block's, and waits
+  while a command runs.
+- What changes with the unit when there are annotations made is delivery 8.
+  Until then a viewport keeps what it shows, and says its scale in the new
+  unit.
+- **Checked in ProgeCAD 2026** (26.0.12.5, 2026-12-27): drawings changed here to
+  centimetres, metres, inches, feet and yards, in DWG and one in DXF, and one of
+  Autodesk's samples changed to centimetres. Each opens with its new INSUNITS,
+  no error in AUDIT and its extents as they were; a piece of 1,000 mm inserted
+  there comes in at its size (0.1, 0.001, 0.0394, 0.00328 and 0.00109). Saved
+  by ProgeCAD and read again here, each keeps its unit, and so does the one
+  whose unit was only said.
+- **Start-up** takes what it took on the development machine: 1.00 times, by the
+  best of twelve starts each. The reference machine is still to measure it.
+
+**Delivery 3, the list of scales.**
+
+- `scale_list` in the document crate reads and writes `ACAD_SCALELIST`. The
+  drawing's unit configures it: `ScaleList` says how much paper a unit is
+  (`measure`) and, for each scale, its name, its two numbers, what it really
+  is and who uses it. Every menu of scales takes them from there.
+- **The metric list has 28:** the 17 of ProgeCAD, the seven of D2, and 1:750,
+  1:2000, 1:2500 and 1:5000, which layouts had since ADR 0072 for site plans.
+  The imperial one has 22. A viewport that takes a scale by itself still
+  chooses among those of a plan, never 1:16.
+- **Reading changes nothing.** A drawing gets its list written when a viewport
+  is given a scale or placed at one, when the list is edited, or when its unit
+  changes after that; always in the undo step of what caused it. A zoom inside
+  a viewport adds none; a scale typed does, as D2 says.
+- **A list configured for another unit** is known by its names: "1:50" kept as
+  1 = 50 in a drawing in metres is 1:50. So is "1-50", as many write it. Unused,
+  it is shown, and next written, for the drawing's own unit.
+- **A list in use is kept as it came.** When annotations were sized with
+  another measure, all the list goes on with theirs, the scales added later
+  too, and the dialog says so. What is counted are the looks of objects that
+  are still there: an erased one may leave its own behind.
+- **Ours to remember,** in the record of ADR 0072: with what measure the list
+  was written, and whether the user took a usual scale away, for then it does
+  not come back by itself.
+- **SCALELISTEDIT** opens the dialog, from the Format menu, the Manage tab,
+  and the end of a viewport's menu of scales, beside Drawing Units. The name
+  fills in both numbers, and a line says what they make, in orange with the
+  right ones when it is not what the name says. A scale in use is neither
+  changed nor removed. Its **Help** is a table that is only read, with the
+  drawing's unit standing out; a family of units more is one entry more.
+  **-SCALELISTEDIT** asks the same at the command line, in one undo step.
+- **Saving checks it:** a scale lost or changed on the way to the file refuses
+  the save, as anything else the drawing keeps.
+- **Checked in ProgeCAD 2026** (26.0.12.5, 2026-12-28): plans made here in
+  centimetres, metres (DWG and DXF) and inches, and a real drawing whose list is
+  used with another measure. In centimetres 1:10 is 10 = 10 there, 100 units
+  measure 100 mm on the sheet through a viewport at 1:10, and an annotative text
+  of 2.5 mm is 2.5 cm tall in the model; in metres 1:10 is 1000 = 10 and 100
+  units measure 10,000 mm. In inches 100 units measure 2.083 inches at 1/4" =
+  1'-0". AUDIT finds nothing in the plans, and in the real drawing only what it
+  finds in the original. Saved by ProgeCAD and read again here, every scale has
+  its name and both numbers, and every viewport its scale.
+- **Reading a list** takes at most 0.33 ms in the 24 real drawings tried.
+  Start-up takes what it took on the development machine: 1.00 times, by the
+  best of twelve starts each. The reference machine is still to measure it.
+
+### Seeing the scales (delivery 4)
+
+- **Each in a file of its own** (maintainer, 2026-12-28): `annotation.rs` in the
+  document, the core and the bindings, `annotation_scales.py` in the
+  application and in its commands, `annotation_scale_button.py` in the
+  interface. The rest only calls them.
+- **What is seen is asked once, by where one looks from.** The Model tab and
+  each viewport have a sight: the layers, the annotation scale and the
+  linetypes'. Drawing, picking and snapping go by it, so what is hidden is
+  neither picked nor snapped to.
+- **An object at another scale** is the object with the place, the size and the
+  rotation its look says: texts, paragraphs, attributes, blocks, dimensions (by
+  the block each scale has drawn for it), hatches, leaders, multileaders and
+  tolerances. Its own data are those of the look marked as its own. A look the
+  engine does not read leaves the object as it is.
+- **In the model,** those without the current scale are at the nearest of
+  theirs, at 35% of their opacity, also with transparency not shown.
+  `ANNOALLVISIBLE` at 0 hides them.
+- **CANNOSCALE** takes a name of the list or `1:35`, and is written where both
+  programs read it: the header and the drawing's variables. What rules is its
+  value, not its name: when the unit changes, the name follows and nothing
+  changes size. A scale the list lacks is added to it in the file saved, for
+  another program would not find it. None of the three variables is an undo
+  step, and undoing an edit does not take them back; changing one does make the
+  drawing one to be saved.
+- **MSLTSCALE**, 1 unless the drawing says otherwise, as in AutoCAD.
+- **One place sets a viewport's scale** (D11): VPSCALE, the ribbon, Properties
+  and a new viewport pass by it, and its annotations take the scale. A zoom and
+  SCALE do not. A sheet copied, or brought from another drawing, keeps those of
+  its viewports. One that no program gave a scale takes the one it shows.
+- **When the two differ,** the status bar says both, `1:75 · Annotations at
+  1:50`, and so does its list; choosing any scale makes them one. They are
+  compared by their numbers too, as a drawing in metres that declares
+  millimetres has both right.
+- **Moving and copying** already carry every scale of an object with it (D6);
+  otherwise it would come apart at the others. Mirroring, turning and scaling
+  too: they are the same operation.
+- **The status bar** has the scale, whose list has those of the drawing, those
+  its annotations have in bold, and the switch for all or only its own. They are
+  there in the Model tab only.
+- **Saving checks it:** the three variables are compared with what was written.
+- **Checked** with four real drawings that bring annotative objects, up to 153
+  in one: the model and each of their 12 sheets, on the CPU and the GPU. They
+  draw the same, but for single pale pixels at the edge of the cells of a table,
+  which were there before and are no annotation's.
+- **Measured** on the development machine against the version before it, by the
+  best of twelve, in two of them: opening takes 1.01 to 1.04 times as long, the model's scene
+  1.00 to 1.05, a sheet's 1.00 to 1.06 and picking 0.99. What the status bar
+  asks takes 0.1 ms. The reference machine is still to measure it.
+- **Not checked yet:** these drawings beside ProgeCAD's own picture of them, and
+  one saved here opened there. It is done with delivery 9 at the latest.
+
 ## Sources
 
 Autodesk's help, read on 2026-12-27: "Using Annotative Objects and Annotation

@@ -13,6 +13,7 @@ from ui_fakes import QuietUi
 
 from arqstudiocad import pattern_library
 from arqstudiocad.commands.hatch import parse_color, typed_color
+from arqstudiocad.commands.hatch_making import filled_size
 from arqstudiocad.core import CadColor, CadDocument
 from arqstudiocad.events import CommandFinished
 from arqstudiocad.hatch_patterns import HatchPattern, PatternLine, bundled_patterns
@@ -347,6 +348,34 @@ def test_the_scale_offered_is_a_round_one_that_fits() -> None:
     settings.kind = "solid"
     assert fitting_scale(settings, room, document) is None
     assert fitting_scale(HatchSettings(pattern=SYMBOL), [], document) is None
+
+
+def test_what_a_unit_is_was_said_once_for_the_hatches_too() -> None:
+    # A room of 4 x 3 metres, in a drawing that declares millimetres.
+    _h, document = drawing()
+    document.set_units(document.units.replace(insertion_units=4))
+    room, _changes = document.add_polyline(
+        [((0, 0), 0), ((4, 0), 0), ((4, 3), 0), ((0, 3), 0)], True
+    )
+    areas = document.hatch_areas_of([room], "normal", True, 0.0)[0]
+    assert starting_scale(document, real=True) == 1.0
+    size, unit = filled_size(document, areas)
+    assert size == pytest.approx(12e-6) and unit == "m²"
+    # Said where a sheet's scale asked it (ADR 0072 P3): the tiles come out
+    # the size they are, the area is right, and so are the scales.
+    document.set_scale_unit(6)
+    assert starting_scale(document, real=True) == 0.001
+    size, unit = filled_size(document, areas)
+    assert size == pytest.approx(12.0) and unit == "m²"
+    assert document.model_unit == document.millimetres_per_unit() == 1000.0
+    # Its blocks are still inserted as it declares.
+    assert document.units.insertion_units == 4
+    # Choosing its units replaces what was said, in one step with them.
+    document.set_units(document.units.replace(insertion_units=5))
+    assert (document.scale_unit, document.model_unit) == (None, 10.0)
+    assert starting_scale(document, real=True) == 0.1
+    document.undo()
+    assert (document.scale_unit, document.model_unit) == (6, 1000.0)
 
 
 def test_a_pattern_starts_at_the_drawing_s_scale() -> None:

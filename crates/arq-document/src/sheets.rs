@@ -357,7 +357,7 @@ impl Document {
         let objects: Vec<EntityType> = source.entities_in(Space::Layout(id)).cloned().collect();
         let (moved, left_out) = self.bring_objects(source, objects, owner)?;
         let layers = self.same_layers(source);
-        for to in moved.values() {
+        for (from, to) in &moved {
             let Some(EntityType::Viewport(v)) = self.cad().get_entity(*to) else {
                 continue;
             };
@@ -381,6 +381,7 @@ impl Document {
                 }
             }
             self.enlist_viewport(to.value(), made);
+            self.bring_annotation_scale(source, from.value(), to.value());
         }
         Ok(Brought { id: made, left_out })
     }

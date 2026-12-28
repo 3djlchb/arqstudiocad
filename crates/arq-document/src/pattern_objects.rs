@@ -98,13 +98,6 @@ impl Document {
         }
         Ok(chords)
     }
-
-    /// How many millimetres a unit of the drawing is: by its insertion units
-    /// (INSUNITS); without any, 1 in a metric drawing and 25.4 in another.
-    pub fn millimetres_per_unit(&self) -> f64 {
-        let header = &self.cad().header;
-        1000.0 * crate::light_glyph::metres_per_unit(header.insertion_units, header.measurement)
-    }
 }
 
 /// `curve` as chords, a whole turn in `pieces`.
