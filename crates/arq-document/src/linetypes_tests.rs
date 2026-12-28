@@ -172,7 +172,7 @@ fn a_drawing_is_imperial_only_in_imperial_units() {
         doc.cad_mut().header.insertion_units = units;
         doc.is_imperial()
     };
-    for units in [1, 2, 3, 8, 9, 10, 21] {
+    for units in [1, 2, 3, 8, 9, 10, 21, 22, 23, 24] {
         assert!(imperial(0, units), "INSUNITS {units}");
     }
     // Without units, as a new drawing here; in metric units; or metric.

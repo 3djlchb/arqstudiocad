@@ -1,8 +1,8 @@
 """What a unit of the model is, asked once when the scales of a layout need it
 and the drawing does not say it, or says what cannot be (ADR 0072 D5, P3):
-each choice with how large the model would be. What is said is kept for the
-scales alone; the drawing's own units are not touched, though they may be
-corrected from here."""
+each choice with how large the model would be. What is said is kept for
+all that measures paper or a real thing (ADR 0073 D10); the drawing's own
+units are not touched, though they may be corrected from here."""
 
 import math
 from typing import Literal
@@ -67,7 +67,11 @@ class ScaleUnitDialog(QDialog):
         grid.setColumnStretch(1, 1)
         layout.addLayout(grid)
         note = QLabel(
-            tr("It is kept with the drawing, for its layouts only: its units do not change."), self
+            tr(
+                "It is kept with the drawing, for its scales, hatches and new layouts: "
+                "its units do not change."
+            ),
+            self,
         )
         note.setWordWrap(True)
         layout.addWidget(note)

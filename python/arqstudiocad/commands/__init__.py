@@ -635,8 +635,8 @@ class UiServices(Protocol):
         ...
 
     def ask_scale_unit(self, document: CadDocument) -> int | Literal["units"] | None:
-        """What a unit of the model is, for the scales of its layouts alone
-        (ADR 0072 D5), as INSUNITS numbers it; ``"units"`` to correct the
+        """What a unit of the model is, for its scales, hatches and new
+        layouts (ADR 0073 D10), as INSUNITS numbers it; ``"units"`` to correct the
         drawing's units instead; None without an answer."""
         ...
 

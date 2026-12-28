@@ -1736,16 +1736,16 @@ impl CadDocument {
         })
     }
 
-    /// How many millimeters a model unit is, for the scales: as the user
-    /// said (`set_scale_unit`), or as the drawing's units say; None when
-    /// neither does.
+    /// How many millimeters a model unit is: as the user said
+    /// (`set_scale_unit`), or as the drawing's units say; None when neither
+    /// does.
     #[getter]
     fn model_unit(&self) -> PyResult<Option<f64>> {
         self.read(|cad| cad.document().model_unit())
     }
 
-    /// What the user said a model unit is, for the scales alone, as INSUNITS
-    /// numbers it; None when nobody did.
+    /// What the user said a model unit is, as INSUNITS numbers it, for all
+    /// that measures paper or a real thing; None when nobody did.
     #[getter]
     fn scale_unit(&self) -> PyResult<Option<i16>> {
         self.read(|cad| cad.document().scale_unit())
@@ -1758,9 +1758,11 @@ impl CadDocument {
         self.read(|cad| cad.document().model_bounds().map(CadBounds2))
     }
 
-    /// Keeps in the drawing what a model unit is for the scales alone, as
-    /// INSUNITS numbers it: 1 inches, 2 feet, 4 millimeters, 5 centimeters
-    /// or 6 meters; None has INSUNITS say it. One undo step.
+    /// Keeps in the drawing what a model unit is, as INSUNITS numbers it: 1
+    /// inches, 2 feet, 4 millimeters, 5 centimeters or 6 meters; None has
+    /// INSUNITS say it. Scales, new sheets, hatches and patterns go by it,
+    /// and a block inserted by INSUNITS still; `set_units` with other
+    /// insertion units replaces it. One undo step.
     fn set_scale_unit(&self, unit: Option<i16>) -> PyResult<CadChangeSet> {
         self.change(|cad| cad.set_scale_unit(unit))
     }
@@ -2941,8 +2943,8 @@ impl CadDocument {
         })
     }
 
-    /// How many millimetres a unit of the drawing is (INSUNITS); without
-    /// any, 1 in a metric drawing and 25.4 in another.
+    /// How many millimetres a unit of the drawing is (`model_unit`); when
+    /// nobody says it, 1 in a metric drawing and 25.4 in another.
     fn millimetres_per_unit(&self) -> PyResult<f64> {
         self.read(|cad| cad.document().millimetres_per_unit())
     }

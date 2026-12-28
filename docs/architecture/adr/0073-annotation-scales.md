@@ -324,6 +324,28 @@ room for them.
 | E8 | And when the units change with annotations made? | Show which scales change, and ask whether to adjust the annotations or leave their size | Adjust them always, without asking |
 | E9 | What comes first? | Finishing the units, then seeing the drawings that have scales as they are, then making and editing | Making new ones first |
 
+## How it works
+
+What each delivery settled as it was made.
+
+**Delivery 1, one answer to how long a unit is.**
+
+- `unit_length` in the document crate is the one place. `model_unit` says it
+  when it is known: what the user said when asked, or else INSUNITS.
+  `millimetres_per_unit` is the same for what cannot wait to be told: when
+  nobody says it, 1 in a metric drawing and 25.4 in another. Scales and
+  viewports ask the first; hatches, patterns and the glyphs of lights, the
+  second. It took the place of three, of which two did not know what the user
+  had said.
+- **Every unit of INSUNITS**, 1 to 24: the US survey inch, yard and mile were
+  missing, and a drawing in them had no scales.
+- **Choosing other insertion units** drops what was said, in the same undo
+  step. Changing only a precision, or the angles, does not.
+- **Linetypes and pattern files** still go by MEASUREMENT, as in AutoCAD: it
+  says which file they come from, not how long a unit is.
+- The question, and what may be answered, are the ones of ADR 0072 until
+  delivery 2; its note now says that hatches go by the answer too.
+
 ## Sources
 
 Autodesk's help, read on 2026-12-27: "Using Annotative Objects and Annotation

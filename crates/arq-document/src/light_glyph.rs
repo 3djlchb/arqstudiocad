@@ -144,40 +144,9 @@ fn level(axis: Vector3) -> bool {
     axis.x.hypot(axis.y) < 1e-9
 }
 
-/// The glyph's size in drawing units: [`GLYPH_METRES`] in the drawing's.
-pub(crate) fn glyph_size(insunits: i16, measurement: i16) -> f64 {
-    GLYPH_METRES / metres_per_unit(insunits, measurement)
-}
-
-/// How many metres a drawing unit is: the units INSUNITS names; in a drawing
-/// without units, millimetres when it is metric (MEASUREMENT 1), inches when
-/// it is not.
-pub(crate) fn metres_per_unit(insunits: i16, measurement: i16) -> f64 {
-    match insunits {
-        1 => 0.0254,
-        2 => 0.3048,
-        3 => 1609.344,
-        4 => 0.001,
-        5 => 0.01,
-        6 => 1.0,
-        7 => 1000.0,
-        8 => 2.54e-8,
-        9 => 2.54e-5,
-        10 => 0.9144,
-        11 => 1e-10,
-        12 => 1e-9,
-        13 => 1e-6,
-        14 => 0.1,
-        15 => 10.0,
-        16 => 100.0,
-        17 => 1e9,
-        18 => 1.495_978_707e11,
-        19 => 9.460_730_472_580_8e15,
-        20 => 3.085_677_581_491_367e16,
-        21 => 1200.0 / 3937.0,
-        _ if measurement == 1 => 0.001,
-        _ => 0.0254,
-    }
+/// The glyph's size in units of `millimetres` each.
+pub(crate) fn glyph_size(millimetres: f64) -> f64 {
+    GLYPH_METRES * 1000.0 / millimetres
 }
 
 /// Three circles of the sphere of `radius` around `at`, one on each

@@ -1039,6 +1039,16 @@ fn the_unit_of_the_scales_is_undone() {
     assert_eq!(cad.document().scale_unit(), None);
     cad.redo().unwrap();
     assert_eq!(cad.document().scale_unit(), Some(6));
+    // Choosing the units replaces it, in the same step: undone, it is back.
+    let mut units = cad.document().units();
+    units.insertion_units = 5;
+    cad.set_units(units).unwrap();
+    assert_eq!(cad.document().model_unit(), Some(10.0));
+    cad.undo().unwrap();
+    assert_eq!(cad.document().scale_unit(), Some(6));
+    assert_eq!(cad.document().model_unit(), Some(1000.0));
+    cad.redo().unwrap();
+    assert_eq!(cad.document().model_unit(), Some(10.0));
 }
 
 fn layout_names(cad: &CadDocument) -> Vec<String> {

@@ -11,7 +11,7 @@ use crate::units_text::parse_feet_inches;
 
 /// The key of our record in the drawing's root dictionary.
 const RECORD: &str = "ARQSTUDIOCAD_LAYOUTS";
-/// What it keeps: what a model unit is, for the scales alone.
+/// What it keeps: what a model unit is, as the user said it.
 const UNIT: &str = "scale_unit";
 /// The units it may be, as INSUNITS says them: inches, feet, millimetres,
 /// centimetres and metres.
@@ -59,19 +59,7 @@ pub struct UsualScale {
 }
 
 impl Document {
-    /// How many millimetres a model unit is, for the scales: what the user
-    /// said when asked, or what INSUNITS says; `None` when neither does.
-    pub fn model_unit(&self) -> Option<f64> {
-        let units = match self.scale_unit() {
-            Some(said) => said,
-            None => self.units().insertion_units,
-        };
-        (units != 0).then(|| {
-            crate::light_glyph::metres_per_unit(units, self.cad().header.measurement) * 1000.0
-        })
-    }
-
-    /// What a model unit is for the scales alone, as INSUNITS says units,
+    /// What the user said a model unit is (`model_unit`), as INSUNITS says units,
     /// when the user was asked; INSUNITS itself says otherwise, or nothing.
     pub fn scale_unit(&self) -> Option<i16> {
         let (_, pairs) = read_pairs(self.layouts_record()?.1)?;
@@ -79,7 +67,7 @@ impl Document {
         kept.parse().ok().filter(|unit| UNITS.contains(unit))
     }
 
-    /// Keeps in the drawing what a model unit is for the scales alone, or
+    /// Keeps in the drawing what a model unit is, whatever INSUNITS says, or
     /// that INSUNITS says it (`None`). An edit; refused for any unit but
     /// inches, feet, millimetres, centimetres and metres.
     pub fn set_scale_unit(&mut self, unit: Option<i16>) -> DocumentResult<()> {
@@ -195,15 +183,6 @@ impl Document {
             if said < 1.0 { said.recip() } else { said }
         };
         (reduction.is_finite() && reduction > 0.0).then_some(reduction)
-    }
-
-    /// Whether its scales are said, and its new sheets measured, in inches.
-    pub(crate) fn imperial(&self) -> bool {
-        let units = self.scale_unit().unwrap_or(self.units().insertion_units);
-        match units {
-            0 => self.cad().header.measurement == 0,
-            units => matches!(units, 1 | 2),
-        }
     }
 
     /// Our record of the layouts, when the drawing has it.

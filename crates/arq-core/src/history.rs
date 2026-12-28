@@ -457,8 +457,8 @@ impl CadDocument {
         Ok(summary)
     }
 
-    /// Keeps in the drawing what a model unit is for the scales of its
-    /// viewports (`Document::set_scale_unit`): one undo step.
+    /// Keeps in the drawing what a model unit is, whatever INSUNITS says
+    /// (`Document::set_scale_unit`): one undo step.
     pub fn set_scale_unit(&mut self, unit: Option<i16>) -> CadResult<ChangeSet> {
         let ((), summary) = self.transact("MVIEW", |doc| Ok(doc.set_scale_unit(unit)?))?;
         Ok(summary)
