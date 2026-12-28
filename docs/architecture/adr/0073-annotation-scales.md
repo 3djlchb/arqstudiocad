@@ -473,6 +473,72 @@ What each delivery settled as it was made.
 - **Not checked yet:** these drawings beside ProgeCAD's own picture of them, and
   one saved here opened there. It is done with delivery 9 at the latest.
 
+### An object's scales (delivery 5)
+
+- **Each in a file of its own,** as the scales seen: `object_scales.rs` in the
+  document, the core and the bindings; `object_scales.py` in the application
+  and in its commands; `object_scales_dialog.py` and
+  `annotative_properties.py` in the interface.
+- **A scale given** starts as the nearest one the object has: in its place, and
+  as high on the paper. The widths of a paragraph, the pattern of a hatch and
+  the size of a block go with the scale. So do the attributes of a block, about
+  its insertion point. A dimension is drawn again at its new size, with a block
+  of its own for that scale.
+- **What is not given one yet** is said, with how many they are: leaders,
+  multileaders, tolerances, constraints and the dimensions the program does not
+  draw yet (ADR 0059): ordinate and oblique ones among them. Taking one away
+  works in all.
+- **A scale taken away** may be the one the object's own data are at. Then it
+  takes those of the nearest one left, as AutoCAD's files have it. The last
+  scale stays, and so does the only one that can be read.
+- **A scale is known by how large it really is,** not by its name. A real
+  drawing in metres has a `1:1` saved as 1 = 1 among others saved as 1000 = n:
+  an object that has it is as large as at 1:1000.
+- **OBJECTSCALE** opens the dialog. The scales all have are checked and those
+  only some have carry a dash, which stay so while they are not touched. OK is
+  off while an object would be left without any. **-OBJECTSCALE** asks the same
+  at the command line, for scripts too. **AIOBJECTSCALEADD** and
+  **AIOBJECTSCALEREMOVE** give and take the current one: the model's, or that
+  of the viewport entered. On the paper of a sheet there is none, and it says
+  so. All of them act on what is selected, or ask for it, and are one undo step
+  under the name OBJECTSCALE.
+- **Properties** has the group Annotative for texts, and for anything that is
+  annotative. Texts, one line or several, can be made annotative and no longer
+  so. Made so, a text looks as it did, and its height on the paper is the one
+  that gives at the current scale. No longer so, it stays as it was seen. When
+  the unit of the model is not known it is asked, in the same undo step.
+  Dimensions, hatches and blocks are made annotative in their own milestones.
+- **The two heights,** on the paper and in the model, are the same thing said
+  twice: changing one changes the other, and the size at every scale. When the
+  object lacks the current scale, the second is that of the nearest one, and
+  the group says so.
+- **Where it is:** the group Annotation Scaling at the end of the Annotate tab,
+  and Modify › Annotative Object Scale. Synchronize Positions comes with
+  delivery 6.
+- **Checked** with local copies of four real drawings, up to 88 annotative
+  objects in one. Each scale was taken from each object and given back, and
+  what it draws was compared with what AutoCAD had made for that scale: blocks
+  and paragraphs are the same. Of the dimensions, 28 of 36 at 1:50 and 27 of 36
+  at 1:100 take the same room; the rest are short ones, whose text does not fit
+  between the extension lines. AutoCAD lifts it with a leader (DIMTMOVE 1) and
+  the program's own generator puts it beside the arrow (ADR 0059). That
+  generator does not draw extension lines of a fixed length (DIMFXLON) either.
+  Saved as DWG and opened again, every object has the scales and the heights it
+  had.
+- **Measured** on the development machine with 5000 texts: making them annotative
+  takes 60 ms, giving them a scale or taking one away 130 ms, and what
+  Properties asks 10 ms, or 1 ms when none is annotative. Moving them takes
+  160 ms.
+- **Checked in ProgeCAD 2026** with files saved here: a drawing made here, as DWG
+  and as DXF, and the real one with 88 annotative objects, as DWG. Its audit
+  finds nothing new in them. Every object has the scales given here, at the
+  sizes the program draws. ProgeCAD's own command gave one more scale to a text
+  made annotative here. The DWG files saved again by ProgeCAD and opened here
+  had lost no scale. The width ProgeCAD tells for a paragraph is its frame's,
+  not its text's, at any scale but the object's own; it does the same with those
+  saved by AutoCAD.
+- **Not checked yet:** the reference machine.
+
 ## Sources
 
 Autodesk's help, read on 2026-12-27: "Using Annotative Objects and Annotation

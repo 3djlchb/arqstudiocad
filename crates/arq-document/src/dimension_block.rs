@@ -211,23 +211,44 @@ pub(crate) fn fitted(
 /// generator does not make this dimension.
 pub(crate) fn generate(cad: &CadDocument, dim: &Dimension, layer: &str) -> Option<Vec<EntityType>> {
     let base = dim.base();
-    let n = base.normal;
-    if n.x.abs() > 1e-9 || n.y.abs() > 1e-9 || n.z <= 0.0 {
-        return None;
-    }
     // Annotative dimensions scale with the annotation scale (milestone
     // 04.14): not made yet.
-    if base
-        .common
-        .extended_data
-        .get_record("AcadAnnotative")
-        .is_some()
+    if !in_plan(dim)
+        || base
+            .common
+            .extended_data
+            .get_record("AcadAnnotative")
+            .is_some()
     {
         return None;
     }
     let style =
         DimensionStyle::resolve(cad, &base.style_name, overrides(&base.common.extended_data));
     generate_with(cad, dim, layer, &style)
+}
+
+/// What annotative `dim` draws at a scale, `size` units of the drawing for
+/// one of the paper (ADR 0073 D6): with its style's sizes on the paper.
+pub(crate) fn generate_at(
+    cad: &CadDocument,
+    dim: &Dimension,
+    layer: &str,
+    size: f64,
+) -> Option<Vec<EntityType>> {
+    if !in_plan(dim) {
+        return None;
+    }
+    let base = dim.base();
+    let own = overrides(&base.common.extended_data);
+    let mut style = DimensionStyle::resolve(cad, &base.style_name, own);
+    style.scale = size;
+    generate_with(cad, dim, layer, &style)
+}
+
+/// Whether `dim` is seen from above.
+fn in_plan(dim: &Dimension) -> bool {
+    let n = dim.base().normal;
+    n.x.abs() <= 1e-9 && n.y.abs() <= 1e-9 && n.z > 0.0
 }
 
 /// [`generate`] with `style` instead of the one `dim` names: a style's

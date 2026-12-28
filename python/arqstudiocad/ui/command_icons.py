@@ -162,6 +162,10 @@ _OTHER_ICONS = {
     # Manage: Drawing and Interface.
     "UNITS": ("icons_manage", "units"),
     "SCALELISTEDIT": ("icons_manage", "scale-list"),
+    # Annotate: Annotation Scaling (ADR 0073 D6).
+    "AIOBJECTSCALEADD": ("icons_annotate", "object-scale-add"),
+    "AIOBJECTSCALEREMOVE": ("icons_annotate", "object-scale-remove"),
+    "OBJECTSCALE": ("icons_annotate", "object-scales"),
     "RIBBONTABS": ("icons_manage", "ribbon-tab-order"),
     # Interface Settings (ADR 0055) and its pages' commands, their own
     # drawings (maintainer, 2026-12-14, proposal A of each).

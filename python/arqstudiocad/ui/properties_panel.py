@@ -2,12 +2,12 @@
 references of one block selected, its Block data group shows and edits
 the block definition's budget data (ADR 0027 step 5); with dimensions,
 their style, text and main overrides (ADR 0059 D5); with hatches, what
-fills them (ADR 0070 D5)."""
+fills them (ADR 0070 D5); with annotations, their scales (ADR 0073 D6)."""
 
 import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QDockWidget, QMessageBox, QWidget
@@ -34,6 +34,13 @@ from arqstudiocad.events import CommandMessage, DocumentChanged, Event, Selectio
 from arqstudiocad.i18n import tr
 from arqstudiocad.session import Session
 from arqstudiocad.ui import text_dialog
+from arqstudiocad.ui.annotative_properties import (
+    SCALES,
+    annotation_scales_of,
+    annotative_section,
+    edit_annotative,
+    set_text_height,
+)
 from arqstudiocad.ui.color_picker import (
     ColorPickerDialog,
     color_name,
@@ -149,11 +156,13 @@ def selection_properties(
     currency: str | None = None,
     spline_point: int = 0,
     patterns: "Callable[[], list[tuple[str, HatchPattern]]]" = lambda: [],
+    scaled: bool = True,
 ) -> tuple[str, list[Section]]:
     """Builds editable properties for the selected entities; ``currency``
     is the one a block's new cost will use, as chosen before it is typed;
     ``spline_point`` the fit point or vertex of one spline shown;
-    ``patterns``, those a hatch can have, each with its group."""
+    ``patterns``, those a hatch can have, each with its group; ``scaled``
+    is whether annotations have scales there, not so in the block editor."""
     if len(entity_ids) > 1 and document.front_layout is not None:
         # A viewport clipped to an object is one thing with it (ADR 0072 D4).
         chosen = set(entity_ids)
@@ -263,9 +272,15 @@ def selection_properties(
     block = selected_block(document, entities)
     if block is not None:
         sections.append(block_data_section(document, block, currency))
+    held = annotation_scales_of(document, entities) if scaled else None
     texts = [entity.text for entity in entities]
     if all(text is not None for text in texts):
-        sections.append(_text_section([text for text in texts if text is not None], document.units))
+        # The height of annotative ones is said with their scales.
+        plain = held is None or len(held.annotative) < count
+        known = [text for text in texts if text is not None]
+        sections.append(_text_section(known, document.units, height=plain))
+    if held is not None:
+        sections.append(annotative_section(document, held, entities))
     geometries = [entity.geometry for entity in entities]
     geometry_type = type(geometries[0])
     if (
@@ -536,9 +551,9 @@ def _geometry_section(
     return Section("geometry", tr("Geometry"), rows)
 
 
-def _text_section(texts: Sequence[CadText], units: CadUnits) -> Section:
-    """Content, height and rotation, editable where the core allows it
-    (ADR 0022); the rest is shown."""
+def _text_section(texts: Sequence[CadText], units: CadUnits, height: bool = True) -> Section:
+    """Content, ``height`` when it goes here and rotation, editable where
+    the core allows it (ADR 0022); the rest is shown."""
     sizes = all(text.sizes_editable for text in texts)
     content = _common([text.content for text in texts])
     editable = all(text.content_editable for text in texts)
@@ -553,11 +568,17 @@ def _text_section(texts: Sequence[CadText], units: CadUnits) -> Section:
             editable=editable and not multiline,
             dialog=editable and multiline,
         ),
-        Property(
-            "text.height",
-            tr("Height"),
-            _length_text(units, _common([text.height for text in texts])),
-            editable=sizes,
+        *(
+            [
+                Property(
+                    "text.height",
+                    tr("Height"),
+                    _length_text(units, _common([text.height for text in texts])),
+                    editable=sizes,
+                )
+            ]
+            if height
+            else []
         ),
         Property(
             "text.rotation",
@@ -945,6 +966,15 @@ class PropertiesPanel(QDockWidget):
         self.manage: Callable[[], Filling | None] = lambda: None
         #: Gives the viewports selected a scale, 50 for 1:50.
         self.scale_to: Callable[[float], None] = lambda reduction: None
+        #: Opens the list of the scales of what is selected (OBJECTSCALE).
+        self.open_scales: Callable[[], object] = lambda: None
+        #: Asks what a unit of the model is (``UiServices.ask_scale_unit``):
+        #: a scale needs it.
+        self.ask_unit: Callable[[CadDocument], int | Literal["units"] | None] = lambda document: (
+            None
+        )
+        #: Opens Units, when that is the answer.
+        self.open_units: Callable[[], object] = lambda: None
         self.retranslate()
 
     def follow_cells(self, tools: TableTools) -> None:
@@ -989,7 +1019,12 @@ class PropertiesPanel(QDockWidget):
                 if selection != self._spline_for:
                     self._spline_point, self._spline_for = 0, selection
                 caption, sections = selection_properties(
-                    document, selection, currency, self._spline_point, self.patterns
+                    document,
+                    selection,
+                    currency,
+                    self._spline_point,
+                    self.patterns,
+                    self._session.block_editor_of(document) is None,
                 )
                 self.grid.show_sections(caption, sections)
             else:
@@ -1080,6 +1115,19 @@ class PropertiesPanel(QDockWidget):
                     if refused is not None:
                         self._session.bus.publish(CommandMessage(refused))
                         self.refresh()
+            elif key == SCALES:
+                self.open_scales()
+            elif key.startswith("annotative."):
+                unit = None
+                if value is True and document.model_unit is None:
+                    answer = self.ask_unit(document)
+                    if not isinstance(answer, int):
+                        if answer == "units":
+                            self.open_units()
+                        self.refresh()
+                        return
+                    unit = answer
+                edit_annotative(self._session, document, ids, key, value, unit)
             elif key.startswith("dimension."):
                 edit_dimension(self._session, document, ids, key, value)
         except (CadError, ValueError, OverflowError) as error:
@@ -1230,7 +1278,7 @@ class PropertiesPanel(QDockWidget):
         if value is None or not math.isfinite(value):
             raise ValueError(text)
         if key == "text.height":
-            self._session.edit(document, lambda doc: doc.set_text(ids, height=value))
+            set_text_height(self._session, document, ids, value)
         else:
             self._session.edit(document, lambda doc: doc.set_text(ids, rotation=value))
 

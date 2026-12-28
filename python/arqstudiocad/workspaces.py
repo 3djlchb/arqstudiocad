@@ -786,6 +786,13 @@ CAD = Discipline(
                     large=frozenset({"TABLE"}),
                     settings="TABLESTYLE",
                 ),
+                # As AutoCAD's group (ADR 0073 D6).
+                RibbonGroup(
+                    "annotation_scaling",
+                    lambda: tr("Annotation Scaling"),
+                    ("AIOBJECTSCALEADD", "AIOBJECTSCALEREMOVE", "OBJECTSCALE", "SCALELISTEDIT"),
+                    large=frozenset({"AIOBJECTSCALEADD", "AIOBJECTSCALEREMOVE"}),
+                ),
             ),
         ),
         # Measuring, creating and editing solids (maintainer, 2026-10-31):

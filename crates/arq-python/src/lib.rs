@@ -14,6 +14,7 @@
 //! | `changes` | `CadChangeSet`, `CadGroup` |
 //! | `scales` | `CadScaleList`, `CadScale` |
 //! | `annotation` | `CadAnnotations`, `CadAnnotationScale`: at which scale annotations are seen |
+//! | `object_scales` | `CadObjectScales`, `CadScalesChange`: the scales of the objects themselves |
 //! | `hatching` | hatch patterns: `.pat` files, tiles, the strokes inside a boundary |
 //! | `view` | `CadView`: the document rendered on the CPU for the viewport |
 //!
@@ -34,6 +35,7 @@ mod grid_snap;
 mod hatching;
 mod info;
 mod layouts;
+mod object_scales;
 mod scales;
 mod table_styles;
 mod text_styles;
@@ -105,6 +107,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     layouts::register(m)?;
     scales::register(m)?;
     annotation::register(m)?;
+    object_scales::register(m)?;
     grid_snap::register(m)?;
     units::register(m)?;
     text_styles::register(m)?;
