@@ -59,6 +59,9 @@
     "MATRIZ",
     "-MATRIZ"
   ],
+  "ASPLOTTED": [
+    "COMOSEIMPRIME"
+  ],
   "BCLOSE": [
     "CERRARBLOQUE"
   ],
@@ -404,6 +407,9 @@
   ],
   "STYLE": [
     "ESTILO"
+  ],
+  "STYLESMANAGER": [
+    "ADMINESTILOS"
   ],
   "SUBTRACT": [
     "DIFERENCIA"

@@ -18,6 +18,7 @@
 //! | Data a save would lose (stops it unless accepted) | [`Document::losses_in`] → [`Loss`], [`Document::save_accepting`] |
 //! | Damaged files: recovered or refused | [`Document::recovery`] → [`Recovery`], [`DocumentError::Damaged`] |
 //! | Hatch patterns: `.pat` files, and those a drawing's hatches have | [`parse_pattern_file`], [`Document::hatch_patterns`] → [`DrawingPattern`] |
+//! | Plot style tables (`.ctb`): how each index color is plotted (ADR 0074) | [`PlotStyleTable`] → [`PlotPen`] |
 //! | HATCH: the area around a point, or those some objects close, and what fills them | [`Document::area_finder`] → [`AreaFinder`], [`Document::areas_of`], [`Document::add_hatches`] → [`HatchLook`] |
 //! | HATCHEDIT: a hatch filled in another way | [`Document::hatches_among`], [`Document::change_hatch`] ([`HatchParts`]) |
 //! | HATCHEDIT: the boundary of a hatch, changed, split or made again; EXPLODE | [`Document::areas_of_hatch`], [`Document::change_hatch_area`], [`Document::separate_hatch`], [`Document::make_hatch_boundary`], [`Document::explode_hatch`] |
@@ -108,6 +109,7 @@ mod ocs;
 mod pattern_file;
 mod pattern_objects;
 mod pick;
+mod plot_styles;
 mod point_style;
 mod producer;
 mod purge;
@@ -233,6 +235,7 @@ pub use pattern_file::{
     pattern_file_text,
 };
 pub use pick::{TrackCurve, pick_among, select_among};
+pub use plot_styles::{PlotPen, PlotStyleProblem, PlotStyleTable};
 pub use point_style::{DEFAULT_VIEW_FRACTION, Figure, Marker, MarkerSize, figure};
 pub use producer::{Producer, set_writer};
 pub use reading::Recovery;

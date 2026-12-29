@@ -23,6 +23,7 @@ use arq_core::{
 use arq_geometry::{Bounds2, Line, Point2};
 
 use crate::linetype::ComplexGlyph;
+use crate::pens::{Pens, Plotted};
 use crate::shade::{EntityFaces, FaceDrawings, Shade};
 use crate::view::Projection;
 use crate::{View, VisualStyle};
@@ -67,6 +68,9 @@ pub(crate) struct EntryStyle {
     pub(crate) complex_glyphs: Vec<Arc<ComplexGlyph>>,
     /// The lineweight it is drawn with (ADR 0047 D2).
     pub(crate) lineweight: Lineweight,
+    /// The lineweight of its own, when a plot style table gives it that one
+    /// (ADR 0074).
+    pub(crate) unplotted: Option<Lineweight>,
     /// The transparency it is drawn with (ADR 0048 D2).
     pub(crate) transparency: Transparency,
     /// Whether some of the entity's items are drawn otherwise than this
@@ -85,6 +89,7 @@ impl EntryStyle {
             scale: 1.0,
             complex_glyphs: Vec::new(),
             lineweight: Lineweight::Default,
+            unplotted: None,
             transparency: Transparency::OPAQUE,
             items_vary: false,
         })
@@ -121,6 +126,8 @@ pub struct Scene {
     /// The space it shows and how its layers look (ADR 0072): model
     /// space, but on a sheet.
     sight: Sight,
+    /// The plot style table of `sight`, as it is drawn.
+    pens: Option<Arc<Pens>>,
 }
 
 /// What a shaded scene keeps.
@@ -178,6 +185,9 @@ impl Scene {
     pub fn build_seen(doc: &Document, view: View, style: VisualStyle, sight: Sight) -> Self {
         let shaded = style.shaded();
         let mut styles = LineStyles::new(doc, &sight);
+        let pens = sight.plot_styles.as_ref().map(|t| Arc::new(Pens::new(t)));
+        let global_scale = doc.global_linetype_scale() * sight.linetypes;
+        let mut plotted = Plotted::default();
         let turn = view.plan_turn().filter(|_| !shaded);
         let mut space = turn.is_none().then(SpaceDrawings::new);
         let mut faces = FaceDrawings::new();
@@ -229,7 +239,7 @@ impl Scene {
         let mut scene = Self {
             entries: drawn
                 .into_iter()
-                .map(|(id, own, items)| {
+                .map(|(id, own, mut items)| {
                     // Alike but for its id: the same layer, linetype, scale,
                     // lineweight and transparency.
                     let alike = |a: &EntityStyle<'_>, b: &EntityStyle<'_>| {
@@ -248,6 +258,10 @@ impl Scene {
                             style
                         }
                     };
+                    let style = match &pens {
+                        Some(pens) => plotted.apply(pens, &mut items, style, global_scale),
+                        None => style,
+                    };
                     entry(id, items, style)
                 })
                 .collect(),
@@ -258,7 +272,7 @@ impl Scene {
                 .into_iter()
                 .map(|definition| (definition.name.to_uppercase(), definition.pattern))
                 .collect(),
-            global_scale: doc.global_linetype_scale() * sight.linetypes,
+            global_scale,
             view,
             revision: next_revision(),
             translucent: false,
@@ -270,6 +284,7 @@ impl Scene {
             }),
             style,
             sight,
+            pens,
         };
         scene.reindex();
         scene.entries_changed();
@@ -286,15 +301,20 @@ impl Scene {
         let mut scene = match (&self.space, view) {
             (Some(space), view) if view.plan_turn().is_none() || shaded => {
                 let projection = view.projection();
+                let mut plotted = Plotted::default();
                 Self {
                     entries: self
                         .entries
                         .iter()
                         .map(|e| {
-                            let items = space
+                            let mut items = space
                                 .get(&e.id)
                                 .map_or_else(Vec::new, |items| projected(items, &projection));
-                            entry(e.id, items, e.style.clone())
+                            let mut style = e.style.clone();
+                            if let Some(pens) = &self.pens {
+                                style = plotted.apply(pens, &mut items, style, self.global_scale);
+                            }
+                            entry(e.id, items, style)
                         })
                         .collect(),
                     index: self.index.clone(),
@@ -312,6 +332,7 @@ impl Scene {
                     }),
                     style: self.style,
                     sight: self.sight.clone(),
+                    pens: self.pens.clone(),
                 }
             }
             _ => {
@@ -421,7 +442,7 @@ impl Scene {
             space,
             &shading.faces,
             self.view,
-            self.style,
+            (self.style, self.pens.as_deref()),
             |_| parts,
         ))
     }
@@ -435,7 +456,7 @@ impl Scene {
                 space,
                 &shading.faces,
                 self.view,
-                self.style,
+                (self.style, self.pens.as_deref()),
             ));
         }
     }
@@ -532,6 +553,7 @@ impl Scene {
             shading: None,
             style: VisualStyle::Wireframe,
             sight: Sight::default(),
+            pens: None,
         };
         scene.reindex();
         scene.entries_changed();
@@ -580,7 +602,7 @@ impl Scene {
         let mut styles = LineStyles::new(doc, &sight);
         for id in modified {
             let items = self.drawing(doc, id).unwrap_or_default();
-            let entry = entry_for_document(doc, id, items, &self.glyphs, &mut styles);
+            let entry = self.entry_of(doc, id, items, &mut styles);
             match self.index.get(&id) {
                 Some(&i) => self.entries[i] = entry,
                 None => self.push(entry),
@@ -588,7 +610,7 @@ impl Scene {
         }
         for id in created {
             if let Some(items) = self.drawing(doc, id) {
-                let entry = entry_for_document(doc, id, items, &self.glyphs, &mut styles);
+                let entry = self.entry_of(doc, id, items, &mut styles);
                 match self.index.get(&id) {
                     Some(&i) => self.entries[i] = entry,
                     None => self.push(entry),
@@ -597,6 +619,28 @@ impl Scene {
         }
         self.entries_changed();
         true
+    }
+
+    /// What entity `id`, which draws `items`, is in the scene.
+    fn entry_of(
+        &self,
+        doc: &Document,
+        id: EntityId,
+        mut items: Vec<DrawItem>,
+        styles: &mut LineStyles<'_>,
+    ) -> Entry {
+        let mut style = styles.of(doc.entity_style(id));
+        let complex_glyphs = glyphs_for(&self.glyphs, &style.name);
+        if !complex_glyphs.is_empty() {
+            style = Arc::new(EntryStyle {
+                complex_glyphs,
+                ..(*style).clone()
+            });
+        }
+        if let Some(pens) = &self.pens {
+            style = Plotted::default().apply(pens, &mut items, style, self.global_scale);
+        }
+        entry(id, items, style)
     }
 
     /// The box around everything drawn; `None` when nothing is.
@@ -911,6 +955,7 @@ impl<'a> LineStyles<'a> {
                     scale,
                     complex_glyphs: Vec::new(),
                     lineweight,
+                    unplotted: None,
                     transparency,
                     items_vary: false,
                 })
@@ -1014,26 +1059,6 @@ fn pattern_scale(entity: f64, global: f64) -> f64 {
         1.0
     };
     entity * global
-}
-
-fn entry_for_document(
-    doc: &Document,
-    id: EntityId,
-    items: Vec<DrawItem>,
-    glyphs: &HashMap<(String, usize), Arc<ComplexGlyph>>,
-    styles: &mut LineStyles<'_>,
-) -> Entry {
-    let style = styles.of(doc.entity_style(id));
-    let complex_glyphs = glyphs_for(glyphs, &style.name);
-    let style = if complex_glyphs.is_empty() {
-        style
-    } else {
-        Arc::new(EntryStyle {
-            complex_glyphs,
-            ..(*style).clone()
-        })
-    };
-    entry(id, items, style)
 }
 
 fn entry_without_style(id: EntityId, items: Vec<DrawItem>) -> Entry {

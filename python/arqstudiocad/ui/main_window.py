@@ -123,6 +123,7 @@ from arqstudiocad.events import (
     MenuBarChanged,
     NavigationDisplayChanged,
     OptionsChanged,
+    PlotStylesChanged,
     SelectionChanged,
     TransparencyDisplayChanged,
     ViewportsChanged,
@@ -131,6 +132,7 @@ from arqstudiocad.events import (
 )
 from arqstudiocad.gpu import ShadingBench, bench_shading
 from arqstudiocad.i18n import available_languages, current_language, set_language, tr
+from arqstudiocad.plot_styles import PlotStyleLibrary, sheet_of
 from arqstudiocad.product import APP_NAME
 from arqstudiocad.recent_files import same_file
 from arqstudiocad.renderer import (
@@ -488,6 +490,7 @@ class MainWindow(QMainWindow):
         library_file: Path | None = None,
         patterns_file: Path | None = None,
         fills_file: Path | None = None,
+        plot_styles_folder: Path | None = None,
         interface_font: InterfaceFont | None = None,
     ) -> None:
         """``palettes_file``: where the user's custom palettes are kept;
@@ -495,7 +498,8 @@ class MainWindow(QMainWindow):
         ``library_file``: the same for their library of lists of values
         (ADR 0060 D6), read when it is first shown. ``patterns_file``: the
         same for their hatch patterns, and ``fills_file`` for their colors
-        and gradients (ADR 0070 D2).
+        and gradients (ADR 0070 D2). ``plot_styles_folder``: the folder of
+        their plot style tables (ADR 0074 D2); without one, only ours.
         ``interface_font``: what sets the interface's font (ADR 0068); None
         leaves the system's."""
         super().__init__()
@@ -717,6 +721,18 @@ class MainWindow(QMainWindow):
         # Docked palettes change only their side's thickness (ADR 0058 D3).
         self.fixed_separators = FixedSeparators(self)
         self.command_actions.toggle("PALETTES", self._palettes_unpressed, self.any_palette_open)
+        # Pressed while the sheet in front is seen as plotted (ADR 0074 D4).
+        self.command_actions.toggle(
+            "ASPLOTTED", lambda: self.command_actions.run("ASPLOTTED"), self.seen_as_plotted
+        )
+        for signal in (
+            self.events.active_document_changed,
+            self.events.viewports_changed,
+            self.events.document_changed,
+            self.events.document_closed,
+        ):
+            signal.connect(lambda _event: self._show_as_plotted())
+        self.events.plot_styles_changed.connect(self._on_plot_styles_changed)
         for dock in (*self.panels.values(), self.command_window):
             dock.toggleViewAction().toggled.connect(lambda _on: self._show_palettes_state())
         #: :meth:`share_sides` is to run once the event loop turns.
@@ -866,6 +882,8 @@ class MainWindow(QMainWindow):
         self.runner.context.drawing_shown = lambda: not self.full_window.active
         self.runner.context.on_sheet = self._on_sheet
         self.runner.context.layout_paper = lambda: given_paper(self._options.layout_paper)
+        self.runner.context.plot_styles = PlotStyleLibrary(plot_styles_folder)
+        self.properties_panel.plot_styles = self.runner.context.plot_styles
         self._coordinates = QLabel()
         #: What waits for the plan, in another view (ADR 0030 D4).
         self._view_notice = QLabel()
@@ -1021,7 +1039,7 @@ class MainWindow(QMainWindow):
         # A layout's viewports (ADR 0072 D4), for the Classic layout too.
         self._layouts_menu = self._view_menu.addMenu("")
         self._layouts_menu.setObjectName("menu_view_layouts")
-        for name in ("LAYOUTNEW", "LAYOUT T", "PAGESETUP"):
+        for name in ("LAYOUTNEW", "LAYOUT T", "PAGESETUP", "ASPLOTTED", "STYLESMANAGER"):
             self._layouts_menu.addAction(self.command_actions[name])
         self._viewports_menu = self._view_menu.addMenu("")
         self._viewports_menu.setObjectName("menu_view_viewports")
@@ -1930,6 +1948,22 @@ class MainWindow(QMainWindow):
             for pane in space.pane_list()
         ]
 
+    def seen_as_plotted(self) -> bool:
+        """Whether the sheet in front is seen with its plot styles."""
+        document = self.session.active
+        if document is None or not document.is_open or document.front_layout is None:
+            return False
+        sheet = sheet_of(document, document.front_layout)
+        return sheet is not None and sheet.plot_styles_shown
+
+    def _show_as_plotted(self) -> None:
+        self.command_actions["ASPLOTTED"].setChecked(self.seen_as_plotted())
+
+    def _on_plot_styles_changed(self, _event: PlotStylesChanged) -> None:
+        for pane in self._panes():
+            pane.follow_plot_styles()
+        self.properties_panel.refresh()
+
     def _on_viewports_changed(self, event: ViewportsChanged) -> None:
         """A drawing's viewports changed (ADR 0052): shown again as it
         keeps them, a command's prompt given to the current one, the
@@ -2176,6 +2210,7 @@ class MainWindow(QMainWindow):
             viewport=viewport_id,
             layout=layout,
             paper=None if layout is None else given_paper(self._options.layout_paper),
+            plot_styles=self.runner.context.plot_styles.shown_with,
         )
         section(viewport, "model_space")
         self._style_viewport(viewport)

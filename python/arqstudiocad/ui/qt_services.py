@@ -108,6 +108,17 @@ class QtUiServices:
         )
         return self._remember(path)
 
+    def choose_plot_style_files(self) -> list[Path]:
+        paths, _ = QFileDialog.getOpenFileNames(
+            self._parent,
+            tr("Bring in plot styles"),
+            self.last_folder,
+            tr("Plot style tables (*.ctb *.stb)"),
+        )
+        if paths:
+            self._remember(paths[0])
+        return [Path(path) for path in paths]
+
     def choose_save_path(self, suggested: str) -> Path | None:
         start = str(Path(self.last_folder) / suggested) if self.last_folder else suggested
         # DXF first until the round-trip corpus makes DWG the default

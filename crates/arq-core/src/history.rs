@@ -468,6 +468,22 @@ impl CadDocument {
         Ok(summary)
     }
 
+    /// Gives `layouts` a plot style table (`Document::set_plot_styles`), one
+    /// undo step.
+    pub fn set_plot_styles(&mut self, layouts: &[LayoutId], name: &str) -> CadResult<ChangeSet> {
+        let ((), summary) =
+            self.transact("PAGESETUP", |doc| Ok(doc.set_plot_styles(layouts, name)?))?;
+        Ok(summary)
+    }
+
+    /// Shows the layout `id` as it will be plotted, or as it is drawn
+    /// (`Document::show_plot_styles`), one undo step.
+    pub fn show_plot_styles(&mut self, id: LayoutId, shown: bool) -> CadResult<ChangeSet> {
+        let ((), summary) =
+            self.transact("PAGESETUP", |doc| Ok(doc.show_plot_styles(id, shown)?))?;
+        Ok(summary)
+    }
+
     /// Keeps in the drawing what a model unit is, whatever INSUNITS says
     /// (`Document::set_scale_unit`): one undo step.
     pub fn set_scale_unit(&mut self, unit: Option<i16>) -> CadResult<ChangeSet> {

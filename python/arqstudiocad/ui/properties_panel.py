@@ -32,6 +32,7 @@ from arqstudiocad.core import (
 from arqstudiocad.currencies import format_amount, parse_amount, register_of
 from arqstudiocad.events import CommandMessage, DocumentChanged, Event, SelectionChanged
 from arqstudiocad.i18n import tr
+from arqstudiocad.plot_styles import PlotStyleLibrary
 from arqstudiocad.session import Session
 from arqstudiocad.ui import text_dialog
 from arqstudiocad.ui.color_picker import (
@@ -945,6 +946,8 @@ class PropertiesPanel(QDockWidget):
         self.manage: Callable[[], Filling | None] = lambda: None
         #: Gives the viewports selected a scale, 50 for 1:50.
         self.scale_to: Callable[[float], None] = lambda reduction: None
+        #: The plot style tables there are to choose from (ADR 0074 D2).
+        self.plot_styles = PlotStyleLibrary()
         self.retranslate()
 
     def follow_cells(self, tools: TableTools) -> None:
@@ -997,7 +1000,7 @@ class PropertiesPanel(QDockWidget):
                 if document.front_layout is not None:
                     from arqstudiocad.ui.viewport_properties import sheet_section
 
-                    sections = [sheet_section(document), *sections]
+                    sections = [sheet_section(document, self.plot_styles), *sections]
                 self.grid.show_sections(tr("Drawing"), sections)
 
     def _edit_property(self, key: str, value: object) -> None:
@@ -1069,6 +1072,10 @@ class PropertiesPanel(QDockWidget):
                 sheet, name = document.front_layout, str(value).strip()
                 if sheet is not None:
                     self._session.edit(document, lambda doc: doc.rename_layout(sheet, name))
+            elif key == "sheet.plot_styles":
+                front, table = document.front_layout, str(value)
+                if front is not None:
+                    self._session.edit(document, lambda doc: doc.set_plot_styles([front], table))
             elif key.startswith("viewport."):
                 from arqstudiocad.ui.viewport_properties import edit_viewports, viewports_of
 

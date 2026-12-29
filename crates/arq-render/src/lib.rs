@@ -37,6 +37,7 @@ mod outline_image;
 mod overlay;
 mod parts;
 mod patterns;
+mod pens;
 mod raster;
 mod retained;
 mod retained_patterns;

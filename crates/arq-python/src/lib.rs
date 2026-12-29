@@ -15,6 +15,7 @@
 //! | `scales` | `CadScaleList`, `CadScale` |
 //! | `annotation` | `CadAnnotations`, `CadAnnotationScale`: at which scale annotations are seen |
 //! | `hatching` | hatch patterns: `.pat` files, tiles, the strokes inside a boundary |
+//! | `plot_styles` | `CadPlotStyles`: a plot style table, `.ctb` |
 //! | `view` | `CadView`: the document rendered on the CPU for the viewport |
 //!
 //! Two rules keep it safe across threads: never run Python code while a
@@ -34,6 +35,7 @@ mod grid_snap;
 mod hatching;
 mod info;
 mod layouts;
+mod plot_styles;
 mod scales;
 mod table_styles;
 mod text_styles;
@@ -103,6 +105,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     documents::register(m)?;
     info::register(m)?;
     layouts::register(m)?;
+    plot_styles::register(m)?;
     scales::register(m)?;
     annotation::register(m)?;
     grid_snap::register(m)?;

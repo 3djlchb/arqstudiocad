@@ -50,7 +50,7 @@ type Asking[T] = Generator[Prompt | Background, Any, T]
 
 def layout(ctx: CommandContext) -> CommandScript:
     """LAYOUT, with AutoCAD's options."""
-    document = _drawing(ctx)
+    document = drawing_of(ctx)
     options = [
         Option("C", tr("Copy")),
         Option("D", tr("Delete")),
@@ -78,7 +78,7 @@ def layout(ctx: CommandContext) -> CommandScript:
         yield from _with_one(ctx, document, answer)
 
 
-def _drawing(ctx: CommandContext) -> CadDocument:
+def drawing_of(ctx: CommandContext) -> CadDocument:
     document = ctx.document()
     if ctx.session.block_editor_of(document) is not None:
         raise CommandCancelledError(tr("A block has no layouts."))
@@ -142,7 +142,7 @@ def _new_name(
 
 def new_layout(ctx: CommandContext) -> CommandScript:
     """LAYOUTNEW: one more layout at once, named after the others."""
-    document = _drawing(ctx)
+    document = drawing_of(ctx)
     yield from make_layout(ctx, document, next_name(document))
 
 
@@ -251,7 +251,7 @@ def from_template(ctx: CommandContext) -> CommandScript:
     """Layouts of ours, with their title block (D7), or of another drawing:
     their paper, their viewports and what is drawn on them. The last drawing
     used is offered first."""
-    document = _drawing(ctx)
+    document = drawing_of(ctx)
     ours = sheet_template(current_language())
     path: Path = ctx.remembered.get(TEMPLATE, ours)
     if not path.is_file():
@@ -397,7 +397,7 @@ def save_layout(ctx: CommandContext, document: CadDocument, chosen: CadLayout) -
 def pagesetup(ctx: CommandContext) -> CommandScript:
     """PAGESETUP: the paper of the layout in front, which changes behind the
     window as it is chosen; Cancel leaves it as it was."""
-    document = _drawing(ctx)
+    document = drawing_of(ctx)
     sheet = front_layout(document)
     if sheet is None:
         raise CommandCancelledError(tr("Only a layout has a page: choose its tab."))
@@ -472,6 +472,7 @@ __all__ = [
     "LAYOUT_COMMANDS",
     "copy_layout",
     "delete_layout",
+    "drawing_of",
     "duplicate_layout",
     "from_template",
     "move_layout",

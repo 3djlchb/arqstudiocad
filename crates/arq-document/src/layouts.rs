@@ -80,6 +80,9 @@ pub struct Page {
     pub printer: String,
     /// The plot style table (`.ctb` or `.stb`) it names.
     pub plot_styles: String,
+    /// Whether the sheet is seen with that table while working on it, as it
+    /// will be plotted (ADR 0074 D4).
+    pub plot_styles_shown: bool,
 }
 
 /// A viewport of a layout: a window on the paper that shows model space.
@@ -646,6 +649,7 @@ fn read_layout(layout: &CodecLayout) -> Layout {
             paper_name: layout.paper_size.clone(),
             printer: layout.plot_printer_name.clone(),
             plot_styles: layout.plot_style_sheet.clone(),
+            plot_styles_shown: layout.plot_flags.show_plot_styles,
         },
     }
 }
