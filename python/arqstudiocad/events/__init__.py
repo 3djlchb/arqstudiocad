@@ -29,6 +29,7 @@ from arqstudiocad.tracking import PolarSettings
 __all__ = [
     "ActiveDocumentChanged",
     "ActiveLayerChanged",
+    "AnnotationsChanged",
     "BlockRenamed",
     "BlockSaved",
     "BlockUsed",
@@ -174,6 +175,15 @@ class ViewportsChanged(Event):
     two joined, or another one made current. Or another tab came to the
     front, or a viewport of a sheet was entered or left (ADR 0072). Kept in
     the drawing, but no edit of it."""
+
+    document_id: int
+
+
+@dataclass(frozen=True, slots=True)
+class AnnotationsChanged(Event):
+    """How a document's annotations are seen in the model is another: its
+    current scale, all of them or only those with it, or its linetypes (ADR
+    0073 D5, D8). Kept in the drawing, but no edit of it."""
 
     document_id: int
 

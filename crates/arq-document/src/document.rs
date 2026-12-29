@@ -94,6 +94,7 @@ impl Document {
         crate::table_styles::take_current(&mut cad);
         crate::table_beside::take_back(&mut cad);
         crate::gradient_beside::take_back(&mut cad);
+        crate::annotation::take_current(&mut cad);
         let mut doc = Self {
             cad: Box::new(cad),
             model: crate::model::OwnModel::default(),
@@ -219,6 +220,9 @@ impl Document {
     /// DXF form are left out by the engine (0.6.7); the safe save finds
     /// them missing and asks before losing them (ADR 0017 D5.3).
     pub fn to_dxf_bytes(&self) -> DocumentResult<Vec<u8>> {
+        if let Some(saved) = self.with_current_scale() {
+            return saved.to_dxf_bytes();
+        }
         match self.with_front() {
             Some(cad) => Ok(DxfWriter::new(&cad).write_to_vec()?),
             None => Ok(DxfWriter::new(&self.cad).write_to_vec()?),
@@ -246,6 +250,9 @@ impl Document {
     /// [`to_dwg_bytes`](Self::to_dwg_bytes), keeping `thumbnail` as the
     /// file's preview in place of the one the drawing holds.
     fn dwg_bytes(&self, thumbnail: Option<&Thumbnail>) -> DocumentResult<Vec<u8>> {
+        if let Some(saved) = self.with_current_scale() {
+            return saved.dwg_bytes(thumbnail);
+        }
         let old = matches!(self.cad.version, DxfVersion::AC1009 | DxfVersion::Unknown);
         let writer = crate::producer::writer();
         // Named ours when made or read: written as it is, no copy.

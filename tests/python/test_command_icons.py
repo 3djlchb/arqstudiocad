@@ -107,6 +107,7 @@ SWITCHES = (
     "DYN",
     "LWT",
     "TRANSPARENCY",
+    "ANNOALL",
 )
 
 
@@ -231,6 +232,12 @@ def test_the_switches_show_their_theme_s_icon_alone(window: MainWindow) -> None:
             window.transparency_switch.button,
             "TRANSPARENCY",
             "TPY",
+        ),
+        (
+            window.annotation_scale_button.all_action,
+            window.annotation_scale_button.all_button,
+            "ANNOALL",
+            "ALL",
         ),
     ]
     assert {name for _, _, name, _ in switches} == set(SWITCHES)

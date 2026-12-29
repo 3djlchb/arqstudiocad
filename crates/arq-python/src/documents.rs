@@ -1748,6 +1748,13 @@ impl CadDocument {
         self.change(|cad| cad.set_scale_list(&rows))
     }
 
+    /// At which scale its annotations are seen, in the model and in each
+    /// viewport.
+    #[getter]
+    fn annotations(slf: Py<Self>) -> crate::annotation::CadAnnotations {
+        crate::annotation::CadAnnotations::of(slf)
+    }
+
     /// How a scale is said: `1:50`, `≈1:98.3`, `5:1`.
     fn scale_name(&self, reduction: f64) -> PyResult<String> {
         self.read(|cad| cad.document().scale_name(reduction))

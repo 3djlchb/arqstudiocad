@@ -32,6 +32,7 @@ use arq_geometry::{
 };
 use arq_kernel::Wireframe;
 
+use crate::annotation::{AnnotationSight, Seen};
 use crate::document::Document;
 use crate::entities::EntityStyle;
 use crate::entity::{Color, EntityId};
@@ -41,7 +42,7 @@ use crate::hatch_shapes::{
 };
 use crate::lineweights::{Lineweight, LineweightSetting};
 use crate::ocs::{PlanNormal, plan_normal};
-use crate::seen::{LayerLooks, Sight};
+use crate::seen::Sight;
 use crate::translate::{codec_bounds, color_from_codec, handle, plan_of, text_layout};
 use crate::transparency::{Transparency, TransparencySetting};
 
@@ -344,6 +345,8 @@ struct LayerStyle {
 /// Everything resolved once per drawing call.
 struct Painter<'a> {
     doc: &'a Document,
+    /// At which scale annotations are drawn (ADR 0073 D5).
+    annotations: Option<AnnotationSight>,
     layers: HashMap<String, LayerStyle>,
     /// Each layer's linetype, lineweight and transparency by its name in
     /// capitals, for a block's contents drawn ByLayer: looked up once, as a
@@ -406,6 +409,9 @@ struct Context {
     /// are: an ACIS body inside it is drawn from its own data, its points
     /// moved, rather than its ACIS rewritten.
     placement: Option<Transform>,
+    /// Whether what is drawn is part of an annotation, which its scale has
+    /// placed already.
+    annotated: bool,
 }
 
 impl Document {
@@ -461,7 +467,7 @@ impl Document {
         let painter = Painter {
             every_layer: true,
             box_only: true,
-            ..Painter::new(self)
+            ..Painter::seeing(self, &Sight::default())
         };
         let mut out = Vec::new();
         painter.emit(entity, &Context::top(), &mut out);
@@ -484,7 +490,7 @@ impl Document {
         let reference = EntityType::Insert(Insert::new(name, Vector3::new(0.0, 0.0, 0.0)));
         let painter = Painter {
             every_layer: true,
-            ..Painter::new(self)
+            ..Painter::seeing(self, &Sight::default())
         };
         let mut out = Vec::new();
         painter.emit(&reference, &Context::top(), &mut out);
@@ -529,7 +535,7 @@ impl Document {
     /// order, each with its own style ([`Self::styles_in`]): in one walk,
     /// for a viewport's scene.
     pub fn drawing_all_with_styles(&self, sight: &Sight) -> Vec<(EntityStyle<'_>, Vec<DrawItem>)> {
-        let painter = Painter::seeing(self, &sight.layers);
+        let painter = Painter::seeing(self, sight);
         self.entities_in(sight.space)
             .map(|e| {
                 let mut out = Vec::new();
@@ -539,24 +545,24 @@ impl Document {
             .collect()
     }
 
-    /// [`Self::drawing`], its layers as `looks` shows them (ADR 0072 D8).
-    pub fn drawing_seen(&self, id: EntityId, looks: &LayerLooks) -> Option<Vec<DrawItem>> {
+    /// [`Self::drawing`], as `sight` shows it (ADR 0072 D8).
+    pub fn drawing_seen(&self, id: EntityId, sight: &Sight) -> Option<Vec<DrawItem>> {
         let entity = self.cad().get_entity(handle(id))?;
         let mut out = Vec::new();
-        Painter::seeing(self, looks).emit(entity, &Context::top(), &mut out);
+        Painter::seeing(self, sight).emit(entity, &Context::top(), &mut out);
         Some(out)
     }
 
-    /// [`Self::space_drawing`], its layers as `looks` shows them.
-    pub fn space_drawing_seen(&self, id: EntityId, looks: &LayerLooks) -> Option<Vec<SpaceItem>> {
+    /// [`Self::space_drawing`], as `sight` shows it.
+    pub fn space_drawing_seen(&self, id: EntityId, sight: &Sight) -> Option<Vec<SpaceItem>> {
         let entity = self.cad().get_entity(handle(id))?;
-        Some(Painter::seeing(self, looks).in_space().space_of(entity))
+        Some(Painter::seeing(self, sight).in_space().space_of(entity))
     }
 
-    /// [`Self::shaded`], its layers as `looks` shows them.
-    pub fn shaded_seen(&self, id: EntityId, looks: &LayerLooks) -> Option<crate::faces::Shaded> {
+    /// [`Self::shaded`], as `sight` shows it.
+    pub fn shaded_seen(&self, id: EntityId, sight: &Sight) -> Option<crate::faces::Shaded> {
         let entity = self.cad().get_entity(handle(id))?;
-        Some(Painter::seeing(self, looks).shaded().shaded_of(entity))
+        Some(Painter::seeing(self, sight).shaded().shaded_of(entity))
     }
 
     /// What one entity draws placed in space (ADR 0030), visible parts
@@ -581,7 +587,7 @@ impl Document {
     /// What every entity of the space `sight` is of draws placed in space,
     /// in drawing order.
     pub fn space_drawing_all(&self, sight: &Sight) -> Vec<(EntityId, Vec<SpaceItem>)> {
-        let painter = Painter::seeing(self, &sight.layers).in_space();
+        let painter = Painter::seeing(self, sight).in_space();
         self.entities_in(sight.space)
             .map(|e| (e.as_entity().handle().value(), painter.space_of(e)))
             .collect()
@@ -591,7 +597,7 @@ impl Document {
     /// and the faces it shows, in drawing order, for the shaded visual
     /// styles (ADR 0057).
     pub fn shaded_all(&self, sight: &Sight) -> Vec<(EntityId, crate::faces::Shaded)> {
-        let painter = Painter::seeing(self, &sight.layers).shaded();
+        let painter = Painter::seeing(self, sight).shaded();
         self.entities_in(sight.space)
             .map(|e| (e.as_entity().handle().value(), painter.shaded_of(e)))
             .collect()
@@ -627,19 +633,22 @@ impl Context {
             insert_linetype: None,
             blocks: Vec::new(),
             placement: None,
+            annotated: false,
         }
     }
 }
 
 impl<'a> Painter<'a> {
-    /// One that sees the layers as the current space does.
+    /// One that sees the drawing as the current space does. What is not
+    /// seen there is not picked nor snapped to.
     fn new(doc: &'a Document) -> Self {
-        Self::seeing(doc, &doc.current_looks())
+        Self::seeing(doc, &doc.current_sight())
     }
 
-    /// A painter to which the layers look as `looks` says.
-    fn seeing(doc: &'a Document, looks: &LayerLooks) -> Self {
-        let all = doc.layers_seen(looks);
+    /// A painter to which the layers look, and the annotations are, as
+    /// `sight` says.
+    fn seeing(doc: &'a Document, sight: &Sight) -> Self {
+        let all = doc.layers_seen(&sight.layers);
         let layer_linetypes = all
             .iter()
             .map(|l| {
@@ -664,6 +673,7 @@ impl<'a> Painter<'a> {
             .collect();
         Self {
             doc,
+            annotations: sight.annotations,
             layers,
             layer_linetypes,
             last_layer: RefCell::default(),
@@ -682,6 +692,7 @@ impl<'a> Painter<'a> {
     fn for_part(&self) -> Self {
         Self {
             doc: self.doc,
+            annotations: self.annotations,
             layers: self.layers.clone(),
             layer_linetypes: self.layer_linetypes.clone(),
             last_layer: RefCell::default(),
@@ -857,8 +868,43 @@ impl<'a> Painter<'a> {
         }
     }
 
-    /// Adds what to draw for `e`.
+    /// Adds what to draw for `e`, at the scale annotations are seen at.
     fn emit(&self, e: &EntityType, ctx: &Context, out: &mut Vec<DrawItem>) {
+        self.emit_annotation(e, ctx, out, |e, ctx, out| self.emit_seen(e, ctx, out));
+    }
+
+    /// Has `draw` draw `e` as it is seen at its scale, dimmed if it lacks
+    /// it, or not at all.
+    fn emit_annotation(
+        &self,
+        e: &EntityType,
+        ctx: &Context,
+        out: &mut Vec<DrawItem>,
+        draw: impl Fn(&EntityType, &Context, &mut Vec<DrawItem>),
+    ) {
+        let sight = self.annotations.as_ref().filter(|_| {
+            // Most objects have no such dictionary: no more is asked.
+            !ctx.annotated && e.common().xdictionary_handle.is_some()
+        });
+        let Some(seen) = sight.and_then(|sight| self.doc.annotation_seen(e, sight)) else {
+            return draw(e, ctx, out);
+        };
+        let Seen::There(there, dimmed) = seen else {
+            return;
+        };
+        let start = out.len();
+        let ctx = Context {
+            annotated: true,
+            ..ctx.clone()
+        };
+        draw(there.as_deref().unwrap_or(e), &ctx, out);
+        if dimmed {
+            dim(&mut out[start..]);
+        }
+    }
+
+    /// Adds what to draw for `e` by its own data.
+    fn emit_seen(&self, e: &EntityType, ctx: &Context, out: &mut Vec<DrawItem>) {
         if e.as_entity().is_invisible() || ctx.blocks.len() > MAX_DEPTH {
             return;
         }
@@ -1529,6 +1575,7 @@ impl<'a> Painter<'a> {
             insert_linetype: Some(linetype.clone()),
             blocks,
             placement: (!identity).then_some(*t),
+            annotated: ctx.annotated,
         };
         let mut entities = entities.into_iter();
         self.expand_each(entities.by_ref().take(LEAST_PART), t, &inner, out);
@@ -1598,13 +1645,26 @@ impl<'a> Painter<'a> {
         if matches!(child, EntityType::AttributeDefinition(_)) {
             return; // definitions are drawn through the insert's values
         }
+        // As it is at its scale, and then placed.
+        self.emit_annotation(child, inner, out, |child, inner, out| {
+            self.place_entity(child, t, inner, out);
+        });
+    }
+
+    fn place_entity(
+        &self,
+        child: &EntityType,
+        t: &Transform,
+        inner: &Context,
+        out: &mut Vec<DrawItem>,
+    ) {
         // What takes `placement` itself is not moved: a table's block
         // would not follow its rows and columns.
         let places_itself = matches!(child, EntityType::Table(_))
             || crate::acis::is_body(child)
             || self.references.is_some();
         if inner.placement.is_none() || places_itself {
-            self.emit(child, inner, out);
+            self.emit_seen(child, inner, out);
             return;
         }
         let mut moved = child.clone();
@@ -1615,7 +1675,25 @@ impl<'a> Painter<'a> {
         if let (EntityType::Hatch(own), EntityType::Hatch(placed)) = (child, &mut moved) {
             stretch_dashes(own, placed, t);
         }
-        self.emit(&moved, inner, out);
+        self.emit_seen(&moved, inner, out);
+    }
+}
+
+/// Dims those of `items` that say how they are drawn; the others are as
+/// their entity is.
+fn dim(items: &mut [DrawItem]) {
+    // As many share one: made once.
+    let mut last: Option<(Shared<LineStyle>, Shared<LineStyle>)> = None;
+    for style in items.iter_mut().filter_map(|i| i.linetype.as_mut()) {
+        let dimmed = match &last {
+            Some((own, dimmed)) if Shared::ptr_eq(own, style) => Shared::clone(dimmed),
+            _ => {
+                let mut dimmed = LineStyle::clone(style);
+                dimmed.transparency = dimmed.transparency.dimmed();
+                Shared::new(dimmed)
+            }
+        };
+        last = Some((std::mem::replace(style, Shared::clone(&dimmed)), dimmed));
     }
 }
 

@@ -374,6 +374,7 @@ _DRAFTING_ICONS = {
     "DYN": "dynamic-input-18.svg",
     "LWT": "lineweight-18.svg",
     "TRANSPARENCY": "transparency-18.svg",
+    "ANNOALL": "annotations-18.svg",
 }
 #: The icons' sides: small buttons, menus and classic toolbars; large ribbon
 #: buttons (Open CAD Studio's ``SMALL_ICON`` and ``LARGE_ICON``).

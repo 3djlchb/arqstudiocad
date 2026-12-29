@@ -10,6 +10,7 @@ use acadrust::entities::{EntityType, Viewport};
 use acadrust::objects::{KnownXRecordKind, XRecordEntry, XRecordValue};
 use acadrust::types::{Color as CodecColor, LineWeight, Transparency as CodecTransparency};
 
+use crate::annotation::AnnotationSight;
 use crate::change::LayerNote;
 use crate::document::Document;
 use crate::entity::{Color, EntityId};
@@ -91,13 +92,19 @@ impl LayerLooks {
 }
 
 /// What a scene shows of a drawing: one of its spaces, its layers as they
-/// look there. By default model space, as its tab shows it.
+/// look there, and its annotations at a scale. By default model space with
+/// every layer as the table says and every annotation as its own data.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Sight {
     /// The space whose objects are seen.
     pub space: Space,
     /// How the layers look.
     pub layers: LayerLooks,
+    /// At which scale annotations are seen (ADR 0073 D5); as their own data
+    /// say when none is given, as on the paper.
+    pub annotations: Option<AnnotationSight>,
+    /// How many times longer the linetypes are (MSLTSCALE).
+    pub linetypes: f64,
 }
 
 impl Default for Sight {
@@ -105,6 +112,8 @@ impl Default for Sight {
         Self {
             space: Space::Model,
             layers: LayerLooks::default(),
+            annotations: None,
+            linetypes: 1.0,
         }
     }
 }

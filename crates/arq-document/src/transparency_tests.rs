@@ -2,8 +2,14 @@
 
 use super::*;
 
-const LAYER: Transparency = Transparency(40);
-const BLOCK: Transparency = Transparency(60);
+const LAYER: Transparency = Transparency {
+    percent: 40,
+    dimmed: false,
+};
+const BLOCK: Transparency = Transparency {
+    percent: 60,
+    dimmed: false,
+};
 
 #[test]
 fn a_setting_resolves_by_layer_by_block_and_its_own() {
@@ -46,7 +52,10 @@ fn the_codecs_values_as_the_layer_manager_rounds_them() {
         assert_eq!(Transparency::of_layer(written).percent(), percent);
     }
     // Over 90 % in a file: drawn at 90 %.
-    assert_eq!(S::from_codec(C::TRANSPARENT), S::Own(Transparency(90)));
+    assert_eq!(
+        S::from_codec(C::TRANSPARENT),
+        S::Own(Transparency::from_percent(90))
+    );
     // A layer's own is always explicit; one that is not counts as opaque.
     assert_eq!(Transparency::of_layer(C::ByBlock), Transparency::OPAQUE);
     assert_eq!(Transparency::of_layer(C::ByLayer), Transparency::OPAQUE);

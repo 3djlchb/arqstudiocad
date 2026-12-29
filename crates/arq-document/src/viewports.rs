@@ -130,7 +130,7 @@ impl Document {
             self.give_edge(Handle::new(id), Handle::new(edge));
         }
         if let Some(scale) = scale {
-            self.enlist_scale(scale);
+            self.take_scale(id, scale);
         }
         Ok(id)
     }
@@ -281,9 +281,18 @@ impl Document {
         }
         self.put_viewport(id, changed);
         if let Some(scale) = scale {
-            self.enlist_scale(scale);
+            self.take_scale(id, scale);
         }
         Ok(())
+    }
+
+    /// The viewport `id` was given the scale 1:`reduction`, by whoever chose
+    /// it: the drawing's list has it, and its annotations are seen at it
+    /// (ADR 0073 D3, D11). One that only came of a zoom, or of SCALE, does
+    /// not pass by here.
+    fn take_scale(&mut self, id: EntityId, reduction: f64) {
+        self.enlist_scale(reduction);
+        self.annotate_viewport_at(id, reduction);
     }
 
     /// Units of the sheet for each model unit at 1:`reduction` in
@@ -299,7 +308,7 @@ impl Document {
     }
 
     /// The layout whose sheet `viewport` is on.
-    fn sheet_of(&self, viewport: &Viewport) -> DocumentResult<crate::layouts::LayoutId> {
+    pub(crate) fn sheet_of(&self, viewport: &Viewport) -> DocumentResult<crate::layouts::LayoutId> {
         let mut layouts = self.layouts().into_iter();
         let found = layouts.find(|l| self.on_sheet(viewport, l.id));
         found

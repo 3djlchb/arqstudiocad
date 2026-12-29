@@ -209,19 +209,6 @@ impl Document {
         }
     }
 
-    /// How the layers look in the current space: through the viewport
-    /// entered, on the paper, or as the layer table says. What is not seen
-    /// there is not picked nor snapped to.
-    pub(crate) fn current_looks(&self) -> LayerLooks {
-        match (self.viewport_entered(), self.space_in_front()) {
-            (Some(viewport), _) => self.layer_looks(viewport),
-            (None, Space::Layout(id)) => self
-                .sheet_sight(id)
-                .map_or_else(LayerLooks::default, |s| s.layers),
-            (None, Space::Model) => LayerLooks::default(),
-        }
-    }
-
     /// Adds `entity` to the drawing: one that says no owner, to the current
     /// space.
     pub(crate) fn place(&mut self, mut entity: EntityType) -> DocumentResult<Handle> {
@@ -370,6 +357,7 @@ impl Document {
         Some(Sight {
             space: Space::Layout(id),
             layers,
+            ..Sight::default()
         })
     }
 
@@ -501,7 +489,7 @@ impl Document {
         self.codec_layout(id).map(sheet_unit)
     }
 
-    fn read_viewport(&self, v: &Viewport, unit: f64) -> LayoutViewport {
+    pub(crate) fn read_viewport(&self, v: &Viewport, unit: f64) -> LayoutViewport {
         let (d, t, c) = (v.view_direction, v.view_target, v.view_center);
         let mut read = LayoutViewport {
             id: v.common.handle.value(),

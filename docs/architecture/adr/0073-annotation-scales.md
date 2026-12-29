@@ -421,6 +421,58 @@ What each delivery settled as it was made.
   Start-up takes what it took on the development machine: 1.00 times, by the
   best of twelve starts each. The reference machine is still to measure it.
 
+### Seeing the scales (delivery 4)
+
+- **Each in a file of its own** (maintainer, 2026-12-28): `annotation.rs` in the
+  document, the core and the bindings, `annotation_scales.py` in the
+  application and in its commands, `annotation_scale_button.py` in the
+  interface. The rest only calls them.
+- **What is seen is asked once, by where one looks from.** The Model tab and
+  each viewport have a sight: the layers, the annotation scale and the
+  linetypes'. Drawing, picking and snapping go by it, so what is hidden is
+  neither picked nor snapped to.
+- **An object at another scale** is the object with the place, the size and the
+  rotation its look says: texts, paragraphs, attributes, blocks, dimensions (by
+  the block each scale has drawn for it), hatches, leaders, multileaders and
+  tolerances. Its own data are those of the look marked as its own. A look the
+  engine does not read leaves the object as it is.
+- **In the model,** those without the current scale are at the nearest of
+  theirs, at 35% of their opacity, also with transparency not shown.
+  `ANNOALLVISIBLE` at 0 hides them.
+- **CANNOSCALE** takes a name of the list or `1:35`, and is written where both
+  programs read it: the header and the drawing's variables. What rules is its
+  value, not its name: when the unit changes, the name follows and nothing
+  changes size. A scale the list lacks is added to it in the file saved, for
+  another program would not find it. None of the three variables is an undo
+  step, and undoing an edit does not take them back; changing one does make the
+  drawing one to be saved.
+- **MSLTSCALE**, 1 unless the drawing says otherwise, as in AutoCAD.
+- **One place sets a viewport's scale** (D11): VPSCALE, the ribbon, Properties
+  and a new viewport pass by it, and its annotations take the scale. A zoom and
+  SCALE do not. A sheet copied, or brought from another drawing, keeps those of
+  its viewports. One that no program gave a scale takes the one it shows.
+- **When the two differ,** the status bar says both, `1:75 · Annotations at
+  1:50`, and so does its list; choosing any scale makes them one. They are
+  compared by their numbers too, as a drawing in metres that declares
+  millimetres has both right.
+- **Moving and copying** already carry every scale of an object with it (D6);
+  otherwise it would come apart at the others. Mirroring, turning and scaling
+  too: they are the same operation.
+- **The status bar** has the scale, whose list has those of the drawing, those
+  its annotations have in bold, and the switch for all or only its own. They are
+  there in the Model tab only.
+- **Saving checks it:** the three variables are compared with what was written.
+- **Checked** with four real drawings that bring annotative objects, up to 153
+  in one: the model and each of their 12 sheets, on the CPU and the GPU. They
+  draw the same, but for single pale pixels at the edge of the cells of a table,
+  which were there before and are no annotation's.
+- **Measured** on the development machine against the version before it, by the
+  best of twelve, in two of them: opening takes 1.01 to 1.04 times as long, the model's scene
+  1.00 to 1.05, a sheet's 1.00 to 1.06 and picking 0.99. What the status bar
+  asks takes 0.1 ms. The reference machine is still to measure it.
+- **Not checked yet:** these drawings beside ProgeCAD's own picture of them, and
+  one saved here opened there. It is done with delivery 9 at the latest.
+
 ## Sources
 
 Autodesk's help, read on 2026-12-27: "Using Annotative Objects and Annotation

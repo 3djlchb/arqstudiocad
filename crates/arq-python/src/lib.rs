@@ -13,6 +13,7 @@
 //! | `info` | `CadEntityInfo`, `CadLayerInfo` |
 //! | `changes` | `CadChangeSet`, `CadGroup` |
 //! | `scales` | `CadScaleList`, `CadScale` |
+//! | `annotation` | `CadAnnotations`, `CadAnnotationScale`: at which scale annotations are seen |
 //! | `hatching` | hatch patterns: `.pat` files, tiles, the strokes inside a boundary |
 //! | `view` | `CadView`: the document rendered on the CPU for the viewport |
 //!
@@ -22,6 +23,7 @@
 
 use pyo3::prelude::*;
 
+mod annotation;
 mod block_tables;
 mod changes;
 mod dimension_styles;
@@ -102,6 +104,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     info::register(m)?;
     layouts::register(m)?;
     scales::register(m)?;
+    annotation::register(m)?;
     grid_snap::register(m)?;
     units::register(m)?;
     text_styles::register(m)?;

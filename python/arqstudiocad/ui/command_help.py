@@ -86,6 +86,8 @@ def help_names() -> dict[str, str]:
         "status:LWT": tr("Lineweight"),
         "status:SPACE": tr("Paper or Model"),
         "status:UNITS": tr("Drawing Units"),
+        "status:ANNOSCALE": tr("Annotation Scale"),
+        "status:ANNOALL": tr("All Annotations"),
         "control:viewport_scale": tr("Viewport scale"),
         "menu:viewports": tr("Multiple Viewports"),
         "status:TRANSPARENCY": tr("Transparency"),
@@ -588,6 +590,14 @@ def help_texts() -> dict[str, str]:
             "Says what a unit of the drawing is, for its scales and hatches. Click to "
             "choose another: nothing drawn changes size."
         ),
+        "status:ANNOSCALE": tr(
+            "Says at which scale the model's annotations are seen. Click to choose another: "
+            "those that have it take its size and place."
+        ),
+        "status:ANNOALL": tr(
+            "Shows all the annotations, dimmed those without the current scale, or only "
+            "those with it."
+        ),
         "status:TRANSPARENCY": tr("Shows or hides the transparency of the objects."),
     }
 
@@ -604,6 +614,8 @@ COMMANDS = {
     "status:LWT": "LWDISPLAY",
     "status:TRANSPARENCY": "TRANSPARENCYDISPLAY",
     "status:UNITS": "UNITS",
+    "status:ANNOSCALE": "CANNOSCALE",
+    "status:ANNOALL": "ANNOALLVISIBLE",
     "control:viewport_scale": "VPSCALE",
     "menu:viewports": "MVIEW",
     "viewport:maximize": "VPMAX",

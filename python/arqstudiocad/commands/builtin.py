@@ -23,6 +23,7 @@ from arqstudiocad.commands import (
     Option,
     Prompt,
 )
+from arqstudiocad.commands.annotation_scales import ANNOTATION_SCALE_COMMANDS
 from arqstudiocad.commands.arraying import ARRAY_COMMAND, PATH_ARRAY_COMMAND, POLAR_ARRAY_COMMAND
 from arqstudiocad.commands.blocks import BLOCK_COMMANDS, close_block_editor, save_block
 from arqstudiocad.commands.boundary import BOUNDARY_COMMANDS
@@ -649,6 +650,7 @@ def builtin_registry() -> CommandRegistry:
             *GRID_COMMANDS,
             *UNITS_COMMANDS,
             *SCALE_COMMANDS,
+            *ANNOTATION_SCALE_COMMANDS,
             *POINT_COMMANDS,
             *BOUNDARY_COMMANDS,
             *HATCH_COMMANDS,

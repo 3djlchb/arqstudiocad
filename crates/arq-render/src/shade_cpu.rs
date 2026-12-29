@@ -12,6 +12,7 @@
 
 use std::ops::Range;
 
+use arq_core::Transparency;
 use arq_geometry::Bounds2;
 use tiny_skia::Pixmap;
 
@@ -62,7 +63,7 @@ pub(crate) fn paint_in_bands(
     let seen = |b: &Option<Bounds2>| {
         b.is_some_and(|b| b.intersects(visible, arq_geometry::Tolerance::default()))
     };
-    let opacity = |t| if style.transparency { alpha(t) } else { 255 };
+    let opacity = |t: Transparency| alpha(t.seen(style.transparency));
     let pixels = pixmap.data_mut();
     let canvas = Canvas { width, height };
     // The faces in bands of rows, a band a core, when there are enough of

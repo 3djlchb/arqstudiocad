@@ -530,13 +530,7 @@ fn window(
     let style = VisualStyle::from_name(viewport.visual_style).unwrap_or_default();
     let look = view
         .filter(|_| viewport.on && !viewport.perspective && factor.is_some())
-        .map(|view| {
-            let sight = Sight {
-                layers: doc.layer_looks(viewport.id),
-                ..Sight::default()
-            };
-            (view, style, sight)
-        });
+        .map(|view| (view, style, doc.viewport_sight(viewport.id)));
     let factor = factor.unwrap_or(1.0);
     let shape = doc.viewport_shape(viewport.id).map(Arc::new);
     Some((
