@@ -9,6 +9,7 @@ from PySide6.QtCore import QSettings
 from pytestqt.qtbot import QtBot
 from test_trim import Harness
 
+from arqstudiocad.core import CadApplication
 from arqstudiocad.events import LineweightDisplayChanged
 from arqstudiocad.ui.main_window import MainWindow
 from arqstudiocad.ui.options_dialog import (
@@ -79,6 +80,22 @@ def test_the_switch_shows_the_active_drawing_and_the_viewport_follows(
     assert switch.action.isChecked()
     window.session.activate(document)
     assert not switch.action.isChecked()
+
+
+def test_a_drawing_saved_with_its_lineweights_shown_opens(
+    window: MainWindow, tmp_path: Path
+) -> None:
+    application = CadApplication()
+    drawing = application.create_document("thick")
+    drawing.add_line((0.0, 0.0), (10.0, 0.0))
+    drawing.lineweight_display = True
+    for kind in ("dwg", "dxf"):
+        path = tmp_path / f"thick.{kind}"
+        application.save_document(drawing.id, path)
+        document = window.session.open_document(path)
+        viewport = window.viewports[document.id]
+        assert viewport.view.lineweights == (0.25, 1.0, viewport.devicePixelRatioF())
+        assert window.lineweight_switch.action.isChecked()
 
 
 def test_options_set_lwdefault_and_the_display_scale(window: MainWindow) -> None:
