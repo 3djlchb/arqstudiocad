@@ -183,7 +183,8 @@ interactive mockup, and accepted as proposed (2026-12-27).
 - Everything it makes is one undo step.
 - **LAYOUT** on the command line has AutoCAD's options: Copy, Delete, New,
   Rename, Set, Template, Saveas and `?`.
-- **Page Setup** (PAGESETUP) changes the paper (A0 to A4, ANSI, ARCH or a
+- **Page Setup** (PAGESETUP; a manager since [ADR 0074](0074-plotting-to-pdf.md)
+  D11) changes the paper (A0 to A4, ANSI, ARCH or a
   size of one's own), its orientation and margins; the sheet behind changes
   as they are chosen, and Cancel leaves it as it was. The
   printer and the plot style table are shown as read, and changed with 04.6.
@@ -376,6 +377,8 @@ the three systems; on the CPU 8.8 ms with one viewport and 9.2 with four,
   blocks, layers, linetypes and text styles that this drawing lacks. A block
   it has by the same name is used as it is here. The kinds of object that are
   not copied between drawings yet stay behind, and are said by name.
+  The window opens at once and its pictures come one after another (2026-12-28):
+  those of a large drawing with 21 sheets take 2.5 s on the reference machine.
 - **PAGESETUP** changes the paper, which way it lies and its margins while the
   window is open; Cancel gives it back. The paper keeps its lower left corner
   when the drawing had it elsewhere than its margins put it. The printer and

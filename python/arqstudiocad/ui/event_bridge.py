@@ -12,6 +12,7 @@ from arqstudiocad.events import (
     ActiveDocumentChanged,
     ActiveLayerChanged,
     AnnotationsChanged,
+    AutoScaleChanged,
     BlockRenamed,
     BlockSaved,
     BlockUsed,
@@ -33,9 +34,11 @@ from arqstudiocad.events import (
     MenuBarChanged,
     NavigationDisplayChanged,
     OptionsChanged,
+    PlotStylesChanged,
     SelectionChanged,
     TransparencyDisplayChanged,
     ViewportsChanged,
+    ViewportsScaled,
     VisualStyleChanged,
     WorkFinished,
     WorkStarted,
@@ -65,12 +68,15 @@ class QtEventBridge(QObject):
     language_changed = Signal(object)
     grid_snap_changed = Signal(object)
     annotations_changed = Signal(object)
+    auto_scale_changed = Signal(object)
     lineweight_display_changed = Signal(object)
     options_changed = Signal(object)
     transparency_display_changed = Signal(object)
     navigation_display_changed = Signal(object)
     menu_bar_changed = Signal(object)
+    plot_styles_changed = Signal(object)
     viewports_changed = Signal(object)
+    viewports_scaled = Signal(object)
     visual_style_changed = Signal(object)
     work_started = Signal(object)
     work_finished = Signal(object)
@@ -97,12 +103,15 @@ class QtEventBridge(QObject):
             LanguageChanged: self.language_changed,
             GridSnapChanged: self.grid_snap_changed,
             AnnotationsChanged: self.annotations_changed,
+            AutoScaleChanged: self.auto_scale_changed,
             LineweightDisplayChanged: self.lineweight_display_changed,
             OptionsChanged: self.options_changed,
             TransparencyDisplayChanged: self.transparency_display_changed,
             NavigationDisplayChanged: self.navigation_display_changed,
             MenuBarChanged: self.menu_bar_changed,
+            PlotStylesChanged: self.plot_styles_changed,
             ViewportsChanged: self.viewports_changed,
+            ViewportsScaled: self.viewports_scaled,
             VisualStyleChanged: self.visual_style_changed,
             WorkStarted: self.work_started,
             WorkFinished: self.work_finished,

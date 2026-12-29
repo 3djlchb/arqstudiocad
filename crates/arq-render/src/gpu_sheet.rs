@@ -3,8 +3,9 @@
 //!
 //! Each viewport keeps its own geometry on the card, as the drawing's only
 //! view does, so panning and zooming the sheet change uniforms alone. Each
-//! is painted in a pass of its own, in its part of the picture: one with
-//! translucent colors or shaded faces needs the depth cleared for it.
+//! is painted in its part of the picture, in one pass with those it is not
+//! over: one with translucent colors or shaded faces needs the depth cleared
+//! where it is.
 
 use super::{GpuRenderer, KEYS, Kept, OFFSCREEN, Pipelines, texture};
 use crate::overlay::Overlay;
@@ -215,35 +216,11 @@ impl GpuRenderer {
             }
         }
         let load = wgpu::LoadOp::Load;
-        for ((layer, pipelines), cut) in frame
-            .windows
-            .iter()
-            .zip(&prepared.windows)
-            .zip(&prepared.cuts)
-        {
-            let Some((_, kept)) = self.windows.iter().find(|(id, _)| *id == layer.id) else {
-                continue;
-            };
-            let keys = target.keys.filter(|_| kept.depth());
-            let apart = cut.as_ref().and_then(|_| self.cutter.target());
-            let mut pass = match apart {
-                Some((view, resolve)) => {
-                    let nothing = wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT);
-                    begin(encoder, view, resolve, nothing, keys)
-                }
-                None => begin(encoder, target.view, None, load, keys),
-            };
-            let (x, y) = layer.at;
-            let (width, height) = layer.camera.size();
-            pass.set_viewport(x as f32, y as f32, width as f32, height as f32, 0.0, 1.0);
-            pass.set_scissor_rect(x, y, width, height);
-            self.draw_kept(kept, &mut pass, pipelines, target.format);
-            drop(pass);
-            if let (Some(range), Some(_)) = (cut, apart) {
-                let mut pass = begin(encoder, target.view, None, load, None);
-                pass.set_scissor_rect(x, y, width, height);
-                self.cutter.draw(&mut pass, target.format, range.clone());
-            }
+        let mut drawn = 0;
+        for run in frame.runs_apart() {
+            let windows = drawn..drawn + run.len();
+            drawn = windows.end;
+            self.draw_run(encoder, frame, prepared, target, windows);
         }
         // The paper's own, and over it the overlay, which keeps no depth.
         let keys = target.keys.filter(|_| self.kept.depth());
@@ -257,6 +234,67 @@ impl GpuRenderer {
         }
         pass.set_bind_group(0, &self.kept.bind_group, &[]);
         self.overlay.draw(&mut pass, target.format);
+    }
+
+    /// Viewports none of which is over another, in as few passes as they
+    /// need: those with a depth apart from those without, and those cut out
+    /// first on nothing and then onto the sheet. A pass of its own for each
+    /// one cut out cleared and resolved the whole picture every time: 74 ms
+    /// a frame with 200 (reference machine, 2026-12-27).
+    fn draw_run(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        frame: &SheetFrame<'_>,
+        prepared: &Prepared,
+        target: &Target<'_>,
+        run: std::ops::Range<usize>,
+    ) {
+        let load = wgpu::LoadOp::Load;
+        let windows: Vec<_> = run
+            .filter_map(|i| {
+                let layer = &frame.windows[i];
+                let (_, kept) = self.windows.iter().find(|(id, _)| *id == layer.id)?;
+                Some((layer, kept, &prepared.windows[i], &prepared.cuts[i]))
+            })
+            .collect();
+        for (deep, is_cut) in [(false, false), (true, false), (false, true), (true, true)] {
+            let mut some = windows
+                .iter()
+                .filter(|(_, kept, _, cut)| (kept.depth(), cut.is_some()) == (deep, is_cut))
+                .peekable();
+            if some.peek().is_none() {
+                continue;
+            }
+            let keys = target.keys.filter(|_| deep);
+            let apart = self.cutter.target().filter(|_| is_cut);
+            let mut pass = match apart {
+                Some((view, resolve)) => {
+                    let nothing = wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT);
+                    begin(encoder, view, resolve, nothing, keys)
+                }
+                None => begin(encoder, target.view, None, load, keys),
+            };
+            for (layer, kept, pipelines, _) in some.clone() {
+                let (x, y) = layer.at;
+                let (width, height) = layer.camera.size();
+                pass.set_viewport(x as f32, y as f32, width as f32, height as f32, 0.0, 1.0);
+                pass.set_scissor_rect(x, y, width, height);
+                self.draw_kept(kept, &mut pass, pipelines, target.format);
+            }
+            drop(pass);
+            if apart.is_none() {
+                continue;
+            }
+            let mut pass = begin(encoder, target.view, None, load, None);
+            for (layer, _, _, cut) in some {
+                let (x, y) = layer.at;
+                let (width, height) = layer.camera.size();
+                pass.set_scissor_rect(x, y, width, height);
+                if let Some(range) = cut {
+                    self.cutter.draw(&mut pass, target.format, range.clone());
+                }
+            }
+        }
     }
 }
 

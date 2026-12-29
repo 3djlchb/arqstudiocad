@@ -72,7 +72,7 @@ failed=()
 echo "== arq-render's GPU tests on $BACKEND"
 cargo test -q -p arq-render --lib --no-run || exit 1
 mapfile -t rust < <(cargo test -q -p arq-render --lib -- --list 2>/dev/null |
-    sed -n 's/^\(gpu[a-z_]*::[^:]*::[^:]*\): test$/\1/p')
+    sed -n 's/^\(gpu[a-z_]*::.*\): test$/\1/p')
 if [[ ${#rust[@]} -eq 0 ]]; then
     echo "FAIL: no GPU test found in arq-render: nothing would be checked" >&2
     exit 1

@@ -11,6 +11,8 @@ from arqstudiocad.core import CadChangeSet, CadDocument, CadLayoutViewport
 from arqstudiocad.i18n import tr
 from arqstudiocad.layout_making import device_text, page_text
 from arqstudiocad.layout_viewports import same_scale, scale_text
+from arqstudiocad.missing_scales import give_missing, missing_scales
+from arqstudiocad.plot_styles import BY_NAME_SUFFIX, PlotStyleLibrary, table_text
 from arqstudiocad.session import Session
 from arqstudiocad.ui.number_format import parse_number
 from arqstudiocad.ui.property_grid import Choice, Property, Section
@@ -20,6 +22,8 @@ from arqstudiocad.ui.view_turn import same, unit
 VARIES = "__varies__"
 #: A scale that is none of those in use, and a view that is none's.
 CUSTOM = "__custom__"
+#: The row whose double click gives the annotations left out the scale.
+GIVE_SCALE = "viewport.give_scale"
 
 
 def _common(viewports: Sequence[CadLayoutViewport], of: Callable[[CadLayoutViewport], Any]) -> Any:
@@ -58,7 +62,25 @@ def _direction_name(viewport: CadLayoutViewport) -> str:
     return next((name for name, at in PRESET_DIRECTIONS.items() if same(unit(at), seen)), CUSTOM)
 
 
-def sheet_section(document: CadDocument) -> Section:
+def _plot_styles(name: str, tables: PlotStyleLibrary) -> Property:
+    """The sheet's plot style table, one of those there are (ADR 0074 D2)."""
+    names = tables.names()
+    known = {each.casefold(): each for each in names}
+    choices = [Choice(table_text(""), ""), *(Choice(each, each) for each in names)]
+    value = known.get(name.strip().casefold(), name)
+    if value and value not in names:
+        found = tables.state(name) == "found"
+        shown = name if found else tr("{name} (not found)", name=name)
+        if name.casefold().endswith(BY_NAME_SUFFIX):
+            shown = tr("{name} (not used yet)", name=name)
+        choices.insert(1, Choice(shown, value))
+    label = next(choice.label for choice in choices if choice.value == value)
+    return Property(
+        "sheet.plot_styles", tr("Plot styles"), label, choices=choices, choice_value=value
+    )
+
+
+def sheet_section(document: CadDocument, tables: PlotStyleLibrary) -> Section:
     """The layout in front: its name, which may be written, and its page, as
     PAGESETUP says it (ADR 0072 D6)."""
     layout = next(each for each in document.layouts if each.id == document.front_layout)
@@ -70,7 +92,7 @@ def sheet_section(document: CadDocument) -> Section:
             Property("sheet.name", tr("Name"), layout.name, editable=True),
             (tr("Paper"), page),
             (tr("Printer"), device_text(layout.printer)),
-            (tr("Plot styles"), device_text(layout.plot_styles)),
+            _plot_styles(layout.plot_styles, tables),
             (tr("Viewports"), str(len(document.layout_viewports(layout.id)))),
         ],
     )
@@ -125,6 +147,7 @@ def viewport_sections(
         value = sides[name]
         return tr("*Varies*") if value == VARIES else units.length_text(value)
 
+    annotations = _annotations(document, viewports)
     return [
         Section(
             "viewport",
@@ -144,6 +167,7 @@ def viewport_sections(
                 (tr("Clipped"), said),
             ],
         ),
+        *([] if annotations is None else [annotations]),
         Section(
             "geometry",
             tr("Geometry"),
@@ -155,6 +179,33 @@ def viewport_sections(
     ]
 
 
+def _annotations(document: CadDocument, viewports: Sequence[CadLayoutViewport]) -> Section | None:
+    """The scale of the annotations seen through it, how many have it, and
+    how many do not and are not seen (ADR 0073 D4); None for several, or
+    where there are none."""
+    if len(viewports) != 1 or not document.annotations.exist:
+        return None
+    seen = document.annotations.through(viewports[0].id)
+    left_out = len(seen.lacking) + seen.unable
+    without: tuple[str, str] | Property = (tr("Without it, not seen"), str(left_out))
+    if seen.lacking and seen.listed:
+        without = Property(
+            GIVE_SCALE,
+            tr("Without it, not seen"),
+            tr(
+                "{count}: double-click to add {scale}",
+                count=str(left_out),
+                scale=seen.scale.name,
+            ),
+            dialog=True,
+        )
+    return Section(
+        "viewport_annotations",
+        tr("Annotations"),
+        [(tr("Scale"), seen.scale.name), (tr("With it"), str(seen.shown)), without],
+    )
+
+
 def edit_viewports(
     session: Session,
     document: CadDocument,
@@ -163,7 +214,8 @@ def edit_viewports(
     value: object,
     scale_to: Callable[[float], None],
 ) -> str | None:
-    """Does what row ``key`` says to them; returns why not, if refused.
+    """Does what row ``key`` says to them; returns what is to be said: why
+    not, if refused.
     ``scale_to`` gives them a scale."""
     name = key.removeprefix("viewport.")
     ids = [viewport.id for viewport in viewports]
@@ -171,6 +223,11 @@ def edit_viewports(
     def edit(operation: Callable[[CadDocument], CadChangeSet]) -> None:
         session.edit(document, operation)
 
+    if key == GIVE_SCALE:
+        missing = missing_scales(document, ids)
+        if missing is not None:
+            return give_missing(session, document, missing, missing.lacking)
+        return None
     if value in (VARIES, CUSTOM):
         return None
     if name == "scale" and isinstance(value, float):

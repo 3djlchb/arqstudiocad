@@ -62,6 +62,22 @@ def check_qt() -> CheckResult:
     return CheckResult("Qt", True, f"Qt {qVersion()}, platform plugin '{platform_name}'")
 
 
+def check_resources() -> CheckResult:
+    """The files beside the code: a package that leaves some out opens, and
+    shows buttons without a drawing."""
+    from arqstudiocad.paths import icons_dir, linetypes_dir, patterns_dir, templates_dir
+    from arqstudiocad.ui.command_icons import missing_icons
+
+    for folder in (icons_dir(), linetypes_dir(), patterns_dir(), templates_dir()):
+        if not folder.is_dir():
+            return CheckResult("resources", False, f"no folder {folder.name}")
+    missing = missing_icons()
+    if missing:
+        first = "/".join(missing[0].parts[-3:])
+        return CheckResult("resources", False, f"{len(missing)} icons missing, as {first}")
+    return CheckResult("resources", True, "icons, linetypes, patterns, templates")
+
+
 def check_settings() -> CheckResult:
     from arqstudiocad.paths import portable_dir
 
@@ -82,6 +98,7 @@ CHECKS: tuple[Callable[[], CheckResult], ...] = (
     check_languages,
     check_credits,
     check_qt,
+    check_resources,
     check_settings,
 )
 

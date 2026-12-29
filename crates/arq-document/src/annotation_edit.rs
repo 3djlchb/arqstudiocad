@@ -3,7 +3,7 @@
 //! them is `annotation`'s.
 
 use acadrust::entities::{Dimension, EntityCommon};
-use acadrust::objects::{Dictionary, DimSubtype, ObjectContextKind, ObjectType};
+use acadrust::objects::{Dictionary, DimSubtype, ObjectContextData, ObjectContextKind, ObjectType};
 use acadrust::types::{Vector2, Vector3};
 use acadrust::{EntityType, Handle};
 use arq_geometry::{Point2, Transform2};
@@ -12,6 +12,9 @@ use crate::document::Document;
 use crate::entity::EntityId;
 use crate::error::DocumentResult;
 use crate::translate::{handle, transform_whole};
+
+/// What an extension dictionary calls what keeps an object's looks.
+pub(crate) const MANAGER: &str = "AcDbContextDataManager";
 
 /// An object as it is at each of its scales, and which look says so.
 pub(crate) struct Looks(Vec<(Handle, EntityType)>);
@@ -29,6 +32,13 @@ impl Document {
                 looks.extend(self.entity_at_each_scale(&attribute));
             }
         }
+        Looks(looks)
+    }
+
+    /// Those of [`Document::looks_to_move`] at the scale of that size.
+    pub(crate) fn looks_to_move_at(&self, id: EntityId, size: f64) -> Looks {
+        let Looks(mut looks) = self.looks_to_move(id);
+        looks.retain(|(leaf, _)| self.is_leaf_at(*leaf, size));
         Looks(looks)
     }
 
@@ -122,7 +132,7 @@ impl Document {
         leaves.iter().filter_map(at).collect()
     }
 
-    fn leaves_of(&self, common: &EntityCommon) -> Vec<Handle> {
+    pub(crate) fn leaves_of(&self, common: &EntityCommon) -> Vec<Handle> {
         common
             .xdictionary_handle
             .map_or_else(Vec::new, |root| self.leaves_in(root))
@@ -131,28 +141,54 @@ impl Document {
     /// A new extension dictionary for `owner`, with a copy of `leaves` in
     /// it; those the engine does not read are not copied.
     fn give_looks(&mut self, owner: Handle, leaves: &[Handle]) -> Handle {
+        let read = |leaf: &Handle| match self.cad().objects.get(leaf) {
+            Some(ObjectType::ObjectContextData(data)) => Some((**data).clone()),
+            _ => None,
+        };
+        let looks = leaves.iter().filter_map(read).collect();
+        self.hang_looks(owner, None, looks)
+    }
+
+    /// Hangs `looks` from `owner`'s extension dictionary `root`, which had
+    /// none, or from a new one.
+    pub(crate) fn hang_looks(
+        &mut self,
+        owner: Handle,
+        root: Option<Handle>,
+        looks: Vec<ObjectContextData>,
+    ) -> Handle {
         let cad = self.cad_mut();
-        let [root, manager, list] = [(); 3].map(|()| cad.allocate_handle());
+        let [manager, list] = [(); 2].map(|()| cad.allocate_handle());
         let mut entries = Vec::new();
-        for leaf in leaves {
-            let Some(ObjectType::ObjectContextData(data)) = cad.objects.get(leaf) else {
-                continue;
-            };
-            let mut data = data.clone();
+        for mut data in looks {
             data.handle = cad.allocate_handle();
             data.owner_handle = list;
             data.reactors = vec![list];
             data.xdictionary_handle = None;
             entries.push((format!("*A{}", entries.len() + 1), data.handle));
             cad.objects
-                .insert(data.handle, ObjectType::ObjectContextData(data));
+                .insert(data.handle, ObjectType::ObjectContextData(Box::new(data)));
         }
+        let new = |handle: Handle, owner: Handle, entries: Vec<(String, Handle)>| {
+            let mut made = Dictionary::new();
+            (made.handle, made.owner, made.entries) = (handle, owner, entries);
+            ObjectType::Dictionary(made)
+        };
+        let named = (MANAGER.to_owned(), manager);
+        let there = root.filter(|root| {
+            let Some(ObjectType::Dictionary(d)) = cad.objects.get_mut(root) else {
+                return false;
+            };
+            d.entries.retain(|(name, _)| name != MANAGER);
+            d.entries.push(named.clone());
+            true
+        });
+        let root = there.unwrap_or_else(|| {
+            let root = cad.allocate_handle();
+            cad.objects.insert(root, new(root, owner, vec![named]));
+            root
+        });
         for (handle, owner, entries) in [
-            (
-                root,
-                owner,
-                vec![("AcDbContextDataManager".to_owned(), manager)],
-            ),
             (
                 manager,
                 root,
@@ -160,9 +196,7 @@ impl Document {
             ),
             (list, manager, entries),
         ] {
-            let mut made = Dictionary::new();
-            (made.handle, made.owner, made.entries) = (handle, owner, entries);
-            cad.objects.insert(handle, ObjectType::Dictionary(made));
+            cad.objects.insert(handle, new(handle, owner, entries));
         }
         root
     }
@@ -196,13 +230,13 @@ impl Document {
         }
     }
 
-    fn block_named_by(&self, block: Handle) -> Option<String> {
+    pub(crate) fn block_named_by(&self, block: Handle) -> Option<String> {
         let blocks = &self.cad().block_records;
         let found = blocks.iter().find(|b| b.handle == block);
         found.map(|b| b.name.clone())
     }
 
-    fn draw_look_by(&mut self, leaf: Handle, block: Option<Handle>) {
+    pub(crate) fn draw_look_by(&mut self, leaf: Handle, block: Option<Handle>) {
         if let (Some(block), Some(ObjectType::ObjectContextData(data))) =
             (block, self.cad_mut().objects.get_mut(&leaf))
             && let ObjectContextKind::Dim(place) = &mut data.kind

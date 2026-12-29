@@ -17,6 +17,12 @@
     "-EDITSOMB",
     "-EDITSOMBREADO"
   ],
+  "-OBJECTSCALE": [
+    "-ESCALAOBJETO"
+  ],
+  "-PLOT": [
+    "-TRAZAR"
+  ],
   "-PURGE": [
     "-LIMPIA"
   ],
@@ -25,6 +31,9 @@
   ],
   "-SCALELISTEDIT": [
     "-LISTAESCALAS"
+  ],
+  "-STYLESMANAGER": [
+    "-ADMINESTILOS"
   ],
   "-TABLE": [
     "-TABLA"
@@ -41,10 +50,14 @@
   "3DORBIT": [
     "3DORBITA"
   ],
+  "AIOBJECTSCALEADD": [],
+  "AIOBJECTSCALEREMOVE": [],
   "ALIASEDIT": [
     "EDITALIAS"
   ],
   "ANNOALLVISIBLE": [],
+  "ANNOAUTOSCALE": [],
+  "ANNORESET": [],
   "ARC": [
     "ARCO"
   ],
@@ -58,6 +71,9 @@
     "MATRIZRECTANG",
     "MATRIZ",
     "-MATRIZ"
+  ],
+  "ASPLOTTED": [
+    "COMOSEIMPRIME"
   ],
   "BCLOSE": [
     "CERRARBLOQUE"
@@ -312,6 +328,9 @@
   "NEW": [
     "NUEVO"
   ],
+  "OBJECTSCALE": [
+    "ESCALAOBJETO"
+  ],
   "OFFSET": [
     "EQDIST"
   ],
@@ -338,8 +357,15 @@
   "PLINE": [
     "POLILINEA"
   ],
+  "PLOT": [
+    "IMPRIMIR",
+    "TRAZAR"
+  ],
   "POINT": [
     "PUNTO"
+  ],
+  "PREVIEW": [
+    "PRESPREL"
   ],
   "PROPERTIES": [
     "PROPIEDADES"
@@ -350,6 +376,9 @@
   ],
   "PTYPE": [
     "TIPOPUNTO"
+  ],
+  "PUBLISH": [
+    "PUBLICAR"
   ],
   "PURGE": [
     "LIMPIA"
@@ -404,6 +433,9 @@
   ],
   "STYLE": [
     "ESTILO"
+  ],
+  "STYLESMANAGER": [
+    "ADMINESTILOS"
   ],
   "SUBTRACT": [
     "DIFERENCIA"

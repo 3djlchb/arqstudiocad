@@ -15,8 +15,9 @@ one is for, its adapter and its state. Master plan §5–§6; decisions in
 - **Changes** are transactions: one undo step each, all or nothing, reported
   as a `ChangeSet` (contract §6).
 - **Ownership** is staged (ADR 0018 D2): the own model is authoritative for
-  the kinds it owns (stage 1: layers, LINE, CIRCLE, ARC); everything else
-  lives in the DWG engine's database and is preserved.
+  the kinds it owns (layers, LINE, CIRCLE, ARC, an ELLIPSE or SPLINE lying
+  in the plan, LWPOLYLINE); everything else lives in the DWG engine's
+  database and is preserved.
 - **Coordinates** are `f64` model units; angles are radians in the core and
   degrees in commands and the interface (ADR 0010).
 
@@ -31,7 +32,8 @@ one is for, its adapter and its state. Master plan §5–§6; decisions in
 | IFC | BIM interoperability | IfcOpenShell, decoupled | phase 06 |
 | 3DM / openNURBS | Exchange with Rhino | to be evaluated | later |
 | STEP and other 3D | Per use case | to be evaluated | later |
-| SVG / PDF | Documentation, printing, delivery | — | phase 04 |
+| PDF | Layouts plotted, a page each at its size, with the drawing's layers (ADR 0074) | `arq-plot`, with pdf-writer | in use, written only |
+| SVG | Documentation, delivery | — | phase 04 |
 | OBJ / glTF, meshes | Visualization, geometry exchange, walkthroughs | — | phases 09–10 |
 | Blender / Cycles | High-quality external rendering | external process | phase 09 |
 | FFmpeg | Sequences and video | external process | phase 09 |

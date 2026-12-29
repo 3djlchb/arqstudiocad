@@ -1,0 +1,25 @@
+[package]
+name = "arq-plot"
+description = "ArqStudioCAD plotting: a sheet's scene as the bytes of a PDF"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+arq-core.workspace = true
+arq-geometry.workspace = true
+arq-render.workspace = true
+flate2.workspace = true
+pdf-writer = "0.16"
+# Paints the view of a sheet before it is plotted, as `arq-render` does.
+tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+arq-document = { workspace = true, features = ["test-support"] }

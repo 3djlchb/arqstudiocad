@@ -9,6 +9,7 @@ default-members = [
     "crates/arq-document",
     "crates/arq-core",
     "crates/arq-render",
+    "crates/arq-plot",
 ]
 
 [workspace.package]
@@ -26,6 +27,7 @@ arq-kernel = { path = "crates/arq-kernel" }
 arq-document = { path = "crates/arq-document" }
 arq-core = { path = "crates/arq-core" }
 arq-render = { path = "crates/arq-render" }
+arq-plot = { path = "crates/arq-plot" }
 wgpu = { version = "=30.0.1", default-features = false, features = ["dx12", "gles", "metal", "std", "vulkan", "wgsl"] }
 pollster = "=0.4.0"
 pyo3 = "0.29.3"
@@ -33,6 +35,8 @@ pyo3 = "0.29.3"
 # measured. Upgrade only deliberately, after the round-trip corpus and
 # tools/dwg-bench pass, and record it in ADR 0017's log.
 acadrust = "=0.6.9"
+# zlib, for the plot style tables and the PDF (ADR 0074 D10).
+flate2 = "1.1.10"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

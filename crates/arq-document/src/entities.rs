@@ -22,6 +22,7 @@ use crate::layers::LayerId;
 use crate::layouts::Space;
 use crate::lineweights::LineweightSetting;
 use crate::ocs::{PlanNormal, plan_normal};
+use crate::owned_polyline::OwnedPolyline;
 use crate::translate::{
     attachment_named, attribute_as_text, bounds_of, color_to_codec, edit_text, handle,
     is_whole_transformable, new_entity, new_mtext, new_text, read_entity, transform_whole,
@@ -686,6 +687,7 @@ impl Document {
                 })?;
         let (x, y, _) = normal.map_point(point.x(), point.y(), polyline.elevation);
         vertex.location = acadrust::types::Vector2::new(x, y);
+        self.sync_entity(id);
         Ok(())
     }
 
@@ -693,47 +695,18 @@ impl Document {
     /// bulges turned the world's way, whether it is closed, and its plane;
     /// refused for anything else and on a tilted plane.
     pub(crate) fn polyline_in_world(&self, id: EntityId) -> DocumentResult<WorldPolyline> {
-        let raw = self
-            .cad()
-            .get_entity(handle(id))
-            .ok_or(DocumentError::EntityNotFound(id))?;
-        Self::world_polyline(raw)
+        Ok(self.polyline(id)?.path())
     }
 
     /// [`Self::polyline_in_world`], of `raw`.
     pub(crate) fn world_polyline(raw: &EntityType) -> DocumentResult<WorldPolyline> {
-        let id = raw.common().handle.value();
-        let EntityType::LwPolyline(polyline) = raw else {
-            return Err(DocumentError::NotEditable {
-                id,
-                kind: raw.as_entity().entity_type(),
-            });
-        };
-        let normal = plan_normal(polyline.normal.x, polyline.normal.y, polyline.normal.z).ok_or(
-            DocumentError::NotEditable {
-                id,
-                kind: "LWPOLYLINE",
-            },
-        )?;
-        let turn = if normal == PlanNormal::Down {
-            -1.0
-        } else {
-            1.0
-        };
-        let vertices = polyline
-            .vertices
-            .iter()
-            .map(|v| {
-                let (x, y, _) = normal.map_point(v.location.x, v.location.y, polyline.elevation);
-                Ok((Point2::new(x, y)?, v.bulge * turn))
-            })
-            .collect::<Result<Vec<_>, GeometryError>>()?;
-        Ok(WorldPolyline {
-            vertices,
-            closed: polyline.is_closed,
-            normal,
-            elevation: polyline.elevation,
-        })
+        match raw {
+            EntityType::LwPolyline(polyline) => Ok(OwnedPolyline::read(polyline)?.path()),
+            other => Err(DocumentError::NotEditable {
+                id: other.common().handle.value(),
+                kind: other.as_entity().entity_type(),
+            }),
+        }
     }
 
     /// Gives lightweight polyline `id` these world vertices, open, back in
@@ -746,11 +719,7 @@ impl Document {
         normal: PlanNormal,
         elevation: f64,
     ) {
-        let turn = if normal == PlanNormal::Down {
-            -1.0
-        } else {
-            1.0
-        };
+        let turn = normal.turn();
         if let Some(EntityType::LwPolyline(polyline)) = self.cad_mut().get_entity_mut(handle(id)) {
             polyline.vertices.clear();
             for &(p, bulge) in vertices {
@@ -812,12 +781,13 @@ impl Document {
         first: Point2,
         second: Point2,
     ) -> DocumentResult<Vec<EntityId>> {
+        let source = self.polyline(id)?;
         let WorldPolyline {
             vertices,
             closed,
             normal,
             elevation,
-        } = self.polyline_in_world(id)?;
+        } = source.path();
         let pieces = if closed {
             vec![break_closed_polyline(
                 &vertices,
@@ -828,20 +798,14 @@ impl Document {
         } else {
             break_polyline(&vertices, first, second, Tolerance::DEFAULT)?
         };
-        let EntityType::LwPolyline(source) = self.cad().get_entity(handle(id)).unwrap() else {
-            unreachable!()
+        // Opened, a closed path keeps the width each segment is drawn with;
+        // an open one keeps its constant width, and these beside it.
+        let widths: Vec<_> = if closed {
+            source.widths()
+        } else {
+            let own = source.vertices().iter();
+            own.map(|v| (v.start_width, v.end_width)).collect()
         };
-        let widths: Vec<_> = source
-            .vertices
-            .iter()
-            .map(|v| {
-                if closed && source.constant_width > 0.0 {
-                    (source.constant_width, source.constant_width)
-                } else {
-                    (v.start_width, v.end_width)
-                }
-            })
-            .collect();
         if pieces.is_empty() {
             self.delete_entity(id)?;
             return Ok(Vec::new());
@@ -1090,34 +1054,22 @@ impl Document {
             ("LWPOLYLINE", _) => {}
             (kind, _) => return Err(DocumentError::NotEditable { id, kind }),
         }
+        let polyline = self.polyline(id)?;
         let WorldPolyline {
-            vertices,
+            mut vertices,
             closed,
             normal,
             elevation,
-        } = self.polyline_in_world(id)?;
-        let Some(EntityType::LwPolyline(polyline)) = self.cad().get_entity(handle(id)) else {
-            unreachable!("polyline_in_world read a polyline")
-        };
+        } = polyline.path();
         if closed || vertices.len() < 2 {
             return Err(DocumentError::NotEditable {
                 id,
                 kind: "closed LWPOLYLINE",
             });
         }
-        let constant = polyline.constant_width;
-        let widths = polyline.vertices[..vertices.len() - 1]
-            .iter()
-            .map(|v| {
-                if constant > 0.0 {
-                    (constant, constant)
-                } else {
-                    (v.start_width, v.end_width)
-                }
-            })
-            .collect();
-        let mut vertices = vertices;
         let last = vertices.len() - 1;
+        let mut widths = polyline.widths();
+        widths.truncate(last);
         vertices[last].1 = 0.0;
         let height = normal.map_point(0.0, 0.0, elevation).2;
         Ok((JoinPath { vertices, widths }, height))
@@ -1171,11 +1123,7 @@ impl Document {
                 });
             }
         };
-        let turn = if normal == PlanNormal::Down {
-            -1.0
-        } else {
-            1.0
-        };
+        let turn = normal.turn();
         let elevation = normal.map_point(0.0, 0.0, height).2;
         let widths = &chain.path.widths;
         let Some(EntityType::LwPolyline(polyline)) = self.cad_mut().get_entity_mut(handle(id))
@@ -1213,56 +1161,29 @@ impl Document {
         distance: Option<f64>,
         toward: Point2,
     ) -> DocumentResult<EntityId> {
-        let raw = self
-            .cad()
-            .get_entity(handle(id))
-            .ok_or(DocumentError::EntityNotFound(id))?;
-        let EntityType::LwPolyline(polyline) = raw else {
-            return Err(DocumentError::NotEditable {
-                id,
-                kind: raw.as_entity().entity_type(),
-            });
-        };
-        let normal = plan_normal(polyline.normal.x, polyline.normal.y, polyline.normal.z).ok_or(
-            DocumentError::NotEditable {
-                id,
-                kind: "LWPOLYLINE",
-            },
-        )?;
-        // Its vertices are in its own coordinates (OCS) already; the point
-        // comes in the world's, mapped by its plane (its own inverse).
-        let path = polyline
-            .vertices
-            .iter()
-            .map(|v| Ok((Point2::new(v.location.x, v.location.y)?, v.bulge)))
-            .collect::<Result<Vec<_>, GeometryError>>()?;
-        let (x, y, _) = normal.map_point(toward.x(), toward.y(), polyline.elevation);
-        let toward = Point2::new(x, y)?;
+        let polyline = self.polyline(id)?;
+        let WorldPolyline {
+            vertices: path,
+            closed,
+            normal,
+            elevation,
+        } = polyline.path();
         let tol = Tolerance::DEFAULT;
         let offset = match distance {
-            Some(d) => offset_polyline(&path, polyline.is_closed, d, toward, tol)?,
-            None => offset_polyline_through(&path, polyline.is_closed, toward, tol)?,
+            Some(d) => offset_polyline(&path, closed, d, toward, tol)?,
+            None => offset_polyline_through(&path, closed, toward, tol)?,
         };
-        let widths: Vec<(f64, f64)> = polyline
-            .vertices
-            .iter()
-            .map(|v| (v.start_width, v.end_width))
-            .collect();
         let copy = self.copy_entity(id)?;
-        if let Some(EntityType::LwPolyline(made)) = self.cad_mut().get_entity_mut(handle(copy)) {
-            made.vertices.clear();
-            for (i, (p, bulge)) in offset.iter().enumerate() {
-                made.add_point_with_bulge(Vector2::new(p.x(), p.y()), *bulge);
-                if widths.len() == offset.len()
-                    && let (Some(v), Some(&(start, end))) =
-                        (made.vertices.last_mut(), widths.get(i))
-                {
-                    v.start_width = start;
-                    v.end_width = end;
-                }
+        self.set_polyline_path(copy, &offset, closed, normal, elevation);
+        if polyline.vertices().len() == offset.len()
+            && let Some(EntityType::LwPolyline(made)) = self.cad_mut().get_entity_mut(handle(copy))
+        {
+            for (v, own) in made.vertices.iter_mut().zip(polyline.vertices()) {
+                v.start_width = own.start_width;
+                v.end_width = own.end_width;
             }
+            self.sync_entity(copy);
         }
-        self.sync_entity(copy);
         Ok(copy)
     }
 
@@ -1350,7 +1271,11 @@ impl Document {
     }
 
     fn reach_of(&self, e: &EntityType) -> Option<Bounds2> {
-        let own = self.block_extent(e).or_else(|| bounds_of(e))?;
+        let owned = self.owned_polyline(e.common().handle.value());
+        let own = owned
+            .and_then(OwnedPolyline::bounds)
+            .or_else(|| self.block_extent(e))
+            .or_else(|| bounds_of(e))?;
         let annotated = e.common().xdictionary_handle.is_some();
         let others = annotated.then(|| self.annotation_reach(e)).flatten();
         Some(others.map_or(own, |others| own.union(others)))
@@ -1417,7 +1342,6 @@ impl Document {
         if matches!(raw, EntityType::Viewport(_)) {
             return self.transform_viewport(id, t);
         }
-        let spline = matches!(raw, EntityType::Spline(_));
         let dimension = matches!(raw, EntityType::Dimension(_));
         if dimension {
             self.check_dimension_transform(id, t)?;
@@ -1431,11 +1355,9 @@ impl Document {
         if let Some(history) = crate::acis::history_of(raw) {
             self.drop_history(history);
         }
-        // Of the kinds transformed whole, the model owns splines in the plan
-        // only (ADR 0043 D4).
-        if spline {
-            self.sync_entity(id);
-        }
+        // Of the kinds transformed whole, the model owns polylines (ADR 0018
+        // D2) and splines in the plan (ADR 0043 D4).
+        self.sync_entity(id);
         if dimension {
             self.follow_dimension(id, t)?;
         }
@@ -1523,7 +1445,7 @@ impl Document {
         self.cad_mut()
             .remove_entity_arc(handle(id))
             .ok_or(DocumentError::EntityNotFound(id))?;
-        self.model.entities.remove(&id);
+        self.forget_entity(id);
         self.drop_fields(&fields);
         table_block.map_or(Ok(()), |name| self.drop_table_block(&name))
     }

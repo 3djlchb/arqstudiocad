@@ -31,6 +31,42 @@ pub struct KeptView {
     pub height: f64,
 }
 
+/// How near the vertical a direction is taken as from above or below by
+/// AutoCAD's arbitrary axis algorithm.
+const ARBITRARY_AXIS: f64 = 1.0 / 64.0;
+
+/// Which way of the model is right and which is up for who looks from
+/// `direction`, toward the viewer and of any length, with the view turned
+/// `twist` about it; `None` for a direction of no length or not finite.
+pub fn view_axes(direction: [f64; 3], twist: f64) -> Option<([f64; 3], [f64; 3])> {
+    let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let unit = |v: [f64; 3]| {
+        let length = dot(v, v).sqrt();
+        (length.is_finite() && length > 0.0).then(|| v.map(|c| c / length))
+    };
+    let d = unit(direction)?;
+    let hint = if d[0].abs() < ARBITRARY_AXIS && d[1].abs() < ARBITRARY_AXIS {
+        [0.0, 1.0, 0.0]
+    } else {
+        [0.0, 0.0, 1.0]
+    };
+    let along = dot(hint, d);
+    let up = unit([0, 1, 2].map(|i| hint[i] - along * d[i]))?;
+    let right = [
+        up[1] * d[2] - up[2] * d[1],
+        up[2] * d[0] - up[0] * d[2],
+        up[0] * d[1] - up[1] * d[0],
+    ];
+    if twist == 0.0 {
+        return Some((right, up));
+    }
+    // The view turns what is seen counterclockwise: its own axes turn the
+    // other way.
+    let (sin, cos) = twist.sin_cos();
+    let mix = |a: f64, b: f64| [0, 1, 2].map(|i| a * right[i] + b * up[i]);
+    Some((mix(cos, -sin), mix(sin, cos)))
+}
+
 impl Document {
     /// The view the drawing keeps; `None` when it has no `*Active`
     /// viewport.
@@ -60,6 +96,13 @@ impl Document {
             .ok_or(DocumentError::ViewportNotFound(viewport))?;
         write_kept(vport, direction, center, height);
         Ok(())
+    }
+
+    /// How many times as wide as high what the drawing's view shows is, as
+    /// its file says it; `None` when it does not.
+    pub fn shown_aspect(&self) -> Option<f64> {
+        let aspect = self.cad().vports.get(ACTIVE)?.aspect_ratio;
+        (aspect.is_finite() && aspect > 0.0).then_some(aspect)
     }
 
     /// Keeps a parallel view in the drawing: seen from `direction`, without

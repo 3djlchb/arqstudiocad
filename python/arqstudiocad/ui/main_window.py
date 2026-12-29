@@ -108,6 +108,7 @@ from arqstudiocad.dynamic_input import DynamicInput
 from arqstudiocad.events import (
     ActiveDocumentChanged,
     AnnotationsChanged,
+    AutoScaleChanged,
     CommandFinished,
     CommandMessage,
     CommandPrompt,
@@ -123,14 +124,17 @@ from arqstudiocad.events import (
     MenuBarChanged,
     NavigationDisplayChanged,
     OptionsChanged,
+    PlotStylesChanged,
     SelectionChanged,
     TransparencyDisplayChanged,
     ViewportsChanged,
+    ViewportsScaled,
     VisualStyleChanged,
     WorkStarted,
 )
 from arqstudiocad.gpu import ShadingBench, bench_shading
 from arqstudiocad.i18n import available_languages, current_language, set_language, tr
+from arqstudiocad.plot_styles import PlotStyleLibrary, sheet_of
 from arqstudiocad.product import APP_NAME
 from arqstudiocad.recent_files import same_file
 from arqstudiocad.renderer import (
@@ -186,6 +190,7 @@ from arqstudiocad.ui.history_panel import HistoryPanel
 from arqstudiocad.ui.interface_font import GENERAL, InterfaceFont, dress, section
 from arqstudiocad.ui.layers_panel import LayersPanel
 from arqstudiocad.ui.layout_paper import given_paper
+from arqstudiocad.ui.linetype_render import linetype_shape_glyphs
 from arqstudiocad.ui.list_settings import (
     save_settings,
     saved_settings,
@@ -201,6 +206,7 @@ from arqstudiocad.ui.options_dialog import (
     save_options,
     saved_options,
 )
+from arqstudiocad.ui.other_places import places_elsewhere
 from arqstudiocad.ui.palette_layout import (
     BOTTOM,
     COMMAND_LINE_LOCATIONS,
@@ -294,6 +300,7 @@ if TYPE_CHECKING:
     from arqstudiocad.pattern_drafts import PatternDraft
     from arqstudiocad.pattern_library import PatternLibrary
     from arqstudiocad.ui.hatch_preview import HatchPreview
+    from arqstudiocad.ui.missing_scales_notice import MissingScalesOffer
     from arqstudiocad.ui.palettes_dialog import PaletteSettingsDialog
     from arqstudiocad.value_library import ValueLibrary
 
@@ -313,6 +320,8 @@ TRANSPARENCY_SETTING = "transparency_display"
 #: Whether the menu bar shows in the Ribbon layout (MENUBAR, ADR 0049 D5):
 #: the user's, kept with the application's settings, shown at first.
 MENU_BAR_SETTING = "menubar"
+#: Whether a scale chosen is given to all the annotations (ANNOAUTOSCALE).
+AUTO_SCALE_SETTING = "annotations/auto_scale"
 #: The user's command aliases, as JSON (ADR 0055 D4).
 ALIASES_SETTING = "aliases"
 #: Whether the view cube and the navigation bar show over model space
@@ -488,6 +497,8 @@ class MainWindow(QMainWindow):
         library_file: Path | None = None,
         patterns_file: Path | None = None,
         fills_file: Path | None = None,
+        plot_styles_folder: Path | None = None,
+        sheet_templates_folder: Path | None = None,
         interface_font: InterfaceFont | None = None,
     ) -> None:
         """``palettes_file``: where the user's custom palettes are kept;
@@ -495,7 +506,9 @@ class MainWindow(QMainWindow):
         ``library_file``: the same for their library of lists of values
         (ADR 0060 D6), read when it is first shown. ``patterns_file``: the
         same for their hatch patterns, and ``fills_file`` for their colors
-        and gradients (ADR 0070 D2).
+        and gradients (ADR 0070 D2). ``plot_styles_folder``: the folder of
+        their plot style tables (ADR 0074 D2); without one, only ours.
+        ``sheet_templates_folder``: that of their templates of sheets (D12).
         ``interface_font``: what sets the interface's font (ADR 0068); None
         leaves the system's."""
         super().__init__()
@@ -534,6 +547,8 @@ class MainWindow(QMainWindow):
             self.session.set_transparency_display(shown not in (False, "false"))
             menu_bar = settings.value(MENU_BAR_SETTING, True)
             self.session.set_menu_bar(menu_bar not in (False, "false"))
+            auto_scale = settings.value(AUTO_SCALE_SETTING, False)
+            self.session.auto_scale.set_on(auto_scale in (True, "true"))
             self.session.set_navigation_display(
                 **{
                     field: settings.value(key, True) not in (False, "false")
@@ -717,6 +732,18 @@ class MainWindow(QMainWindow):
         # Docked palettes change only their side's thickness (ADR 0058 D3).
         self.fixed_separators = FixedSeparators(self)
         self.command_actions.toggle("PALETTES", self._palettes_unpressed, self.any_palette_open)
+        # Pressed while the sheet in front is seen as plotted (ADR 0074 D4).
+        self.command_actions.toggle(
+            "ASPLOTTED", lambda: self.command_actions.run("ASPLOTTED"), self.seen_as_plotted
+        )
+        for signal in (
+            self.events.active_document_changed,
+            self.events.viewports_changed,
+            self.events.document_changed,
+            self.events.document_closed,
+        ):
+            signal.connect(lambda _event: self._show_as_plotted())
+        self.events.plot_styles_changed.connect(self._on_plot_styles_changed)
         for dock in (*self.panels.values(), self.command_window):
             dock.toggleViewAction().toggled.connect(lambda _on: self._show_palettes_state())
         #: :meth:`share_sides` is to run once the event loop turns.
@@ -785,6 +812,8 @@ class MainWindow(QMainWindow):
         #: that hatch seen in the drawing.
         self.hatch_tools = HatchTools(self)
         self.hatch_preview: HatchPreview | None = None
+        #: The notice of the annotations a viewport leaves out, once needed.
+        self.missing_scales: MissingScalesOffer | None = None
         self.hatch_tools.answer = lambda text: self.runner.execute(text)
         self.hatch_tools.leave = self._focus_drawing
         self.hatch_tools.ask = self._ask_hatch_click
@@ -804,6 +833,9 @@ class MainWindow(QMainWindow):
         self.viewport_tools.maximized = self._is_maximized
         self.viewport_tools.ask_unit = self._ask_scale_unit
         self.properties_panel.scale_to = self.viewport_tools.scale_to
+        self.properties_panel.open_scales = lambda: self.command_actions.run("OBJECTSCALE")
+        self.properties_panel.open_units = lambda: self.command_actions.run("UNITS")
+        self.properties_panel.ask_unit = self._ask_scale_unit
         section(self.formula_bar, "ribbon")
         self._formula_bar_place = self.tabs_strip.addWidget(self.formula_bar)
         self._formula_bar_place.setVisible(False)
@@ -866,6 +898,11 @@ class MainWindow(QMainWindow):
         self.runner.context.drawing_shown = lambda: not self.full_window.active
         self.runner.context.on_sheet = self._on_sheet
         self.runner.context.layout_paper = lambda: given_paper(self._options.layout_paper)
+        self.runner.context.lineweight_default = lambda: self._options.lineweight_default
+        self.runner.context.linetype_glyphs = linetype_shape_glyphs
+        self.runner.context.plot_styles = PlotStyleLibrary(plot_styles_folder)
+        self.runner.context.sheet_templates = sheet_templates_folder
+        self.properties_panel.plot_styles = self.runner.context.plot_styles
         self._coordinates = QLabel()
         #: What waits for the plan, in another view (ADR 0030 D4).
         self._view_notice = QLabel()
@@ -901,6 +938,7 @@ class MainWindow(QMainWindow):
         self.annotation_scale_button.ask_unit = self._ask_scale_unit
         self.statusBar().addPermanentWidget(self.annotation_scale_button)
         self.events.annotations_changed.connect(self._on_annotations_changed)
+        self.events.auto_scale_changed.connect(self._on_auto_scale_changed)
         self.viewport_switch = ViewportSwitch(self.viewport_tools)
         self.statusBar().addPermanentWidget(self.viewport_switch)
         # The active drawing's grid (F7, 02.18), first, as AutoCAD's.
@@ -922,6 +960,8 @@ class MainWindow(QMainWindow):
         # Changing the viewports modifies the drawing (as AutoCAD).
         self.events.viewports_changed.connect(self._update_tab_titles)
         self.events.viewports_changed.connect(self._update_title)
+        self.events.viewports_changed.connect(lambda _event: self._look_for_missing_scales())
+        self.events.viewports_scaled.connect(self._on_viewports_scaled)
         # Running snaps (F3) and ORTHO (F8): the window gets their shortcuts.
         self.drafting_bar = DraftingBar(self.session.drafting, self.events)
         self.statusBar().addPermanentWidget(self.drafting_bar)
@@ -995,6 +1035,10 @@ class MainWindow(QMainWindow):
             self._file_menu.addAction(self.command_actions[name])
             if name == "OPEN":
                 self._file_menu.addMenu(self.recent_menu)
+        self._file_menu.addSeparator()
+        for name in ("PLOT", "PREVIEW", "PUBLISH"):
+            self._file_menu.addAction(self.command_actions[name])
+        self._file_menu.addSeparator()
         self._start_page_action = self._file_menu.addAction("")
         self._start_page_action.triggered.connect(lambda: self.command_actions.run("STARTPAGE"))
         self._file_menu.addSeparator()
@@ -1021,7 +1065,7 @@ class MainWindow(QMainWindow):
         # A layout's viewports (ADR 0072 D4), for the Classic layout too.
         self._layouts_menu = self._view_menu.addMenu("")
         self._layouts_menu.setObjectName("menu_view_layouts")
-        for name in ("LAYOUTNEW", "LAYOUT T", "PAGESETUP"):
+        for name in ("LAYOUTNEW", "LAYOUT T", "PAGESETUP", "ASPLOTTED", "STYLESMANAGER"):
             self._layouts_menu.addAction(self.command_actions[name])
         self._viewports_menu = self._view_menu.addMenu("")
         self._viewports_menu.setObjectName("menu_view_viewports")
@@ -1272,6 +1316,11 @@ class MainWindow(QMainWindow):
         self._solid_editing_menu = self._modify_menu.addMenu("")
         for name in ("UNION", "SUBTRACT", "INTERSECT"):
             self._solid_editing_menu.addAction(self.command_actions[name])
+        # AutoCAD's Modify > Annotative Object Scale (ADR 0073 D6).
+        self._object_scale_menu = self._modify_menu.addMenu("")
+        self._object_scale_menu.setObjectName("menu_modify_object_scale")
+        for name in ("AIOBJECTSCALEADD", "AIOBJECTSCALEREMOVE", "OBJECTSCALE", "ANNORESET"):
+            self._object_scale_menu.addAction(self.command_actions[name])
 
         self._help_menu = menu_bar.addMenu("")
         self._about_action = self._help_menu.addAction("")
@@ -1367,6 +1416,7 @@ class MainWindow(QMainWindow):
         self._dimension_menu.setTitle(tr("Dime&nsion"))
         self._modify_menu.setTitle(tr("&Modify"))
         self._solid_editing_menu.setTitle(tr("&Solid Editing"))
+        self._object_scale_menu.setTitle(tr("Annotative Ob&ject Scale"))
         self._help_menu.setTitle(tr("&Help"))
         self._about_action.setText(tr("&About {app}"))
         self._welcome.setText(
@@ -1930,6 +1980,22 @@ class MainWindow(QMainWindow):
             for pane in space.pane_list()
         ]
 
+    def seen_as_plotted(self) -> bool:
+        """Whether the sheet in front is seen with its plot styles."""
+        document = self.session.active
+        if document is None or not document.is_open or document.front_layout is None:
+            return False
+        sheet = sheet_of(document, document.front_layout)
+        return sheet is not None and sheet.plot_styles_shown
+
+    def _show_as_plotted(self) -> None:
+        self.command_actions["ASPLOTTED"].setChecked(self.seen_as_plotted())
+
+    def _on_plot_styles_changed(self, _event: PlotStylesChanged) -> None:
+        for pane in self._panes():
+            pane.follow_plot_styles()
+        self.properties_panel.refresh()
+
     def _on_viewports_changed(self, event: ViewportsChanged) -> None:
         """A drawing's viewports changed (ADR 0052): shown again as it
         keeps them, a command's prompt given to the current one, the
@@ -1951,6 +2017,44 @@ class MainWindow(QMainWindow):
         self._refresh_grips()
         self._show_view(current)
         self._show_ribbon_context()
+
+    def _missing_scales(self) -> "MissingScalesOffer":
+        """The notice of what a viewport leaves out (ADR 0073 D4), made when
+        some annotation first is."""
+        if self.missing_scales is None:
+            from arqstudiocad.ui.missing_scales_notice import MissingScalesOffer
+
+            self.missing_scales = MissingScalesOffer(
+                self.session, self.events, self._current_pane, self.viewport_tools.idle, self
+            )
+        return self.missing_scales
+
+    def _on_viewports_scaled(self, event: ViewportsScaled) -> None:
+        """Offered once what gave them the scale has ended."""
+
+        def offer() -> None:
+            document = self._document(event.document_id)
+            if document is not None:
+                self._missing_scales().offer(document, event.viewports)
+
+        QTimer.singleShot(0, self, offer)
+
+    def _look_for_missing_scales(self) -> None:
+        """A viewport entered may leave out annotations it left out before.
+        The notice looks by itself from its first time on."""
+        document = self.session.active
+        if (
+            self.missing_scales is None
+            and document is not None
+            and document.entered_viewport is not None
+            and document.annotations.exist
+        ):
+            self._missing_scales().follow()
+
+    def _on_auto_scale_changed(self, event: AutoScaleChanged) -> None:
+        """ANNOAUTOSCALE changed: kept for the next session."""
+        if self._settings is not None:
+            self._settings.setValue(AUTO_SCALE_SETTING, event.on)
 
     def _is_maximized(self) -> bool:
         """Whether a viewport of the layout in front takes the whole view."""
@@ -2110,8 +2214,9 @@ class MainWindow(QMainWindow):
             )
             delete.setEnabled(len(document.layouts) > 1)
             menu.addSeparator()
-            add("page", tr("Page Setup…"), lambda: self._set_page(document, chosen))
-            menu.addSeparator()
+            add("page", tr("Page Setup…"), lambda: self._run_on(document, chosen, "PAGESETUP"))
+        add("plot", tr("Plot…"), lambda: self._run_on(document, layout, "PLOT"))
+        menu.addSeparator()
         previous = add(
             "previous", tr("Previous Tab"), lambda: self._show_layout(document, space.previous)
         )
@@ -2122,11 +2227,12 @@ class MainWindow(QMainWindow):
         size = menu.sizeHint()
         popup(menu, QPoint(at.x(), at.y() - size.height()))
 
-    def _set_page(self, document: CadDocument, layout: int) -> None:
-        """The page of ``layout``, brought to the front first."""
+    def _run_on(self, document: CadDocument, layout: int | None, command: str) -> None:
+        """``command`` for ``layout``, or for the model, brought to the front
+        first."""
         self._show_layout(document, layout)
         if document.front_layout == layout:
-            self.runner.execute("PAGESETUP")
+            self.runner.execute(command)
 
     def _enter_viewport(self, document: CadDocument, viewport: int | None) -> None:
         """A double click on a sheet enters ``viewport``, or leaves the one
@@ -2176,6 +2282,7 @@ class MainWindow(QMainWindow):
             viewport=viewport_id,
             layout=layout,
             paper=None if layout is None else given_paper(self._options.layout_paper),
+            plot_styles=self.runner.context.plot_styles.shown_with,
         )
         section(viewport, "model_space")
         self._style_viewport(viewport)
@@ -2329,6 +2436,7 @@ class MainWindow(QMainWindow):
         scales = tools.scale_menu(menu)
         scales.setTitle(tr("Scale: {scale}", scale=tools.scale))
         menu.addMenu(scales)
+        tools.add_missing_scales(menu)
         menu.addAction(tools.actions["viewport:lock"])
         menu.addAction(tools.actions["viewport:content"])
 
@@ -2344,6 +2452,7 @@ class MainWindow(QMainWindow):
             own.addAction(self.command_actions["MVIEW"])
             own.addSeparator()
             own.addAction(self.command_actions["PAGESETUP"])
+            own.addAction(self.command_actions["PLOT"])
             action = own.addAction(tr("Zoom to the Sheet"))
             action.setObjectName("zoom_sheet")
             action.triggered.connect(lambda _on=False: viewport.zoom_extents())
@@ -2451,6 +2560,7 @@ class MainWindow(QMainWindow):
         them again; it is modified, as with another view."""
         for viewport in self._panes(event.document_id):
             viewport.show_annotations()
+        self._refresh_grips()
         self._update_tab_titles(event)
         self._update_title(event)
 
@@ -3978,8 +4088,10 @@ class MainWindow(QMainWindow):
             if document.id not in self.model_spaces or not document.is_open:
                 continue
             grips = tuple(shown_grips(self.session, document)) if idle else ()
+            elsewhere = places_elsewhere(self.session, document) if idle else None
             for viewport in self._panes(document.id):
                 viewport.show_grips(grips, self._hot_grip if idle else None)
+                viewport.show_other_places(elsewhere)
 
     def _show_coordinates(self, x: float, y: float) -> None:
         """The cursor's coordinates, in the drawing's units with its

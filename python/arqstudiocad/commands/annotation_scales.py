@@ -1,16 +1,17 @@
-"""CANNOSCALE, ANNOALLVISIBLE and MSLTSCALE (ADR 0073 D5, D8): the model's
-current annotation scale, whether the annotations without it show, and
-whether its linetypes go by it. AutoCAD's system variables; saved with the
-drawing, but no edit of it."""
+"""CANNOSCALE, ANNOALLVISIBLE, MSLTSCALE and ANNOAUTOSCALE (ADR 0073 D4, D5,
+D8): the model's current annotation scale, whether the annotations without it
+show, whether its linetypes go by it, and whether a scale chosen is given to
+all the annotations. AutoCAD's system variables; the first three are saved
+with the drawing, but no edit of it, and the last is the user's."""
 
 from collections.abc import Callable
-from functools import partial
 
 from arqstudiocad.annotation_scales import change_annotations
 from arqstudiocad.commands import Command, CommandCancelledError, CommandContext, CommandScript
 from arqstudiocad.commands.viewports import ask_unit
 from arqstudiocad.core import CadAnnotations, CadError
 from arqstudiocad.i18n import tr
+from arqstudiocad.missing_scales import auto_scale_text, choose_current_scale
 
 
 def cannoscale(ctx: CommandContext) -> CommandScript:
@@ -27,16 +28,12 @@ def cannoscale(ctx: CommandContext) -> CommandScript:
         if text == now:
             return
         try:
-            change_annotations(ctx.session, document, partial(_set_current, scale=text))
+            said = choose_current_scale(ctx.session, document, text)
         except CadError:
             ctx.message(tr("{text} is not a scale.", text=text))
             continue
         break
-    ctx.message(tr("Annotation scale: {scale}.", scale=document.annotations.current.name))
-
-
-def _set_current(annotations: CadAnnotations, scale: str) -> None:
-    annotations.set_current(scale)
+    ctx.message(said or tr("Annotation scale: {scale}.", scale=now))
 
 
 def _zero_or_one(
@@ -80,8 +77,24 @@ def msltscale(ctx: CommandContext) -> CommandScript:
     )
 
 
+def annoautoscale(ctx: CommandContext) -> CommandScript:
+    """ANNOAUTOSCALE: a scale chosen is given to all the annotations. Above
+    zero it is on, else off, as AutoCAD's: there the number also says which
+    layers are left out, and here those off, frozen or locked always are."""
+    auto_scale = ctx.session.auto_scale
+    now = int(auto_scale.on)
+    while True:
+        value = yield ctx.number(tr("Enter new value for ANNOAUTOSCALE"), default=now, signed=True)
+        if value in range(-4, 5):
+            break
+        ctx.message(tr("ANNOAUTOSCALE is 0 (off) or 1 (on)."))
+    auto_scale.set_on(value > 0)
+    ctx.message(auto_scale_text(value > 0))
+
+
 ANNOTATION_SCALE_COMMANDS = (
     Command("CANNOSCALE", cannoscale),
     Command("ANNOALLVISIBLE", annoallvisible),
+    Command("ANNOAUTOSCALE", annoautoscale),
     Command("MSLTSCALE", msltscale),
 )

@@ -12,7 +12,8 @@ use arq_geometry::Point2;
 use crate::document::Document;
 use crate::entity::EntityId;
 use crate::error::{DocumentError, DocumentResult};
-use crate::layouts::{Layout, LayoutId, Space};
+use crate::layouts::{Layout, LayoutId, Page, Space};
+use crate::plot_placing::{self, stored_margins};
 
 /// The block a drawing always has, of the layout last used.
 const ACTIVE: &str = "*Paper_Space";
@@ -20,14 +21,14 @@ const ACTIVE: &str = "*Paper_Space";
 const FORBIDDEN: [char; 14] = [
     '<', '>', '/', '\\', '"', ':', ';', '?', '*', '|', ',', '=', '`', '\n',
 ];
+/// The characters a file's name cannot have, and how long a table's may be.
+const FORBIDDEN_IN_FILES: [char; 9] = ['<', '>', '/', '\\', '"', ':', '?', '*', '|'];
+const LONGEST_TABLE_NAME: usize = 255;
 /// The printer of a page no printer was chosen for, as AutoCAD names it.
 const NO_PRINTER: &str = "none_device";
 /// How AutoCAD plots a new layout: its own objects first, with lineweights
 /// and plot styles, at one of the usual scales (group code 70).
 const PLOT_FLAGS: i32 = 688;
-/// What is plotted: the layout (code 74); at 1:1 (code 75).
-const PLOT_LAYOUT: i16 = 5;
-const PLOT_1_TO_1: i16 = 16;
 /// Linetypes as long on the paper through every viewport (PSLTSCALE).
 const PAPER_LINETYPES: i16 = 1;
 /// The widest or highest a paper may be, in millimetres.
@@ -141,6 +142,58 @@ impl Document {
             give_first_page(layout, inches);
         }
         put_page(layout, &kept, page);
+        self.leave_setup(id, &kept.page)
+    }
+
+    /// Gives `layouts` the plot style table `name`, a file's name without
+    /// its folder; empty, none. Whether there is such a file is not asked:
+    /// a drawing names tables other machines have (ADR 0074 D2).
+    pub fn set_plot_styles(&mut self, layouts: &[LayoutId], name: &str) -> DocumentResult<()> {
+        let name = name.trim();
+        check_table_name(name)?;
+        let before: Vec<Layout> = layouts.iter().filter_map(|id| self.layout(*id)).collect();
+        self.change_plotting(layouts, |layout| {
+            name.clone_into(&mut layout.plot_style_sheet)
+        })?;
+        for kept in before {
+            self.leave_setup(kept.id, &kept.page)?;
+        }
+        Ok(())
+    }
+
+    /// Has the layout `id` use no page setup with a name when its page is
+    /// not what it was, which was `before`: it is not that one any more.
+    pub(crate) fn leave_setup(&mut self, id: LayoutId, before: &Page) -> DocumentResult<()> {
+        if before.setup.is_empty() || self.layout(id).is_none_or(|now| now.page == *before) {
+            return Ok(());
+        }
+        self.change_plotting(&[id], |layout| layout.plot_page_name.clear())
+    }
+
+    /// Shows the layout `id` with the plot styles it names, as it will be
+    /// plotted, or with the drawing's own colors (ADR 0074 D4).
+    pub fn show_plot_styles(&mut self, id: LayoutId, shown: bool) -> DocumentResult<()> {
+        self.change_plotting(&[id], |layout| layout.plot_flags.show_plot_styles = shown)
+    }
+
+    /// Changes how `layouts` are plotted, all of them or none.
+    pub(crate) fn change_plotting(
+        &mut self,
+        layouts: &[LayoutId],
+        change: impl Fn(&mut CodecLayout),
+    ) -> DocumentResult<()> {
+        for id in layouts {
+            self.layout(*id).ok_or(DocumentError::LayoutNotFound(*id))?;
+        }
+        self.touch_structure();
+        self.note_document();
+        for id in layouts {
+            if let Some(layout) = self.codec_layout_mut(*id) {
+                // What the file said of its page, as it was written there.
+                layout.raw_plot_settings_codes = None;
+                change(layout);
+            }
+        }
         Ok(())
     }
 
@@ -264,6 +317,12 @@ impl Document {
         let done = self.copy_onto(&ids);
         self.bring_to_front(front)?;
         self.enter_viewport(entered)?;
+        let template = self.sheet_template(id);
+        self.set_sheet_template(made, template.as_deref())?;
+        let kind = self.sheet_kind(id);
+        self.set_sheet_kind(made, kind.as_ref())?;
+        let title = self.sheet_title(id);
+        self.set_sheet_title(made, title.as_deref())?;
         Ok(Brought {
             id: made,
             left_out: done?,
@@ -338,6 +397,9 @@ impl Document {
             self.enlist_viewport(to.value(), made);
             self.bring_annotation_scale(source, from.value(), to.value());
         }
+        self.set_sheet_template(made, source.sheet_template(id).as_deref())?;
+        self.set_sheet_kind(made, source.sheet_kind(id).as_ref())?;
+        self.set_sheet_title(made, source.sheet_title(id).as_deref())?;
         Ok(Brought { id: made, left_out })
     }
 
@@ -378,34 +440,40 @@ impl Document {
     }
 
     fn check_layout_name(&self, name: &str, but: Option<LayoutId>) -> DocumentResult<()> {
-        let refuse = |why: &str| {
-            Err(DocumentError::UnsupportedOperation(format!(
-                "{name:?} {why}"
-            )))
-        };
-        if name.trim().is_empty()
-            || name.trim() != name
-            || name.chars().count() > 255
-            || name.contains(FORBIDDEN)
-        {
-            return refuse("cannot be the name of a layout");
-        }
+        check_name(name)?;
         let same = |other: &str| other.to_lowercase() == name.to_lowercase();
-        let taken = same("Model")
-            || self
-                .layouts()
-                .iter()
-                .any(|l| Some(l.id) != but && same(&l.name));
-        if taken {
-            return refuse("is the name of another layout");
+        let others = self.layouts();
+        if others.iter().any(|l| Some(l.id) != but && same(&l.name)) {
+            return Err(taken(name));
         }
         Ok(())
     }
 }
 
+/// Refuses a `name` no layout may have.
+pub(crate) fn check_name(name: &str) -> DocumentResult<()> {
+    if name.to_lowercase() == "model" {
+        return Err(taken(name));
+    }
+    if name.trim().is_empty()
+        || name.trim() != name
+        || name.chars().count() > 255
+        || name.contains(FORBIDDEN)
+    {
+        let why = format!("{name:?} cannot be the name of a layout");
+        return Err(DocumentError::UnsupportedOperation(why));
+    }
+    Ok(())
+}
+
+/// What is said when another layout has `name`.
+pub(crate) fn taken(name: &str) -> DocumentError {
+    DocumentError::UnsupportedOperation(format!("{name:?} is the name of another layout"))
+}
+
 /// Refuses a page that is not one: with no size, or whose margins leave
 /// nothing to print on.
-fn check_page(page: PageSetup) -> DocumentResult<()> {
+pub(crate) fn check_page(page: PageSetup) -> DocumentResult<()> {
     let (width, height) = page.size;
     let [left, bottom, right, top] = page.margins;
     let side = |s: f64| s.is_finite() && s > 0.0 && s <= LARGEST_PAPER;
@@ -425,11 +493,24 @@ fn check_page(page: PageSetup) -> DocumentResult<()> {
     }
 }
 
+/// Refuses what cannot be the name of a plot style table's file.
+pub(crate) fn check_table_name(name: &str) -> DocumentResult<()> {
+    if name.chars().count() > LONGEST_TABLE_NAME
+        || name.contains(|c: char| c.is_control() || FORBIDDEN_IN_FILES.contains(&c))
+    {
+        return Err(DocumentError::InvalidTableName(name.to_owned()));
+    }
+    Ok(())
+}
+
 /// What AutoCAD's new layouts say of how they are plotted.
-fn give_first_page(layout: &mut CodecLayout, inches: bool) {
-    layout.plot_flags = PlotFlags::from_bits(PLOT_FLAGS);
-    layout.plot_type = PLOT_LAYOUT;
-    layout.plot_scale_type = PLOT_1_TO_1;
+pub(crate) fn give_first_page(layout: &mut CodecLayout, inches: bool) {
+    layout.plot_flags = PlotFlags {
+        show_plot_styles: layout.plot_flags.show_plot_styles,
+        ..PlotFlags::from_bits(PLOT_FLAGS)
+    };
+    layout.plot_type = plot_placing::LAYOUT;
+    layout.plot_scale_type = plot_placing::ONE_TO_ONE;
     (layout.plot_scale_numerator, layout.plot_scale_denominator) = (1.0, 1.0);
     layout.plot_scale_factor = 1.0;
     layout.plot_paper_units = i16::from(!inches);
@@ -439,31 +520,37 @@ fn give_first_page(layout: &mut CodecLayout, inches: bool) {
     }
 }
 
+/// What a page setup calls a paper of this size.
+pub(crate) fn paper_name_of(size: (f64, f64)) -> String {
+    let (short, long) = (size.0.min(size.1), size.0.max(size.1));
+    match paper_of(size) {
+        Some(paper) => paper.paper_name.to_owned(),
+        None => format!("UserDefinedMetric_({short:.2}_x_{long:.2}MM)"),
+    }
+}
+
 /// Writes `page` as a page setup says it: the paper upright, and the
 /// drawing turned on it when it lies down.
-fn put_page(layout: &mut CodecLayout, kept: &Layout, page: PageSetup) {
+pub(crate) fn put_page(layout: &mut CodecLayout, kept: &Layout, page: PageSetup) {
+    // As it is before its paper is another, which tells it.
+    let unit = crate::layouts::sheet_unit(layout);
     let (width, height) = page.size;
-    let [left, bottom, right, top] = page.margins;
     let turned = width > height;
-    let (upright, margins) = if turned {
-        ((height, width), [top, left, bottom, right])
+    let upright = if turned {
+        (height, width)
     } else {
-        ((width, height), [left, bottom, right, top])
+        (width, height)
     };
     (layout.paper_width, layout.paper_height) = upright;
-    layout.plot_rotation = i16::from(turned);
+    layout.plot_rotation = i16::from(turned) + 2 * i16::from(kept.page.placing.upside_down);
     [
         layout.plot_margin_left,
         layout.plot_margin_bottom,
         layout.plot_margin_right,
         layout.plot_margin_top,
-    ] = margins;
-    layout.paper_size = match paper_of(page.size) {
-        Some(paper) => paper.paper_name.to_owned(),
-        None => format!("UserDefinedMetric_({:.2}_x_{:.2}MM)", upright.0, upright.1),
-    };
+    ] = stored_margins(layout.plot_rotation, page.margins);
+    layout.paper_size = paper_name_of(page.size);
     // The paper on the sheet, as the drawing's limits say it.
-    let unit = crate::layouts::sheet_unit(layout);
     let (origin_x, origin_y) = (layout.plot_origin_x, layout.plot_origin_y);
     let by_margins = |m: [f64; 4]| ((-m[0] - origin_x) / unit, (-m[1] - origin_y) / unit);
     let near = |a: Point2, (x, y): (f64, f64)| {

@@ -25,6 +25,7 @@ use arq_core::{Color, EntityId, FaceItem, Lineweight, SpaceItem, Transparency};
 use arq_geometry::{Bounds2, Point2, Point3};
 
 use crate::parts::{each_part, parts_for};
+use crate::pens::Pens;
 use crate::scene::Entry;
 use crate::{View, VisualStyle};
 
@@ -90,6 +91,8 @@ pub(crate) struct LineRun {
     /// follows ([`silhouette_shift`]), where its own faces, seen edge-on
     /// there, cannot hide it whatever way a rasterizer rounds.
     pub(crate) outward: Option<(f64, f64)>,
+    /// Its entity's layer, said only of what is seen to be plotted.
+    pub(crate) layer: Option<Arc<str>>,
 }
 
 /// How many pixels a silhouette `px` pixels wide is drawn out of the
@@ -333,15 +336,16 @@ pub(crate) type FaceDrawings = HashMap<EntityId, Arc<EntityFaces>>;
 
 impl Shade {
     /// What `entries` show from `view`, their lines in space in `space`
-    /// and their faces in `faces`, as `style` draws them (ADR 0057 D6).
+    /// and their faces in `faces`, as the visual style draws them (ADR 0057
+    /// D6), in the colors and widths of a plot style table, if any.
     pub(crate) fn new(
         entries: &[Entry],
         space: &HashMap<EntityId, Arc<[SpaceItem]>>,
         faces: &FaceDrawings,
         view: View,
-        style: VisualStyle,
+        look: (VisualStyle, Option<&Pens>),
     ) -> Shade {
-        Shade::in_parts(entries, space, faces, view, style, parts_for)
+        Shade::in_parts(entries, space, faces, view, look, parts_for)
     }
 
     /// [`Shade::new`], split into as many parts as `parts` says for its
@@ -351,12 +355,18 @@ impl Shade {
         space: &HashMap<EntityId, Arc<[SpaceItem]>>,
         faces: &FaceDrawings,
         view: View,
-        style: VisualStyle,
+        (style, pens): (VisualStyle, Option<&Pens>),
         parts: impl Fn(usize) -> usize,
     ) -> Shade {
         let (edges, hidden, xray) = (style.edges(), style.hidden(), style.xray());
         // X-Ray: faces at least this see-through, or as their object.
         let xray_floor = Transparency::from_percent(crate::visual_style::XRAY_TRANSPARENCY);
+        // The color of a face or a line, and how wide its lines are.
+        let plotted = |color| pens.map_or(color, |pens| pens.color(color));
+        let width = |color, entry: &Entry| {
+            let own = entry.style.unplotted.unwrap_or(entry.style.lineweight);
+            pens.and_then(|pens| pens.width(color)).unwrap_or(own)
+        };
         let (right, up) = view.axes();
         let toward = unit(view.direction());
         let light = unit([
@@ -525,7 +535,7 @@ impl Shade {
                 })
                 .collect();
             FaceRun {
-                color: item.color,
+                color: plotted(item.color),
                 transparency: if hidden {
                     Transparency::OPAQUE
                 } else if xray && entry.style.transparency.percent() < xray_floor.percent() {
@@ -557,12 +567,13 @@ impl Shade {
                 })
                 .collect();
             LineRun {
-                color: item.color,
+                color: plotted(item.color),
                 transparency: entry.style.transparency,
-                lineweight: entry.style.lineweight,
+                lineweight: width(item.color, entry),
                 points,
                 bounds: bounds.bounds(),
                 outward: None,
+                layer: entry.style.layer.clone(),
             }
         };
         let faces = each_part(&face_items, face_parts, face_work, |part| {
@@ -633,12 +644,13 @@ impl Shade {
                 })
                 .collect();
             LineRun {
-                color: item.color,
+                color: plotted(item.color),
                 transparency: entry.style.transparency,
-                lineweight: entry.style.lineweight,
+                lineweight: width(item.color, entry),
                 points,
                 bounds: bounds.bounds(),
                 outward,
+                layer: entry.style.layer.clone(),
             }
         }));
         Shade {

@@ -88,6 +88,8 @@ def help_names() -> dict[str, str]:
         "status:UNITS": tr("Drawing Units"),
         "status:ANNOSCALE": tr("Annotation Scale"),
         "status:ANNOALL": tr("All Annotations"),
+        "status:ANNOAUTO": tr("Scales Added Automatically"),
+        "viewport:nearest": tr("Nearest Scale"),
         "control:viewport_scale": tr("Viewport scale"),
         "menu:viewports": tr("Multiple Viewports"),
         "status:TRANSPARENCY": tr("Transparency"),
@@ -103,6 +105,14 @@ def help_texts() -> dict[str, str]:
         "SAVE": tr("Saves the current drawing to its file."),
         "SAVEAS": tr("Saves a copy of the drawing under another name, folder or version."),
         "CLOSE": tr("Closes the current drawing, asking first if it has unsaved changes."),
+        "PLOT": tr(
+            "Makes a PDF of the layout, or of the model: its paper, its styles and its scale, "
+            "beside a view of how it comes out."
+        ),
+        "PREVIEW": tr("Shows the layout large, as it will be plotted, and plots it from there."),
+        "PUBLISH": tr(
+            "Makes a PDF of all the layouts, or of those you tick: one file, or one each."
+        ),
         "UNDO": tr("Reverses the last action."),
         "REDO": tr("Restores the last action undone."),
         "LINE": tr(
@@ -258,8 +268,16 @@ def help_texts() -> dict[str, str]:
             "their viewports and what is drawn on them."
         ),
         "PAGESETUP": tr(
-            "Changes the paper of the layout, its orientation and its margins. The sheet changes "
-            "as you choose."
+            "Sets the paper of the layouts and how they are plotted, each its own or in page "
+            "setups that several layouts use."
+        ),
+        "ASPLOTTED": tr(
+            "Shows the layout as it will be plotted, with the colors and widths of its plot "
+            "styles, while you work on it."
+        ),
+        "STYLESMANAGER": tr(
+            "Keeps the plot style tables: makes, edits, renames and removes them, brings in "
+            ".ctb files, and gives one to the layouts."
         ),
         "MVIEW": tr(
             "Makes a viewport on the layout, by two corners. It shows the whole model at the "
@@ -308,6 +326,14 @@ def help_texts() -> dict[str, str]:
         "TOOLBAR": tr("Shows, hides and customizes the toolbars."),
         "UNITS": tr("Sets the format and the precision of lengths and angles."),
         "SCALELISTEDIT": tr("Adds, changes and removes the scales the drawing offers."),
+        "OBJECTSCALE": tr("Shows and changes the scales of the selected annotations."),
+        "AIOBJECTSCALEADD": tr(
+            "Gives the selected annotations the current scale: they show at it, with its size."
+        ),
+        "AIOBJECTSCALEREMOVE": tr("Takes the current scale from the selected annotations."),
+        "ANNORESET": tr(
+            "Puts the selected annotations, at all their scales, where they are at the current one."
+        ),
         "RENAME": tr("Renames layers, blocks, styles and other named items."),
         "PURGE": tr("Removes the items the drawing does not use, such as layers and blocks."),
         "OPTIONS": tr("Customizes the program's preferences."),
@@ -598,6 +624,14 @@ def help_texts() -> dict[str, str]:
             "Shows all the annotations, dimmed those without the current scale, or only "
             "those with it."
         ),
+        "status:ANNOAUTO": tr(
+            "A scale chosen, in the model or for a viewport, is added to all the annotations, "
+            "but those on layers off, frozen or locked."
+        ),
+        "viewport:nearest": tr(
+            "After a zoom, gives the viewport the nearest scale in use that shows as much, "
+            "and locks it."
+        ),
         "status:TRANSPARENCY": tr("Shows or hides the transparency of the objects."),
     }
 
@@ -616,6 +650,7 @@ COMMANDS = {
     "status:UNITS": "UNITS",
     "status:ANNOSCALE": "CANNOSCALE",
     "status:ANNOALL": "ANNOALLVISIBLE",
+    "status:ANNOAUTO": "ANNOAUTOSCALE",
     "control:viewport_scale": "VPSCALE",
     "menu:viewports": "MVIEW",
     "viewport:maximize": "VPMAX",

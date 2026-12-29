@@ -6,7 +6,7 @@
 
 use std::hint::black_box;
 
-use arq_core::{CadDocument, Document, PlanGeometry, SnapKind};
+use arq_core::{CadDocument, Document, PlanGeometry, PolylineStyle, SnapKind};
 use arq_geometry::{Arc, Bounds2, Circle, Geometry2, Line, Point2};
 use criterion::{Criterion, criterion_group, criterion_main};
 
@@ -286,5 +286,78 @@ fn stretch_polygon(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, queries, quick_edits, stretch_polygon, index_build);
+/// 100,000 lightweight polylines of 8 vertices, one side in three an arc
+/// and one polyline in ten with a width (ADR 0018 D2, stage 2).
+fn polyline_drawing() -> Document {
+    let mut doc = Document::new();
+    for i in 0..SIDE * SIDE {
+        let (x, y) = ((i % SIDE) as f64 * STEP, (i / SIDE) as f64 * STEP);
+        let vertices: Vec<_> = (0..8_u32)
+            .map(|k| {
+                let turn = f64::from(k) * std::f64::consts::FRAC_PI_4;
+                let bulge = if k % 3 == 0 { 0.3 } else { 0.0 };
+                (p(x + 3.0 * turn.cos(), y + 3.0 * turn.sin()), bulge)
+            })
+            .collect();
+        let style = PolylineStyle {
+            width: if i % 10 == 0 { 0.2 } else { 0.0 },
+            ..PolylineStyle::default()
+        };
+        doc.add_polyline_with(&vertices, true, style).expect("add");
+    }
+    doc
+}
+
+/// What owning the polylines costs when a drawing opens, and what reading
+/// and editing them takes.
+fn polylines(c: &mut Criterion) {
+    use criterion::BatchSize;
+    use std::time::Duration;
+    let doc = polyline_drawing();
+    let dir = tempfile::tempdir().expect("folder");
+    let path = dir.path().join("polylines.dwg");
+    doc.save(&path).expect("save");
+    let mut group = c.benchmark_group("100k polylines");
+    group
+        .sample_size(10)
+        .warm_up_time(Duration::from_secs(1))
+        .measurement_time(Duration::from_secs(5));
+    group.bench_function("open the DWG", |b| {
+        b.iter_batched(
+            || (),
+            |()| black_box(Document::open(&path).expect("open")),
+            BatchSize::PerIteration,
+        )
+    });
+    group.bench_function("read every entity", |b| {
+        b.iter_with_large_drop(|| black_box(doc.entities()))
+    });
+    let mut cad = CadDocument::from_document(doc);
+    let ids: Vec<_> = cad
+        .document()
+        .entities()
+        .iter()
+        .map(|e| e.id())
+        .take(1_000)
+        .collect();
+    group.bench_function("grips of 1000", |b| b.iter(|| black_box(cad.grips(&ids))));
+    group.bench_function("snapshot", |b| b.iter(|| black_box(cad.snapshot())));
+    group.bench_function("vertex moved + undo", |b| {
+        b.iter(|| {
+            cad.set_polyline_vertex(ids[0], 1, p(-9.0, -9.0))
+                .expect("move");
+            cad.undo().expect("undo")
+        })
+    });
+    group.finish();
+}
+
+criterion_group!(
+    benches,
+    queries,
+    quick_edits,
+    stretch_polygon,
+    index_build,
+    polylines
+);
 criterion_main!(benches);

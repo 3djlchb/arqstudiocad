@@ -1486,7 +1486,7 @@ impl CadDocument {
 
     /// `ids` with the edges of their viewports and the viewports of their
     /// edges (`Document::with_edges`); in model space, each once.
-    fn with_edges(&self, ids: &[EntityId]) -> Vec<EntityId> {
+    pub(crate) fn with_edges(&self, ids: &[EntityId]) -> Vec<EntityId> {
         self.document().with_edges(ids)
     }
 
@@ -2134,12 +2134,12 @@ fn stretch_regions(
 }
 
 /// `ids` without repeats, in first-seen order.
-fn distinct(ids: &[EntityId]) -> Vec<EntityId> {
+pub(crate) fn distinct(ids: &[EntityId]) -> Vec<EntityId> {
     let mut seen = std::collections::HashSet::new();
     ids.iter().copied().filter(|id| seen.insert(*id)).collect()
 }
 
-fn check_transformable(e: &Entity) -> CadResult<()> {
+pub(crate) fn check_transformable(e: &Entity) -> CadResult<()> {
     if e.is_transformable() {
         return Ok(());
     }
@@ -2448,7 +2448,7 @@ fn by_height(pieces: &[Piece], tol: Tolerance) -> Vec<Vec<Piece>> {
     levels
 }
 
-fn check_unlocked(doc: &Document, e: &Entity) -> CadResult<()> {
+pub(crate) fn check_unlocked(doc: &Document, e: &Entity) -> CadResult<()> {
     check_layer_unlocked(doc, e.id(), e.layer())
 }
 

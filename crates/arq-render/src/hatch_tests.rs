@@ -64,12 +64,14 @@ fn item(shape: Shape, color: u8, glass: u8, mm: Lineweight) -> DrawItem {
             scale: 1.0,
             lineweight: mm,
             transparency: Transparency::from_percent(glass),
+            layer: None,
+            plotted: None,
         })),
         run: None,
     }
 }
 
-fn plain(shape: Shape, color: u8) -> DrawItem {
+pub(crate) fn plain(shape: Shape, color: u8) -> DrawItem {
     item(shape, color, 0, Lineweight::Default)
 }
 

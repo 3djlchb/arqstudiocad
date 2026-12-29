@@ -4,6 +4,7 @@
 //! model space's tab sees them as the layer table says.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use acadrust::Handle;
 use acadrust::entities::{EntityType, Viewport};
@@ -18,6 +19,7 @@ use crate::error::{DocumentError, DocumentResult};
 use crate::layers::{Layer, LayerId};
 use crate::layouts::Space;
 use crate::lineweights::{Lineweight, LineweightSetting};
+use crate::plot_styles::PlotStyleTable;
 use crate::translate::{color_from_codec, handle};
 use crate::transparency::Transparency;
 
@@ -105,6 +107,13 @@ pub struct Sight {
     pub annotations: Option<AnnotationSight>,
     /// How many times longer the linetypes are (MSLTSCALE).
     pub linetypes: f64,
+    /// The table whose colors and widths it is seen with, as it will be
+    /// plotted (ADR 0074 D4); `None`: with the drawing's own.
+    pub plot_styles: Option<Arc<PlotStyleTable>>,
+    /// Whether it is seen as it reaches the paper (ADR 0074 D8): without
+    /// what is on a layer that is not plotted, and each thing saying its
+    /// layer ([`crate::LineStyle::layer`]).
+    pub plotted: bool,
 }
 
 impl Default for Sight {
@@ -114,6 +123,8 @@ impl Default for Sight {
             layers: LayerLooks::default(),
             annotations: None,
             linetypes: 1.0,
+            plot_styles: None,
+            plotted: false,
         }
     }
 }

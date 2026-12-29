@@ -1159,3 +1159,94 @@ fn the_objects_of_a_layout_undone_are_found_no_more() {
     assert_eq!(cad.document().space_in_front(), Space::Layout(copy.id));
     assert_eq!(cad.pick(p(60.0, 50.0), 0.5).unwrap(), found);
 }
+
+#[test]
+fn a_plot_style_table_for_every_layout_is_one_undo_step() {
+    let mut cad = CadDocument::new();
+    cad.add_layout("A-02", None).unwrap();
+    let ids: Vec<_> = cad.document().layouts().iter().map(|l| l.id).collect();
+    let named = |cad: &CadDocument| {
+        let layouts = cad.document().layouts().into_iter();
+        layouts
+            .map(|l| (l.page.plot_styles, l.page.plot_styles_shown))
+            .collect::<Vec<_>>()
+    };
+    let before = named(&cad);
+    let changes = cad.set_plot_styles(&ids, "monochrome.ctb").unwrap();
+    assert!(changes.document_changed());
+    cad.show_plot_styles(ids[0], true).unwrap();
+    let after = named(&cad);
+    assert!(after.iter().all(|(name, _)| name == "monochrome.ctb"));
+    assert!(after[0].1 && !after[1].1);
+    cad.undo().unwrap();
+    cad.undo().unwrap();
+    assert_eq!(named(&cad), before);
+}
+
+#[test]
+fn page_setups_are_undone_and_redone() {
+    let page = |width: f64| GivenSetup {
+        page: PageSetup {
+            size: (width, 297.0),
+            margins: [5.0; 4],
+        },
+        plot_styles: String::new(),
+        options: PlotOptions {
+            transparency: Some(true),
+            ..PlotOptions::default()
+        },
+        placing: PlotPlacing::default(),
+        shown: None,
+    };
+    let mut other = Document::new();
+    other.put_page_setup("Site", &page(300.0), None).unwrap();
+    let mut cad = CadDocument::new();
+    let (id, _) = cad.add_layout("A", Some(page(420.0).page)).unwrap();
+    let said = |cad: &CadDocument| {
+        let setups: Vec<(String, Option<(f64, f64)>)> = cad
+            .document()
+            .page_setups()
+            .into_iter()
+            .map(|setup| (setup.name, setup.page.size))
+            .collect();
+        (setups, cad.document().layout(id).unwrap().page)
+    };
+    type Step = fn(&mut CadDocument, LayoutId, &Document, &GivenSetup);
+    let steps: [Step; 7] = [
+        |cad, _, _, page| drop(cad.put_page_setup("One", page, None).unwrap()),
+        |cad, id, _, _| drop(cad.use_page_setup(&[id], "One").unwrap()),
+        |cad, _, _, _| drop(cad.put_page_setup("Two", &wider(), Some("One")).unwrap()),
+        |cad, _, other, _| drop(cad.bring_page_setups(other, &["Site"]).unwrap()),
+        |cad, _, _, _| drop(cad.remove_page_setup("Site").unwrap()),
+        |cad, _, _, _| drop(cad.remove_page_setup("Two").unwrap()),
+        |cad, id, _, page| drop(cad.change_setup(&[id], page).unwrap()),
+    ];
+    let mut states = vec![said(&cad)];
+    for step in steps {
+        step(&mut cad, id, &other, &page(500.0));
+        assert_eq!(cad.undo_name(), Some("PAGESETUP"));
+        states.push(said(&cad));
+        assert_ne!(states[states.len() - 1], states[states.len() - 2]);
+    }
+    for state in states.iter().rev().skip(1) {
+        cad.undo().unwrap();
+        assert_eq!(said(&cad), *state);
+    }
+    for state in &states[1..] {
+        cad.redo().unwrap();
+        assert_eq!(said(&cad), *state);
+    }
+}
+
+fn wider() -> GivenSetup {
+    GivenSetup {
+        page: PageSetup {
+            size: (900.0, 600.0),
+            margins: [0.0; 4],
+        },
+        plot_styles: "monochrome.ctb".to_owned(),
+        options: PlotOptions::default(),
+        placing: PlotPlacing::default(),
+        shown: Some(true),
+    }
+}
