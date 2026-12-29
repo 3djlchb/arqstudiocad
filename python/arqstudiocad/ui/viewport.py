@@ -584,13 +584,15 @@ class Viewport(QWidget):
         # LWDEFAULT in millimetres and the display scale, the user's
         # (Options, ADR 0047 D2), for when the drawing shows lineweights.
         self._lineweights = (LINEWEIGHT_DEFAULT_MM, 1.0)
-        self.show_lineweights()
         self._image: QImage | None = None
         self._pixels: bytes = b""  # keeps the image's memory alive
         self._dirty = True
         # The outlines of many entities as last painted, by whether they are
         # being dragged: what was asked, the image and its bytes.
         self._outlines_kept: dict[bool, tuple[object, QImage, bytes]] = {}
+        # It draws again when the drawing shows them, so what a redraw
+        # touches is there before.
+        self.show_lineweights()
         # Show what the drawing keeps (ADR 0030 D2), or all of it, at
         # whatever size the widget ends up, until the user zooms or pans (a
         # new tab starts tiny, then grows).
@@ -3678,10 +3680,13 @@ class Viewport(QWidget):
 
     def _detach_gpu(self) -> None:
         self._unwatch_surface()
-        self._expose_wait.stop()
         if self._gpu:
             self.view.detach_window()
             self._gpu = False
+        # A widget deleted loses its children, this timer among them, before
+        # its native window.
+        with contextlib.suppress(RuntimeError):
+            self._expose_wait.stop()
 
     def _gpu_failed(self, reason: str) -> None:
         """Back to the CPU rasterizer in this widget, for this session."""
