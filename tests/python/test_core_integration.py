@@ -199,6 +199,7 @@ def test_the_public_module_exports_every_native_class() -> None:
         "text_strokes",
         "tiled_pattern_line",
         "unit_millimetres",
+        "usual_scales_in",
     }
     assert callable(native.probe_gpu_backend)
     for name in core.__all__:

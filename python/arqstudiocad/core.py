@@ -42,6 +42,8 @@ from arqstudiocad._core import (
     CadMassProperties,
     CadNumberFormat,
     CadRectangle,
+    CadScale,
+    CadScaleList,
     CadSnap,
     CadSolidMeasures,
     CadSpline,
@@ -70,6 +72,7 @@ from arqstudiocad._core import (
     sample_scale,
     set_writer,
     unit_millimetres,
+    usual_scales_in,
 )
 from arqstudiocad.product import APP_NAME
 
@@ -132,6 +135,8 @@ __all__ = [
     "CadMassProperties",
     "CadNumberFormat",
     "CadRectangle",
+    "CadScale",
+    "CadScaleList",
     "CadSnap",
     "CadSolidMeasures",
     "CadSpline",
@@ -162,4 +167,5 @@ __all__ = [
     "gradient_shades",
     "sample_scale",
     "unit_millimetres",
+    "usual_scales_in",
 ]

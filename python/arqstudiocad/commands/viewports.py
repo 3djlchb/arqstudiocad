@@ -342,6 +342,9 @@ def _new_view(ctx: CommandContext, document: CadDocument, layout: CadLayout) -> 
             [frame], view=view, visual_style=style, locked=scale is not None
         )
         session.report(document, changes)
+        if scale is not None:
+            # Said, not only shown: with it, the scale is in the list.
+            session.report(document, document.change_viewports(made, reduction=scale))
     finally:
         document.end_group()
     _tell(ctx, document, made)

@@ -1171,6 +1171,7 @@ class MainWindow(QMainWindow):
         self._format_menu.addSeparator()
         self._format_menu.addAction(self.command_actions["PTYPE"])
         self._format_menu.addAction(self.command_actions["UNITS"])
+        self._format_menu.addAction(self.command_actions["SCALELISTEDIT"])
         # AutoCAD's Format > Layer Tools (ADR 0060 D3).
         self._layer_tools_menu.setObjectName("menu_format_layer_tools")
         for tools in (

@@ -43,6 +43,7 @@ use crate::info::{
     CadTableSheet, CadValueList,
 };
 use crate::layouts::{CadLayout, CadLayoutViewport};
+use crate::scales::CadScaleList;
 use crate::table_styles;
 use crate::text_styles::CadTextStyle;
 use crate::units::CadUnits;
@@ -1707,6 +1708,44 @@ impl CadDocument {
             let usual = cad.document().usual_scales();
             usual.into_iter().map(|s| (s.name, s.reduction)).collect()
         })
+    }
+
+    /// The drawing's list of scales, configured by its unit: those it
+    /// keeps, and the usual ones unless it was edited.
+    fn scale_list(&self) -> PyResult<CadScaleList> {
+        self.read(|cad| cad.document().scale_list().into())
+    }
+
+    /// The usual scales as this drawing has them: name, units of paper and
+    /// units of the drawing.
+    fn usual_scale_rows(&self) -> PyResult<Vec<(String, f64, f64)>> {
+        self.read(|cad| {
+            let usual = cad.document().usual_scale_rows();
+            let row = |r: arq_core::ScaleRow| (r.name, r.paper, r.drawing);
+            usual.into_iter().map(row).collect()
+        })
+    }
+
+    /// The units of paper and of the drawing that make the scale a text
+    /// says in this drawing: 1000 and 30 for `1:30` in meters; None when it
+    /// says none.
+    fn configure_scale(&self, text: &str) -> PyResult<Option<(f64, f64)>> {
+        self.read(|cad| cad.document().configure_scale(text))
+    }
+
+    /// Leaves the list of scales as `rows` say, all of it: the scale each
+    /// was, or None, its name, and its units of paper and of the drawing.
+    /// Refused when a name is missing or twice, a number is not above zero,
+    /// or one in use is changed or gone. One undo step.
+    fn set_scale_list(&self, rows: Vec<(Option<u64>, String, f64, f64)>) -> PyResult<CadChangeSet> {
+        let row = |(id, name, paper, drawing)| arq_core::ScaleRow {
+            id,
+            name,
+            paper,
+            drawing,
+        };
+        let rows: Vec<_> = rows.into_iter().map(row).collect();
+        self.change(|cad| cad.set_scale_list(&rows))
     }
 
     /// How a scale is said: `1:50`, `≈1:98.3`, `5:1`.

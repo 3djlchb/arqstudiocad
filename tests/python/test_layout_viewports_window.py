@@ -167,9 +167,8 @@ def test_the_scales_have_those_in_use_and_the_nearest(qtbot: QtBot, tmp_path: Pa
     window, document, _, viewport = on_sheet(qtbot, tmp_path, two=True, **UNLOCKED)
     window.session.select(document, (viewport,))
     tools = window.viewport_tools
-    window.runner.execute("VPSCALE")
-    window.runner.execute("98")
-    window.session.select(document, (viewport,))
+    # Zoomed to it: one typed would be in the list from then on.
+    window.session.edit(document, lambda d: d.change_viewports([viewport], factor=1000 / 98))
     menu = tools.scale_menu(window)
     assert menu.actions()[0].text() == "From 1:98 to 1:100"
     assert [a.text() for a in menu.actions() if a.font().bold()] == ["1:50"], "the other's"

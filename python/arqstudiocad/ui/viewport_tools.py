@@ -266,15 +266,23 @@ class ViewportTools(QObject):
         menu.addSeparator()
         action = menu.addAction(tr("Other Scale…"))
         action.setObjectName("scale:other")
-        action.triggered.connect(lambda _on=False: self._other())
+        action.triggered.connect(lambda _on=False: self._run("VPSCALE"))
+        menu.addSeparator()
+        for key, label, command in (
+            ("scale:list", tr("Scale List…"), "SCALELISTEDIT"),
+            ("scale:units", tr("Drawing Units…"), "UNITS"),
+        ):
+            action = menu.addAction(label)
+            action.setObjectName(key)
+            action.triggered.connect(partial(self._run, command))
         return menu
 
     def _chosen_scale(self, reduction: float, _on: bool = False) -> None:
         self.scale_to(reduction)
 
-    def _other(self) -> None:
+    def _run(self, command: str, _on: bool = False) -> None:
         if self.idle():
-            self.run("VPSCALE")
+            self.run(command)
 
 
 class ScaleControl(Dropdown):

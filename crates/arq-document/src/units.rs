@@ -311,6 +311,7 @@ impl Document {
         // scales before (ADR 0073 D10).
         if units.insertion_units != now.insertion_units {
             self.set_scale_unit(None)?;
+            self.measure_scales_again();
         }
         self.note_document();
         Ok(())
