@@ -1,0 +1,31 @@
+The Debian package tried on the reference machine, 2026-12-28
+
+LMDE 7 (Debian 13), Linux 6.12.122, Intel Core i7-2600, 16 GB, GeForce GT 730
+on nouveau, Mesa 25.0.7, X11. Asked for by the first release (04.21).
+
+Made here from 32c1f6d7 with the steps of packaging/linux, but without its
+container, which needs podman: a release wheel, a clean Python 3.13.18 of
+uv's, PyInstaller, and dpkg-deb. So the glibc floor of the packages is not
+tried by this, nor the .rpm, the AppImage and the Flatpak.
+
+Found and corrected:
+- The bundle carried three of the seventeen folders of icons: 1,005 drawings
+  the interface asks for were not there, nor the application's own, and
+  --check passed. The recipe named them one by one, from when there were
+  three. It takes the whole folder now, and --check fails when one is missing.
+- The Flatpak's recipe copied no resources at all. It does; not tried, as its
+  build waits for Flathub's Rust.
+- The packages said that the application cannot draw yet.
+
+After that:
+    the bundle                    216 MB, 212 before
+    arqstudiocad_0.1.0_amd64.deb  62 MB
+    arqstudiocad-cli --check      every line OK
+    apt-get -s install            nothing else to install or remove
+    the application, unpacked from the package, on the card: opens, 131 MB of
+    memory, nothing on its error output, no trap of the driver
+    modules of the application    240 of 242: the two left out are empty, for
+                                  what is to come
+
+Not installed: that needs the administrator. The application takes no drawing
+as an argument, so a file manager cannot open one with it.

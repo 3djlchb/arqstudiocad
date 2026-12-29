@@ -160,7 +160,7 @@ impl Document {
                         }
                         add(GripKind::Center, middle, None);
                         add(GripKind::Viewport, middle, None);
-                    } else if let Some(points) = self.dimension_grip_points(id) {
+                    } else if let Some(points) = self.dimension_grips_seen(id) {
                         for (i, point) in points {
                             add(GripKind::Dimension, point, Some(i));
                         }
@@ -184,7 +184,8 @@ impl Document {
                             }
                         }
                     } else if let Some((insertion, point)) =
-                        self.cad().get_entity(handle(id)).and_then(whole_grip)
+                        // An annotative object, at the scale it is seen at.
+                        self.entity_where_seen(id).and_then(|e| whole_grip(&e))
                     {
                         let kind = if insertion {
                             GripKind::Insertion

@@ -1,0 +1,30 @@
+A sheet as it is plotted (ADR 0074), on the reference machine, 2026-12-28
+
+LMDE 7, Linux 6.12.122, Intel Core i7-2600 (4 cores, 8 threads), 16 GB,
+GeForce GT 730 on nouveau, Mesa 25.0.7 (OpenGL 4.3). Desktop idle but for the
+code editor. GPU care rules: no trap before, during or after.
+
+18ed9872 (as plotted), b5d6c249 (before it) and 32c4ff19 (18ed9872 with the
+viewports painted at once), in turns, three rounds, the order turned round in
+the second. pl_window.py: the main window at 1366 x 740, 60,000 lines of the
+nine index colors, on the sheet and seen through one and four viewports;
+30 frames panned; ms, medians of the rounds' medians. As plotted, with
+monochrome.ctb.
+
+  On the CPU              before   as drawn   as plotted   32c4ff19, the same
+    on the sheet            10.6       11.2          9.8          10.8    9.8
+    one viewport            10.9       11.1         10.1          11.2   10.2
+    four viewports          29.3       30.0         26.1          17.4   12.3
+    the model               11.5       10.8            -          11.3      -
+
+  On the card every one of them is 16.7: a frame of the screen, which it
+  waits for. What the card itself takes is less, and is not told apart here.
+
+  Turning it on or off, until it is seen: 189 to 214 on the CPU and 196 to
+  233 on the card.
+
+As plotted costs no more than as drawn, and what was there before costs the
+same (0.94 to 1.06, within the noise). Turning it on is seen in 0.2 s.
+
+Script (kept on this machine), sha256:
+  pl_window.py  8bd2b3fb3e86774c5c4fa084b13b706f15344448f0be282001c01034302bdd18

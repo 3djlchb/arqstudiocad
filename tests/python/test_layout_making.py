@@ -2,18 +2,19 @@
 LAYOUTNEW and PAGESETUP."""
 
 from collections import Counter
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import pytest
 from layout_samples import sheet_file
-from test_commands import FakeUi, FakeView, Harness, harness
+from test_commands import FakeUi, Harness, harness
 
 from arqstudiocad.core import CadApplication, CadDocument, CadLayout
 from arqstudiocad.events import ViewportsChanged
 from arqstudiocad.layout_making import (
     ChosenLayouts,
+    DrawLayout,
     GivenPaper,
     Picture,
     device_text,
@@ -242,12 +243,13 @@ def template(folder: Path) -> Path:
 
 
 def test_layouts_come_from_a_template_chosen_by_their_picture(tmp_path: Path) -> None:
-    seen: list[Mapping[int, Picture]] = []
+    seen: list[Picture | None] = []
 
-    def both(source: CadDocument, pictures: Mapping[int, Picture]) -> ChosenLayouts:
+    def both(source: CadDocument, draw: DrawLayout) -> ChosenLayouts:
         if "A" not in names(source):
             return "another"
-        seen.append(pictures)
+        for each in source.layouts:
+            draw(each.id, seen.append)
         return [each.id for each in source.layouts]
 
     ui = FakeUi(layout_template=template(tmp_path), layouts_answer=both)
@@ -256,8 +258,10 @@ def test_layouts_come_from_a_template_chosen_by_their_picture(tmp_path: Path) ->
     h.run("LAYOUT", "T")
     assert names(document) == ["Layout1", "A", "B"] and front(document).name == "A"
     assert len(document.undo_history) == steps + 1
-    (pictures,) = seen
-    for width, height, pixels in pictures.values():
+    assert len(seen) == 2
+    for picture in seen:
+        assert picture is not None
+        width, height, pixels = picture
         assert (width, height) == (220, 160) and len(pixels) == 4 * 220 * 160
         assert len(set(zip(*[iter(pixels)] * 4, strict=True))) > 2, "the paper, and what is on it"
     for layout in document.layouts[1:]:
@@ -325,10 +329,10 @@ def test_our_sheets_are_offered_first_and_show_the_model() -> None:
     assert viewport.view_center == pytest.approx(middle)
     scale = document.scale_name(viewport.reduction)
     assert h.messages()[-1].endswith(f"420 x 297 mm, a viewport at {scale}.")
-    # The title block is one object, and each of its data another.
-    assert "Title block A3" in document.block_names
+    # The frame and the title block are an object each, and so are its data.
+    assert {"Frame A3", "Title block"} <= set(document.block_names)
     kinds = Counter(each.kind for each in document.get_entities())
-    assert (kinds["INSERT"], kinds["TEXT"]) == (1, 6)
+    assert (kinds["INSERT"], kinds["TEXT"]) == (2, 6)
     undone(h, document, 1)
     assert names(document) == ["Layout1"]
 
@@ -424,33 +428,6 @@ def test_a_page_typed() -> None:
     h.session.enter_viewport(document, viewport.id)
     h.run("PAGESETUP", "A2", "")
     assert document.entered_viewport is None
-
-
-def test_the_page_changes_as_it_is_chosen_and_cancel_gives_it_back() -> None:
-    seen: list[tuple[float, float] | None] = []
-    view = FakeView()
-    ui = FakeUi(the_view=view)
-    h, document = model(ui)
-    h.run("LAYOUTNEW")
-    steps = len(document.undo_history)
-
-    def try_two(show: Any) -> bool:
-        for size in ((420.0, 297.0), (594.0, 420.0)):
-            show((size, (5.0, 5.0, 5.0, 5.0)))
-            seen.append(front(document).paper_size)
-        return answer
-
-    ui.page_answer = try_two
-    answer = False
-    h.run("PAGESETUP")
-    assert seen == [pytest.approx((420, 297)), pytest.approx((594, 420))]
-    assert front(document).paper_size == pytest.approx((297, 210))
-    assert len(document.undo_history) == steps and not document.in_group
-    answer = True
-    h.run("PAGESETUP")
-    assert front(document).paper_size == pytest.approx((594, 420))
-    assert len(document.undo_history) == steps + 1, "one step, however many were tried"
-    assert h.messages()[-1] == "Page: A2, landscape, 594 x 420 mm."
 
 
 def test_a_block_has_no_layouts() -> None:

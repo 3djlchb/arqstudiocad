@@ -19,7 +19,7 @@ language may add names of its own (``LINEA``), found after the English ones
 
 import logging
 import math
-from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
+from collections.abc import Callable, Generator, Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, Protocol
@@ -32,6 +32,7 @@ from arqstudiocad.core import (
     CadDocument,
     CadError,
     CadLayout,
+    CadObjectScales,
     CadUnits,
 )
 from arqstudiocad.currencies import CurrencyRegister
@@ -53,7 +54,9 @@ from arqstudiocad.i18n import (
     localized_commands,
     tr,
 )
-from arqstudiocad.layout_making import DEFAULT_PAPER, ChosenLayouts, GivenPaper, Picture
+from arqstudiocad.layout_making import DEFAULT_PAPER, ChosenLayouts, DrawLayout, GivenPaper
+from arqstudiocad.object_scales import ObjectScalesEdit
+from arqstudiocad.plot_styles import PlotStyleLibrary
 from arqstudiocad.points import (
     SPATIAL_SNAPS,
     PointSyntaxError,
@@ -73,7 +76,12 @@ if TYPE_CHECKING:
     from arqstudiocad.commands.hatch_editing import HatchShown
     from arqstudiocad.hatch_patterns import HatchPattern
     from arqstudiocad.hatch_settings import Filling
+    from arqstudiocad.page_setups import PageAsked, PageTools
     from arqstudiocad.pattern_drafts import PatternDraft
+    from arqstudiocad.plot_asking import PlotAnswer, PlotDraft, PlotTools
+    from arqstudiocad.plot_table_tools import TableTools
+    from arqstudiocad.plotting import Glyphs
+    from arqstudiocad.sheet_templates import SheetAsked
 
 log = logging.getLogger(__name__)
 
@@ -459,6 +467,11 @@ class UiServices(Protocol):
         ``suggested`` (ADR 0069 D8); None if it was cancelled."""
         ...
 
+    def choose_plot_style_files(self) -> list[Path]:
+        """The ``.ctb`` files to bring to the user's plot style tables, one
+        or several of a folder (ADR 0074 D2); none if it was cancelled."""
+        ...
+
     def choose_mass_report_path(self, suggested: str) -> Path | None:
         """Where to write MASSPROP's analysis, a ``.mpr`` file as
         AutoCAD's, starting from ``suggested``; None if it was cancelled."""
@@ -617,22 +630,46 @@ class UiServices(Protocol):
         ...
 
     def choose_layouts(
-        self, source: CadDocument, pictures: Mapping[int, Picture]
+        self, source: CadDocument, own: Sequence[Path], draw: DrawLayout
     ) -> ChosenLayouts | None:
-        """The layouts to bring from ``source``, by the pictures given of
-        each, or whose are wanted instead; None if it was cancelled."""
+        """The layouts to bring from ``source``, by the picture ``draw``
+        gives of each, or whose are wanted instead; None if it was
+        cancelled."""
         ...
 
-    def set_page(
+    def page_setups(
         self,
         document: CadDocument,
-        layout: CadLayout,
-        usual: GivenPaper,
-        show: Callable[[GivenPaper], None],
-    ) -> bool:
-        """Shows the page of ``layout``, or ``usual`` when it has none, to
-        change it (ADR 0072 D6): ``show`` is told each one chosen; whether
-        it was accepted."""
+        sheet: CadLayout,
+        tools: "PageTools",
+        asked: "PageAsked | None",
+    ) -> "PageAsked | SheetAsked | None":
+        """The Page Setup Manager, for ``sheet`` first (PAGESETUP, ADR 0074
+        D11), or going on with what it ``asked`` for: what it closed for, to be
+        picked in the drawing, or None when it is done. ``tools`` is what it
+        does in the drawing."""
+        ...
+
+    def wants_page_setup(self) -> bool:
+        """Whether the Page Setup Manager is wanted for each new layout."""
+        ...
+
+    def plot(
+        self, document: CadDocument, sheet: CadLayout, draft: "PlotDraft", tools: "PlotTools"
+    ) -> "PlotAnswer | None":
+        """The Plot window over ``sheet``, filled from ``draft`` (PLOT, ADR 0074
+        D1): what it closed for; None if it was cancelled. ``tools`` is what
+        it may do in the drawing meanwhile."""
+        ...
+
+    def manage_plot_styles(self, tools: "TableTools") -> str:
+        """The window that keeps the plot style tables (STYLESMANAGER, ADR
+        0074 D3): what to say of what was done, empty for nothing."""
+        ...
+
+    def open_file(self, path: Path) -> bool:
+        """Opens ``path`` with the computer's program for it; whether there
+        is one."""
         ...
 
     def ask_scale_unit(self, document: CadDocument) -> int | Literal["units"] | None:
@@ -644,6 +681,14 @@ class UiServices(Protocol):
     def edit_scale_list(self, document: CadDocument) -> ScaleListEdit | None:
         """The drawing's list of scales, edited in its dialog and not yet
         written (SCALELISTEDIT, ADR 0073 D2); None if it was cancelled."""
+        ...
+
+    def edit_object_scales(
+        self, document: CadDocument, held: CadObjectScales
+    ) -> ObjectScalesEdit | None:
+        """The scales of the annotations that have ``held``, edited in their
+        dialog and not yet written (OBJECTSCALE, ADR 0073 D6); None if it was
+        cancelled."""
         ...
 
     def choose_block(self, names: Sequence[str], title: str) -> str | None:
@@ -788,6 +833,15 @@ class CommandContext:
     #: The paper of a new layout, and of those without one: the user's
     #: (ADR 0072 D6).
     layout_paper: Callable[[], GivenPaper] = lambda: DEFAULT_PAPER
+    #: The plot style tables there are: ours and the user's (ADR 0074 D2).
+    plot_styles: PlotStyleLibrary = field(default_factory=PlotStyleLibrary)
+    #: The folder of the user's templates of sheets (ADR 0074 D12); None
+    #: keeps none.
+    sheet_templates: Path | None = None
+    #: How wide the default lineweight is, in millimeters: the user's.
+    lineweight_default: Callable[[], float] = lambda: 0.25
+    #: What the complex linetypes of a drawing draw, to plot it.
+    linetype_glyphs: "Callable[[CadDocument], Glyphs]" = lambda document: []
 
     def message(self, text: str) -> None:
         """A line for the command window's history."""

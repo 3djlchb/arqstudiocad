@@ -1,7 +1,9 @@
 //! Tests of a layout's sheet on the GPU (a submodule of the GPU renderer's
 //! `sheet`): it must be what the CPU paints (ADR 0072 D10).
 
-use arq_core::CadDocument;
+use std::sync::Arc;
+
+use arq_core::{CadDocument, LayoutId, PlotStyleTable};
 use arq_document::Document;
 use arq_document::sample_sheets::SampleWindow;
 
@@ -23,6 +25,12 @@ const ALL_PAPER: Desk = Desk {
 /// A sheet with a rectangle at 1:10, a circle at 1:20 with translucent
 /// things, a turned one and one that hides what is behind.
 fn sheet() -> SheetScene {
+    let (cad, layout) = drawing();
+    SheetScene::build(cad.document(), layout, &a4()).unwrap()
+}
+
+/// What [`sheet`] is of.
+fn drawing() -> (CadDocument, LayoutId) {
     let mut doc = Document::new();
     let layout = doc.sample_sheet("A-01", (200.0, 100.0));
     let circle = doc.sample_circle_on(layout, (150.0, 70.0), 22.0);
@@ -71,7 +79,7 @@ fn sheet() -> SheetScene {
     let (glass, _) = cad.create_layer("Vidrio").unwrap();
     cad.set_layer_transparency(glass, 50).unwrap();
     cad.set_entity_layer(&[c], glass).unwrap();
-    SheetScene::build(cad.document(), layout, &a4()).unwrap()
+    (cad, layout)
 }
 
 fn shown(lineweights: bool) -> Style {
@@ -112,6 +120,29 @@ fn the_gpu_draws_a_sheet_as_the_cpu_does() {
             assert!(near, "{at:?}: {a:?} and {b:?}");
         }
     }
+}
+
+#[test]
+fn the_gpu_draws_a_plot_style_table_as_the_cpu_does() {
+    let _gpu = one_at_a_time();
+    let Some(mut gpu) = renderer(false) else {
+        return;
+    };
+    if !gpu.shades() {
+        return;
+    }
+    let (doc, layout) = drawing();
+    let mut table = PlotStyleTable::plain();
+    table.set_color(7, Some([200, 0, 0]));
+    table.set_width(7, Some(70));
+    let table = Some(Arc::new(table));
+    let sheet = SheetScene::build_plotted(doc.document(), layout, &a4(), table).unwrap();
+    let camera = Camera::at((100.0, 50.0), 6.0, 420, 220);
+    let frame = sheet.frame(&camera, shown(true), &ALL_PAPER, Vec::new(), 1.0);
+    let cpu = render_sheet(&frame);
+    let drawn = gpu.render_sheet(&frame, &Overlay::default()).unwrap();
+    let lit = assert_same(&cpu, &drawn, frame.paper.style, &[[200, 0, 0]], "plotted");
+    assert!(lit > 1000, "{lit}");
 }
 
 #[test]
@@ -176,4 +207,41 @@ fn panning_and_zooming_a_sheet_build_nothing_again() {
     let cpu = render_sheet(&near);
     let drawn = gpu.render_sheet(&near, &Overlay::default()).unwrap();
     assert_same(&cpu, &drawn, near.paper.style, &[], "after zooming");
+}
+
+#[test]
+fn viewports_drawn_together_are_as_each_alone() {
+    let _gpu = one_at_a_time();
+    let Some(mut gpu) = renderer(false) else {
+        return;
+    };
+    let sheet = crate::sheet::tests::side_by_side();
+    let frame = sheet.frame(&camera(), shown(false), &ALL_PAPER, Vec::new(), 1.0);
+    let all = gpu.render_sheet(&frame, &Overlay::default()).unwrap();
+    // The seventh is over two of them.
+    let mut apart = frame.clone();
+    let (seventh, others) = apart.windows.split_last().unwrap();
+    let (seventh, others) = (seventh.clone(), others.to_vec());
+    let of = |l: &SheetLayer<'_>| (l.at, l.camera.size());
+    let inside = |((left, top), (width, height)): ((u32, u32), (u32, u32)), x: u32, y: u32| {
+        (left..left + width).contains(&x) && (top..top + height).contains(&y)
+    };
+    let mut inked = 0;
+    for layer in others {
+        let place = of(&layer);
+        apart.windows = vec![layer];
+        let alone = gpu.render_sheet(&apart, &Overlay::default()).unwrap();
+        let ((left, top), (width, height)) = place;
+        for y in top..top + height {
+            for x in left..left + width {
+                if inside(of(&seventh), x, y) {
+                    continue;
+                }
+                let (one, together) = (pixel(&alone, x, y), pixel(&all, x, y));
+                assert_eq!(one, together, "({x}, {y})");
+                inked += usize::from(together[0] < 128);
+            }
+        }
+    }
+    assert!(inked > 1000, "{inked}");
 }

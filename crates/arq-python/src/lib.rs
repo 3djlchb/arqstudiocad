@@ -13,7 +13,11 @@
 //! | `info` | `CadEntityInfo`, `CadLayerInfo` |
 //! | `changes` | `CadChangeSet`, `CadGroup` |
 //! | `scales` | `CadScaleList`, `CadScale` |
+//! | `annotation` | `CadAnnotations`, `CadAnnotationScale`: at which scale annotations are seen |
+//! | `object_scales` | `CadObjectScales`, `CadScalesChange`: the scales of the objects themselves |
+//! | `scale_places` | `CadPlacesReset`, `CadOtherPlaces`: where the objects are at each of their scales |
 //! | `hatching` | hatch patterns: `.pat` files, tiles, the strokes inside a boundary |
+//! | `plot_styles` | `CadPlotStyles`: a plot style table, `.ctb` |
 //! | `view` | `CadView`: the document rendered on the CPU for the viewport |
 //!
 //! Two rules keep it safe across threads: never run Python code while a
@@ -22,6 +26,7 @@
 
 use pyo3::prelude::*;
 
+mod annotation;
 mod block_tables;
 mod changes;
 mod dimension_styles;
@@ -32,6 +37,13 @@ mod grid_snap;
 mod hatching;
 mod info;
 mod layouts;
+mod missing_scales;
+mod object_scales;
+mod page_setups;
+mod plot_preview;
+mod plot_styles;
+mod plotting;
+mod scale_places;
 mod scales;
 mod table_styles;
 mod text_styles;
@@ -101,7 +113,15 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     documents::register(m)?;
     info::register(m)?;
     layouts::register(m)?;
+    plot_styles::register(m)?;
+    page_setups::register(m)?;
+    plotting::register(m)?;
+    plot_preview::register(m)?;
     scales::register(m)?;
+    annotation::register(m)?;
+    missing_scales::register(m)?;
+    object_scales::register(m)?;
+    scale_places::register(m)?;
     grid_snap::register(m)?;
     units::register(m)?;
     text_styles::register(m)?;

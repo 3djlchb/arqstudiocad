@@ -1,0 +1,35 @@
+A sheet of many clipped viewports on the graphics card, on the reference
+machine, 2026-12-28
+
+LMDE 7, Linux 6.12.122, Intel Core i7-2600, 16 GB, GeForce GT 730 (NV106) on
+nouveau, Mesa 25.0.7 (OpenGL 4.3), X11 at 1920 x 1080 and 60 Hz. Desktop idle
+but for the code editor. GPU care rules; traps: 0 throughout.
+
+The compiled module of 18ed9872 and that with this change, in turns, three
+rounds, the order turned round in the second. vw_gpu.py: the main window at
+1366 x 740, 30 frames panned; ms, medians of the rounds' medians. 16.7 is one
+refresh of the screen.
+
+                                             before    after   ratio
+    over 1,000 lines, clipped by circles
+      10 viewports                             16.7     16.7    1.00
+      50                                       22.1     16.7    0.75
+      200                                      83.1     19.8    0.24
+    over 100,000 lines
+      one viewport                             16.7     16.7    1.00
+      four                                     17.2     17.9    1.04
+      one clipped by a circle                  16.7     16.7    1.00
+
+The four go from 16.7 to 17.4 in the rounds before and from 16.7 to 18.0
+after: what a round differs from the next.
+
+What a clipped viewport shows is painted apart, on nothing, and laid on the
+sheet inside its outline. Each had a pass of its own for it, which cleared
+and resolved a picture as large as the window, four samples a pixel: 200
+times a frame. Viewports that share no pixel now share the pass.
+
+A test draws seven viewports together and each alone, and compares them pixel
+by pixel; it runs on this card too.
+
+Script (kept on this machine), sha256:
+  vw_gpu.py  eb41f18b049f1402611cbf26508ee175d04d1837363c9ef2926c2f70a7546138

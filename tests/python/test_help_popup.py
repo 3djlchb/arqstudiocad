@@ -294,7 +294,7 @@ def test_every_icon_of_every_place_has_its_text(qtbot: QtBot) -> None:
         places += [(bar.objectName(), w) for w in toolbar_buttons(bar)]
     status = window.statusBar().findChildren(QToolButton)
     switches = [button for button in status if button is not window.workspaces.button]
-    assert len(switches) == 14, "the unit, and a viewport's lock and scale among them"
+    assert len(switches) == 18, "the unit, the annotations' and a viewport's among them"
     places += [("status bar", button) for button in switches]
     places.append(("tabs", window.start_page_button))
     for menu in lists:  # those that a list opens beside it join as it is made

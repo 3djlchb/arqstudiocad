@@ -66,15 +66,19 @@
 //!
 //! [ADR 0011]: https://github.com/3djlchb/arqstudiocad/blob/main/docs/architecture/adr/0011-document-model-and-transactions.md
 
+mod annotation;
 mod app;
 mod error;
 mod history;
+mod object_scales;
 mod operations;
 mod queries;
+mod scale_places;
 mod spatial_index;
 
 pub use app::{CadApplication, DocumentId};
 pub use arq_document::ChangeSet as CadChangeSet;
+pub use arq_document::SheetKind;
 pub use arq_document::TextStyle;
 pub use arq_document::{
     AngleKind, AngleType, BoundaryKind, Combination, Combined, Extruded, FULL_DIGITS, GridSnap,
@@ -86,6 +90,10 @@ pub use arq_document::{
 pub use arq_document::{
     AngularDimensionSpec, AngularMeasured, ChainedDimensionSpec, DIMENSION_ARROWS, DimensionAnchor,
     DimensionProperties, DimensionProperty, DimensionSpec, RadialDimensionSpec,
+};
+pub use arq_document::{
+    AnnotationSight, CurrentScale, HeldScale, ObjectScales, PlacesReset, ScalesChanged,
+    ScalesThrough, ViewportAnnotations, view_axes,
 };
 pub use arq_document::{
     AreaFinder, AreaLoop, AreaSearch, FoundArea, HatchFill, HatchLook, HatchParts, LoopKind,
@@ -105,8 +113,9 @@ pub use arq_document::{
     SpacePath, TextData, Transparency, TransparencySetting, Unmeasured, join_run,
 };
 pub use arq_document::{
-    Brought, LayerLook, LayerLooks, Layout, LayoutId, LayoutViewport, NewViewport, PAPERS, Page,
-    PageSetup, Paper, Sight, Space, UsualScale, ViewportChange, ViewportEdge, paper_of,
+    Brought, GivenSetup, LayerLook, LayerLooks, Layout, LayoutId, LayoutViewport, NewViewport,
+    PAPERS, Page, PageSetup, Paper, Sight, Space, UsualScale, ViewportChange, ViewportEdge,
+    paper_of,
 };
 pub use arq_document::{Calculation, KnownBlock, table_functions};
 pub use arq_document::{
@@ -133,12 +142,16 @@ pub use arq_document::{
 };
 pub use arq_document::{ListValue, ValueChange, ValueList};
 pub use arq_document::{ListedScale, ScaleList, ScaleRow};
+pub use arq_document::{PlotArea, PlotOffset, PlotPlacing, PlotScale};
+pub use arq_document::{PlotEnd, PlotJoin, PlotLine, PlotStyleValue};
+pub use arq_document::{PlotOptions, PlotPen, PlotStyleProblem, PlotStyleTable};
 pub use arq_document::{Thumbnail, ThumbnailFormat};
 pub use arq_document::{sample_scale, unit_millimetres, usual_scales_in};
 pub use arq_geometry::snap::{SnapKind, SnapPoint};
 pub use error::{CadError, CadResult};
 pub use history::{CadDocument, Snapshot};
 pub use operations::{Joined, Matched};
+pub use scale_places::ResetCount;
 
 /// Version of the CAD core, taken from the workspace version.
 pub fn version() -> &'static str {

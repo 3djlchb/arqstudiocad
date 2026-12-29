@@ -13,8 +13,11 @@ by that script; nothing in it comes from another application's templates.
 `arqstudiocad-sheets.en.dwt` and `arqstudiocad-sheets.es.dwt` are the sheets
 LAYOUT, Template offers (ADR 0072 D7), one file for each language: A4 to A0
 with their frame, folding marks and title block, an A3 without a title block
-and an A2 without viewports. A title block is a block on the paper at 1:1; its
-data are texts over it, changed one by one. They are generated too: run
+and an A2 without viewports. The frame and the title block are each a block on
+the paper at 1:1; the data are texts over them, changed one by one.
+`arqstudiocad-title-blocks.en.dwt` and `arqstudiocad-title-blocks.es.dwt` are
+the title blocks alone, each on a paper of its size (ADR 0074 D13): one for the
+corner and a strip along the foot. They are generated too: run
 `uv run python tools/make_sheet_templates.py`. They are drawn only by that
 script; nothing in them comes from another application's templates.
 

@@ -3,7 +3,7 @@ ADR 0006, ADR 0013 D5.4). No Qt: commands run here as from a script."""
 
 import logging
 import os
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal, cast
@@ -43,6 +43,7 @@ from arqstudiocad.core import (
     CadError,
     CadHatchLook,
     CadLayout,
+    CadObjectScales,
     CadUnits,
     LossyConversionError,
     SaveNotVerifiedError,
@@ -64,10 +65,15 @@ from arqstudiocad.events import (
 )
 from arqstudiocad.hatch_patterns import HatchPattern
 from arqstudiocad.hatch_settings import Filling
-from arqstudiocad.layout_making import ChosenLayouts, GivenPaper, Picture
+from arqstudiocad.layout_making import ChosenLayouts, DrawLayout
+from arqstudiocad.object_scales import ObjectScalesEdit
+from arqstudiocad.page_setups import PageAsked, PageTools
 from arqstudiocad.pattern_drafts import PatternDraft
+from arqstudiocad.plot_asking import PlotAnswer, PlotDraft, PlotTools
+from arqstudiocad.plot_table_tools import TableTools
 from arqstudiocad.scale_lists import ScaleListEdit
 from arqstudiocad.session import Session
+from arqstudiocad.sheet_templates import SheetAsked
 from arqstudiocad.tables import TableDialogState
 
 #: What every "Select objects" prompt shows, with each option it takes.
@@ -185,10 +191,16 @@ class FakeUi:
     the_view: FakeView | None = None
     scale_unit_answer: int | Literal["units"] | None = None
     layout_template: Path | None = None
-    layouts_answer: Callable[[CadDocument, Mapping[int, Picture]], ChosenLayouts | None] = (
-        lambda _source, _pictures: None
+    own_templates: list[Path] = field(default_factory=list)
+    layouts_answer: Callable[[CadDocument, DrawLayout], ChosenLayouts | None] = (
+        lambda _source, _draw: None
     )
-    page_answer: Callable[[Callable[[GivenPaper], None]], bool] = lambda _show: False
+    page_answer: Callable[
+        [CadDocument, PageTools, PageAsked | None], PageAsked | SheetAsked | None
+    ] = lambda _document, _tools, _asked: None
+    page_for_new: bool = False
+    tables_answer: Callable[[TableTools], str] = lambda _tools: ""
+    plot_answer: Callable[[PlotDraft, PlotTools], PlotAnswer | None] = lambda _draft, _tools: None
     asked: list[str] = field(default_factory=list)
 
     def choose_open_path(self) -> Path | None:
@@ -217,6 +229,9 @@ class FakeUi:
     def choose_budget_export_path(self, suggested: str) -> Path | None:
         self.asked.append(f"export {suggested}")
         return None
+
+    def choose_plot_style_files(self) -> list[Path]:
+        return []
 
     def choose_table_export_path(self, suggested: str) -> Path | None:
         self.asked.append(f"export table {suggested}")
@@ -327,26 +342,49 @@ class FakeUi:
         return self.layout_template
 
     def choose_layouts(
-        self, source: CadDocument, pictures: Mapping[int, Picture]
+        self, source: CadDocument, own: Sequence[Path], draw: DrawLayout
     ) -> ChosenLayouts | None:
         self.asked.append("layouts")
-        return self.layouts_answer(source, pictures)
+        self.own_templates = list(own)
+        return self.layouts_answer(source, draw)
 
-    def set_page(
+    def page_setups(
         self,
         document: CadDocument,
-        layout: CadLayout,
-        usual: GivenPaper,
-        show: Callable[[GivenPaper], None],
-    ) -> bool:
-        self.asked.append(f"page of {layout.name}")
-        return self.page_answer(show)
+        sheet: CadLayout,
+        tools: PageTools,
+        asked: PageAsked | None,
+    ) -> PageAsked | SheetAsked | None:
+        self.asked.append(f"page of {sheet.name}")
+        return self.page_answer(document, tools, asked)
+
+    def wants_page_setup(self) -> bool:
+        return self.page_for_new
+
+    def plot(
+        self, document: CadDocument, sheet: CadLayout, draft: PlotDraft, tools: PlotTools
+    ) -> PlotAnswer | None:
+        self.asked.append(f"plot {sheet.name}")
+        return self.plot_answer(draft, tools)
+
+    def manage_plot_styles(self, tools: TableTools) -> str:
+        self.asked.append("plot styles")
+        return self.tables_answer(tools)
+
+    def open_file(self, path: Path) -> bool:
+        self.asked.append(f"open {path.name}")
+        return True
 
     def ask_scale_unit(self, document: CadDocument) -> int | Literal["units"] | None:
         self.asked.append("scale unit")
         return self.scale_unit_answer
 
     def edit_scale_list(self, document: CadDocument) -> ScaleListEdit | None:
+        return None
+
+    def edit_object_scales(
+        self, document: CadDocument, held: CadObjectScales
+    ) -> ObjectScalesEdit | None:
         return None
 
     def choose_match_settings(self, chosen: frozenset[str]) -> frozenset[str] | None:

@@ -12,6 +12,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import NamedTuple
 
+from arqstudiocad.annotation_autoscale import AutoScale
 from arqstudiocad.block_tables import datum_words
 from arqstudiocad.core import (
     CadApplication,
@@ -110,6 +111,8 @@ class Session:
         self._last_entered: dict[tuple[int, int | None], int] = {}
         #: How points are picked: running snaps, ORTHO, the cursor.
         self.drafting = Drafting(bus)
+        #: Whether a scale chosen is given to all the annotations.
+        self.auto_scale = AutoScale(bus)
         # Whether transparency is shown (TRANSPARENCYDISPLAY, ADR 0048 D1):
         # the user's, on at first, the same for every drawing.
         self._transparency_display = True

@@ -1,12 +1,14 @@
 """The interface services commands may ask for, built with Qt dialogs
 (the :class:`~arqstudiocad.commands.UiServices` protocol)."""
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
+from dataclasses import replace
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
-from PySide6.QtCore import QSettings
+from PySide6.QtCore import QSettings, QUrl
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QFileDialog, QInputDialog, QMessageBox, QWidget
 
 from arqstudiocad.commands import (
@@ -26,11 +28,13 @@ from arqstudiocad.core import (
     CadChangeSet,
     CadDocument,
     CadLayout,
+    CadObjectScales,
     CadUnits,
 )
 from arqstudiocad.currencies import CurrencyRegister
 from arqstudiocad.i18n import tr
-from arqstudiocad.layout_making import ChosenLayouts, GivenPaper, Picture
+from arqstudiocad.layout_making import ChosenLayouts, DrawLayout
+from arqstudiocad.object_scales import ObjectScalesEdit
 from arqstudiocad.scale_lists import ScaleListEdit
 from arqstudiocad.table_designs import read_kept
 from arqstudiocad.tables import TableDialogState
@@ -42,7 +46,11 @@ if TYPE_CHECKING:
     from arqstudiocad.commands.hatch_editing import HatchShown
     from arqstudiocad.hatch_patterns import HatchPattern
     from arqstudiocad.hatch_settings import Filling
+    from arqstudiocad.page_setups import PageAsked, PageTools
     from arqstudiocad.pattern_drafts import PatternDraft
+    from arqstudiocad.plot_asking import PlotAnswer, PlotChoices, PlotDraft, PlotTools
+    from arqstudiocad.plot_table_tools import TableTools
+    from arqstudiocad.sheet_templates import SheetAsked
 
     type ShowHatchPatterns = Callable[[PatternDraft | None], PatternDraft | Filling | bool]
 
@@ -51,6 +59,10 @@ if TYPE_CHECKING:
 BLOCK_OBJECTS_SETTING = "block_definition/objects"
 #: The user's templates of tables made from the blocks (ADR 0069 D9).
 BLOCK_TEMPLATES_SETTING = "tables/block_templates"
+#: What the Plot window remembers (ADR 0074 D1), each under ``plot/``.
+PLOT_CHOICES = ("layers", "opens", "keeps", "apart")
+#: Whether the pages are shown for each new layout, in the settings.
+FOR_NEW = "layouts/page_setup_for_new"
 
 
 def drawing_filter() -> str:
@@ -107,6 +119,17 @@ class QtUiServices:
             self._parent, tr("Load template"), self.last_folder, filters
         )
         return self._remember(path)
+
+    def choose_plot_style_files(self) -> list[Path]:
+        paths, _ = QFileDialog.getOpenFileNames(
+            self._parent,
+            tr("Bring in plot styles"),
+            self.last_folder,
+            tr("Plot style tables (*.ctb *.stb)"),
+        )
+        if paths:
+            self._remember(paths[0])
+        return [Path(path) for path in paths]
 
     def choose_save_path(self, suggested: str) -> Path | None:
         start = str(Path(self.last_folder) / suggested) if self.last_folder else suggested
@@ -257,22 +280,84 @@ class QtUiServices:
         return self._remember(path)
 
     def choose_layouts(
-        self, source: CadDocument, pictures: Mapping[int, Picture]
+        self, source: CadDocument, own: Sequence[Path], draw: DrawLayout
     ) -> ChosenLayouts | None:
         from arqstudiocad.ui.template_dialog import choose_layouts
 
-        return choose_layouts(source, pictures, self._parent)
+        return choose_layouts(source, own, draw, self._parent)
 
-    def set_page(
+    def page_setups(
         self,
         document: CadDocument,
-        layout: CadLayout,
-        usual: GivenPaper,
-        show: Callable[[GivenPaper], None],
-    ) -> bool:
-        from arqstudiocad.ui.page_dialog import set_page
+        sheet: CadLayout,
+        tools: "PageTools",
+        asked: "PageAsked | None",
+    ) -> "PageAsked | SheetAsked | None":
+        # Not at start-up, as what plots.
+        from arqstudiocad.ui.page_setups_dialog import PageSetupsDialog
 
-        return set_page(layout, usual, show, self._parent)
+        dialog = PageSetupsDialog(
+            document,
+            sheet.id,
+            tools,
+            self.choose_plot_style_files,
+            self._choose_setups_path,
+            self.choose_layout_template_path,
+            self.wants_page_setup(),
+            self._parent,
+        )
+        if asked is not None:
+            dialog.resume(asked)
+        dialog.exec()
+        if self._settings is not None:
+            self._settings.setValue(FOR_NEW, dialog.for_new.isChecked())
+        return dialog.asked
+
+    def wants_page_setup(self) -> bool:
+        if self._settings is None:
+            return False
+        return str(self._settings.value(FOR_NEW, False)).lower() == "true"
+
+    def _choose_setups_path(self) -> Path | None:
+        filters = tr("Templates and drawings (*.dwt *.dwg *.dxf)")
+        path, _ = QFileDialog.getOpenFileName(
+            self._parent, tr("Import Page Setups"), self.last_folder, filters
+        )
+        return self._remember(path)
+
+    def plot(
+        self, document: CadDocument, sheet: CadLayout, draft: "PlotDraft", tools: "PlotTools"
+    ) -> "PlotAnswer | None":
+        # Not at start-up: nor is what plots.
+        from arqstudiocad.plot_asking import PlotChoices
+        from arqstudiocad.ui.plot_dialog import ask_plot
+
+        if draft.choices is None:
+            draft = replace(draft, choices=self._plot_choices(PlotChoices()))
+        answer = ask_plot(document, sheet, draft, tools, self.choose_plot_style_files, self._parent)
+        if answer is not None and answer[1].choices is not None and self._settings is not None:
+            for name in PLOT_CHOICES:
+                self._settings.setValue(f"plot/{name}", getattr(answer[1].choices, name))
+        return answer
+
+    def _plot_choices(self, usual: "PlotChoices") -> "PlotChoices":
+        """What was chosen the last time."""
+        if self._settings is None:
+            return usual
+        kept = {
+            name: str(self._settings.value(f"plot/{name}", getattr(usual, name))).lower() == "true"
+            for name in PLOT_CHOICES
+        }
+        return replace(usual, **kept)
+
+    def manage_plot_styles(self, tools: "TableTools") -> str:
+        # Not at start-up, as what plots.
+        from arqstudiocad.ui.plot_table_window import manage_tables
+
+        return manage_tables(tools, self.choose_plot_style_files, self._parent)
+
+    def open_file(self, path: Path) -> bool:
+        return QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
 
     def ask_scale_unit(self, document: CadDocument) -> int | Literal["units"] | None:
         # Not at start-up: it is asked once in a drawing, if ever.
@@ -284,6 +369,13 @@ class QtUiServices:
         from arqstudiocad.ui.scale_list_dialog import edit_scale_list
 
         return edit_scale_list(document, self._parent)
+
+    def edit_object_scales(
+        self, document: CadDocument, held: CadObjectScales
+    ) -> ObjectScalesEdit | None:
+        from arqstudiocad.ui.object_scales_dialog import edit_object_scales
+
+        return edit_object_scales(document, held, self._parent)
 
     def choose_block(self, names: Sequence[str], title: str) -> str | None:
         name, chosen = QInputDialog.getItem(

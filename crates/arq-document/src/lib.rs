@@ -18,6 +18,7 @@
 //! | Data a save would lose (stops it unless accepted) | [`Document::losses_in`] → [`Loss`], [`Document::save_accepting`] |
 //! | Damaged files: recovered or refused | [`Document::recovery`] → [`Recovery`], [`DocumentError::Damaged`] |
 //! | Hatch patterns: `.pat` files, and those a drawing's hatches have | [`parse_pattern_file`], [`Document::hatch_patterns`] → [`DrawingPattern`] |
+//! | Plot style tables (`.ctb`): how each index color is plotted (ADR 0074) | [`PlotStyleTable`] → [`PlotPen`] |
 //! | HATCH: the area around a point, or those some objects close, and what fills them | [`Document::area_finder`] → [`AreaFinder`], [`Document::areas_of`], [`Document::add_hatches`] → [`HatchLook`] |
 //! | HATCHEDIT: a hatch filled in another way | [`Document::hatches_among`], [`Document::change_hatch`] ([`HatchParts`]) |
 //! | HATCHEDIT: the boundary of a hatch, changed, split or made again; EXPLODE | [`Document::areas_of_hatch`], [`Document::change_hatch_area`], [`Document::separate_hatch`], [`Document::make_hatch_boundary`], [`Document::explode_hatch`] |
@@ -27,6 +28,7 @@
 //! | The colors a drawing uses, counted | [`Document::used_colors`] → [`UsedColor`] |
 //! | Layers | [`Document::layers`] → [`Layer`], [`Document::create_layer`]… |
 //! | Layouts: their page, their viewports, the tab in front (ADR 0072) | [`Document::layouts`] → [`Layout`], [`Document::layout_viewports`] → [`LayoutViewport`], [`Document::space_in_front`] → [`Space`] |
+//! | Annotation scales: the current one, a viewport's, how objects are seen at them (ADR 0073) | [`Document::current_annotation_scale`] → [`CurrentScale`], [`Document::viewport_annotations`] → [`ViewportAnnotations`], [`Document::model_sight`] → [`Sight`] |
 //! | Block data and currencies for budgets | [`Document::block_data`] → [`BlockData`], [`Document::currencies`] → [`Currencies`] |
 //! | The user's lists of values, for the block data's fields | [`Document::value_lists`] → [`ValueList`] |
 //! | Record, undo and redo a change | [`Document::begin_change`] → [`Change`], [`ChangeSet`] |
@@ -37,6 +39,8 @@
 
 mod acis;
 mod acis_write;
+mod annotation;
+mod annotation_edit;
 mod anonymous_block;
 mod associativity;
 #[cfg(any(test, feature = "test-support"))]
@@ -99,12 +103,22 @@ mod linetypes;
 mod lineweights;
 mod matching;
 mod measuring;
+mod missing_scales;
 mod model;
+mod model_page;
 mod named_views;
+mod object_scales;
 mod ocs;
+mod page_fit;
+mod page_setups;
 mod pattern_file;
 mod pattern_objects;
 mod pick;
+mod plot_options;
+mod plot_placing;
+mod plot_style_lines;
+mod plot_style_names;
+mod plot_styles;
 mod point_style;
 mod producer;
 mod purge;
@@ -114,10 +128,16 @@ mod references;
 mod regions;
 mod revolving;
 #[cfg(any(test, feature = "test-support"))]
+mod sample_annotations;
+#[cfg(any(test, feature = "test-support"))]
 pub mod sample_sheets;
 mod scale_list;
+mod scale_places;
 mod scales;
 mod seen;
+mod sheet_kind;
+mod sheet_template;
+mod sheet_title;
 mod sheets;
 mod solid;
 mod table_beside;
@@ -165,6 +185,7 @@ mod viewports;
 mod visual_styles;
 
 pub use acis_write::Unwritable;
+pub use annotation::{AnnotationSight, CurrentScale, ViewportAnnotations};
 pub use arq_kernel::ProfileError;
 pub use arq_kernel::{MassProperties, MeasureError, SecondMoments};
 pub use associativity::{EvaluateError, Evaluator, Link, LinkKind, Regenerated};
@@ -211,7 +232,7 @@ pub use hatch_areas::{AreaFinder, AreaLoop, AreaSearch, FoundArea, LoopKind, dis
 pub use hatch_changed::HatchParts;
 pub use hatch_made::{HatchFill, HatchLook};
 pub use inventory::Loss;
-pub use kept_view::KeptView;
+pub use kept_view::{KeptView, view_axes};
 pub use layers::{Layer, LayerId};
 pub use layouts::{Layout, LayoutId, LayoutViewport, Page, Space};
 pub use linetypes::{
@@ -221,20 +242,29 @@ pub use linetypes::{
 pub use lineweights::{Lineweight, LineweightSetting};
 pub use matching::MatchSettings;
 pub use measuring::{SolidMeasures, Unmeasured};
+pub use missing_scales::ScalesThrough;
 pub use named_views::NamedView;
+pub use object_scales::{HeldScale, ObjectScales, ScalesChanged};
+pub use page_setups::GivenSetup;
 pub use pattern_file::{
     PatternDefinition, PatternFile, PatternProblem, PatternProblemKind, parse_pattern_file,
     pattern_file_text,
 };
 pub use pick::{TrackCurve, pick_among, select_among};
+pub use plot_options::PlotOptions;
+pub use plot_placing::{PlotArea, PlotOffset, PlotPlacing, PlotScale};
+pub use plot_style_lines::{PlotEnd, PlotJoin, PlotLine, PlotStyleValue};
+pub use plot_styles::{PlotPen, PlotStyleProblem, PlotStyleTable};
 pub use point_style::{DEFAULT_VIEW_FRACTION, Figure, Marker, MarkerSize, figure};
 pub use producer::{Producer, set_writer};
 pub use reading::Recovery;
 pub use regions::Regions;
 pub use revolving::{Revolved, Unrevolved};
 pub use scale_list::{ListedScale, ScaleList, ScaleRow, usual_scales_in};
+pub use scale_places::PlacesReset;
 pub use scales::UsualScale;
 pub use seen::{LayerLook, LayerLooks, Sight};
+pub use sheet_kind::SheetKind;
 pub use sheets::{Brought, PAPERS, PageSetup, Paper, paper_of};
 pub use solid::Untranslated;
 pub use table_block::TableHold;

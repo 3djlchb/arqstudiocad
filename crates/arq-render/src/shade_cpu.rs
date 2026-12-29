@@ -12,6 +12,7 @@
 
 use std::ops::Range;
 
+use arq_core::Transparency;
 use arq_geometry::Bounds2;
 use tiny_skia::Pixmap;
 
@@ -62,7 +63,7 @@ pub(crate) fn paint_in_bands(
     let seen = |b: &Option<Bounds2>| {
         b.is_some_and(|b| b.intersects(visible, arq_geometry::Tolerance::default()))
     };
-    let opacity = |t| if style.transparency { alpha(t) } else { 255 };
+    let opacity = |t: Transparency| alpha(t.seen(style.transparency));
     let pixels = pixmap.data_mut();
     let canvas = Canvas { width, height };
     // The faces in bands of rows, a band a core, when there are enough of
@@ -182,6 +183,48 @@ pub(crate) fn paint_in_bands(
     }
     // Translucent faces, over what they let through.
     faces(false, pixels, &mut depth);
+}
+
+/// How far the nearest opaque face is in each pixel `camera` sees, row by
+/// row; infinite where there is none.
+pub(crate) fn depths(shade: &Shade, camera: &Camera) -> Vec<f32> {
+    let size = camera.size();
+    let (width, height) = (size.0 as usize, size.1 as usize);
+    let canvas = Canvas {
+        width: size.0,
+        height: size.1,
+    };
+    let mut depth = vec![f32::INFINITY; width * height];
+    let mut pixels = vec![0; width * height * 4];
+    let work = shade.faces.iter().map(|r| r.vertices.len()).sum();
+    let rows = height.div_ceil(parts_for(work));
+    each_band(
+        &mut pixels,
+        width * 4,
+        &mut depth,
+        width,
+        rows,
+        |pixels, depth, first| {
+            let band = first..first + depth.len() / width;
+            let mut on_screen: Vec<(f64, f64)> = Vec::new();
+            for run in &shade.faces {
+                if !run.bounds.is_some_and(|b| meets(camera, 0.0, b, &band)) {
+                    continue;
+                }
+                on_screen.clear();
+                let place = |v: &Vertex| camera.to_screen(v.at.0, v.at.1);
+                on_screen.extend(run.vertices.iter().map(place));
+                for t in &run.faces.triangles {
+                    let corners = t.map(|i| {
+                        let v = &run.vertices[i as usize];
+                        (on_screen[i as usize], v.depth, v.light)
+                    });
+                    canvas.triangle(pixels, depth, &band, corners, [0; 3], 255);
+                }
+            }
+        },
+    );
+    depth
 }
 
 /// Whether `bounds`, on the view's plane, reach the screen's rows `band`.

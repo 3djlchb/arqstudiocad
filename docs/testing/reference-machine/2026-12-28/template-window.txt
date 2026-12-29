@@ -1,0 +1,27 @@
+Layout from Template opened before its pictures are drawn, on the reference
+machine, 2026-12-28
+
+LMDE 7, Linux 6.12.122, Intel Core i7-2600, 16 GB. Desktop idle but for the
+code editor.
+
+tpl_cost.py: a DWG of 100,000 lines with 21 sheets, three times, and our
+seven sheets; the window with its worker thread, on the screen; ms, medians.
+
+                                            21 sheets of    ours,
+                                            100,000 lines   7 sheets
+    the drawing read (as before)                 243.1          4.8
+    from there until the window is seen
+      before: every picture, then the window    2636          99
+      now                                         68.7         62.5
+    its first picture                             32.8         31.1
+    the last                                    2567.7         36.1
+    the longest the window does not answer         7.1          0.0
+
+"Before" is the pictures' time (2567.7 and 36.1) and the window's, one after
+the other, as the command did. The pictures now come one by one while the
+window is open, each in its place, which is kept empty for it; a layout is
+chosen without waiting for its own, and once the window closes no more are
+drawn.
+
+Script (kept on this machine), sha256:
+  tpl_cost.py  99eecb9bf9dc23ef5330b5bfcae749c6938cbb012de5da724bd347070bab4f1c

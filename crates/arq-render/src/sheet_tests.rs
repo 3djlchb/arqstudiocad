@@ -47,7 +47,7 @@ pub(crate) fn camera() -> Camera {
     Camera::at((100.0, 50.0), 2.0, 420, 220)
 }
 
-fn painted(sheet: &SheetScene) -> Image {
+pub(crate) fn painted(sheet: &SheetScene) -> Image {
     render_sheet(&sheet.frame(&camera(), Style::default(), &DESK, Vec::new(), 1.0))
 }
 
@@ -416,4 +416,57 @@ fn moving_a_viewports_view_leaves_what_the_card_keeps_of_the_model() {
     assert_ne!(model(&sheet), before);
     assert_eq!(paper(&sheet), before, "nor is the paper another");
     assert_eq!(sheet.scene_of(shown).unwrap().shape_count(), 0);
+}
+
+/// Six viewports side by side, two of them sharing an edge and one a circle,
+/// a seventh over the fifth and the sixth, and lines of every slope under
+/// them all.
+pub(crate) fn side_by_side() -> SheetScene {
+    let mut doc = Document::new();
+    let layout = doc.sample_sheet("A-01", (200.0, 100.0));
+    let circle = doc.sample_circle_on(layout, (40.0, 75.0), 18.0);
+    let mut add = |center, size, boundary| {
+        doc.sample_window(
+            layout,
+            SampleWindow {
+                center,
+                size,
+                middle: (1000.0, 500.0),
+                shows: 400.0,
+                boundary,
+                ..SampleWindow::default()
+            },
+        );
+    };
+    for row in [75.0, 25.0] {
+        for column in [40.0, 95.0, 150.0] {
+            let first = (column, row) == (40.0, 75.0);
+            let width = if column == 95.0 { 60.0 } else { 50.0 };
+            add((column, row), (width, 40.0), first.then_some(circle));
+        }
+    }
+    add((120.0, 20.0), (40.0, 30.0), None);
+    let mut cad = CadDocument::from_document(doc);
+    for i in 0..40 {
+        let y = f64::from(i) * 30.0;
+        cad.add_line(p(0.0, y), p(2000.0, 1000.0 - y)).unwrap();
+    }
+    SheetScene::build(cad.document(), layout, &a4()).unwrap()
+}
+
+#[test]
+fn viewports_that_are_not_one_over_another_go_together() {
+    let sheet = side_by_side();
+    let frame = sheet.frame(&camera(), Style::default(), &DESK, Vec::new(), 1.0);
+    let runs: Vec<_> = frame.runs_apart().iter().map(|r| r.len()).collect();
+    // Two that share an edge share no pixel.
+    assert_eq!(runs, [6, 1]);
+    let runs = frame.runs_apart().concat();
+    let ids = |layers: &[SheetLayer<'_>]| layers.iter().map(|l| l.id).collect::<Vec<_>>();
+    assert_eq!(ids(&runs), ids(&frame.windows), "in their order");
+    let none = SheetFrame {
+        windows: Vec::new(),
+        ..frame
+    };
+    assert!(none.runs_apart().is_empty());
 }

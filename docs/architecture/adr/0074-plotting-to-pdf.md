@@ -155,6 +155,25 @@ there, several sheets in the same window, and a missing table said beforehand.
   D4). The window says how many objects have them, for it is the usual surprise
   of a sheet that should be black.
 
+As programmed (delivery 5):
+
+- The editor takes the place of the settings in the Plot window and in the one
+  that writes a page setup, whose buttons wait for it; Esc leaves it and not
+  the window. STYLESMANAGER opens the manager, and from it the editor beside
+  the sheet in front; `-STYLESMANAGER` asks on the command line.
+- **What is honoured** in the PDF and in its view: color, grayscale, screening,
+  width, and now the linetype, the ends and the corners of lines. A table's
+  linetype is as long on any paper, at any scale. The numbers are those of the
+  file; how long each dash is, no program says, and is ours.
+- **What is only kept:** the fill, dithering, the linetype's adjustment and the
+  pens. PDF has no diamonds: an end is drawn square, and a corner cut off.
+- On the screen, a layout seen as plotted keeps the linetype of its objects.
+- **A table renamed** is named so by the layouts and page setups of the open
+  drawing that use it, in one undo step. Undoing it brings back the name, not
+  the file's. One removed goes to the recycle bin, and what names it still
+  does.
+- The colors of the sheet are counted once, on a thread, when the editor opens.
+
 ### D4 — The sheet, as it will be plotted (I4)
 
 - **A button, As Plotted,** in the Layout tab: the sheet is seen with its
@@ -182,6 +201,33 @@ there, several sheets in the same window, and a missing table said beforehand.
 - **Scaling the lineweights** makes them thinner with a reduced sheet. It has no
   effect at 1:1.
 
+As programmed (delivery 7), for the model:
+
+- With no layout in front, PLOT, PREVIEW and -PLOT plot the model, and it is
+  the last of the list of several sheets. All the Sheets, and PUBLISH, tick the
+  layouts only.
+- It is plotted as it is seen now: from where it is seen, and with the visual
+  style of its view. Display is what the screen shows when it is in front, else
+  what the drawing says it showed.
+- A drawing that says nothing of how the model is plotted has all of it, as
+  large as fits, in the middle, on the paper new layouts have.
+- The scales are the drawing's list (ADR 0073 D5), said as it says them. When a
+  scale is chosen and the drawing has no unit, it is asked, as in a viewport:
+  without it 1:100 has no meaning. Fitted, it is not needed.
+- What does not fit is offered the largest scale of the list that does, by its
+  name, and to be fitted.
+- Lineweights are never scaled: at 1:100 there would be none left.
+- On the development machine, a model of 60,000 lines goes to PDF in 0.11 s, as
+  a sheet of them, and the view opens in 33 ms and is painted in 21 ms; start-up
+  takes what it did. To be measured on the reference machine, not in use until
+  the end of January 2027.
+- On the development machine, a model of 60,000 lines goes to PDF in 0.11 s, as
+  a sheet of them, and the view opens in 33 ms and is painted in 21 ms; start-up
+  takes what it did. To be measured on the reference machine, not in use until
+  the end of January 2027.
+- A window is picked in the plan, or from any side in what the screen shows; its
+  corners are measured on the plane that is seen, as AutoCAD's.
+
 ### D6 — Where the settings are kept (B3)
 
 - **In the layout**, as AutoCAD keeps them: the table, the area, the scale, the
@@ -198,6 +244,36 @@ there, several sheets in the same window, and a missing table said beforehand.
   which AutoCAD and ProgeCAD understand.
 - Choosing a page setup here sets the window, not the sheet. When its area does
   not exist there, as Layout in the model, it takes the extents.
+
+As programmed (delivery 6):
+
+- **The group Page Setup** comes first in the window: the ones with a name, and
+  Add, which keeps what is chosen as one. Its name is shown while the settings
+  are what it says; a layout that uses one opens with it.
+- One that some layout uses is not written over from here, since it would change
+  that layout too: that is done in the manager, which says how many (D11).
+- A page setup's own margins count here when it plots a part of the sheet; they
+  are not kept in the layout, and it is said.
+- **Several Sheets** unfolds at the right of the view. Each sheet keeps what was
+  chosen for it until the PDF is made. Keeping the changes of all is one undo
+  step.
+- **All of them are made before any is written:** when one has nothing to plot,
+  no file changes, and the window comes back saying which.
+- One for each: `House-A-02.pdf`, beside each other. The files that exist are
+  asked for in one question.
+- On the development machine, five sheets of 60,000 lines go to one PDF in
+  0.6 s, one in 0.1 s; start-up takes what it did. To be measured on the
+  reference machine, not in use until the end of January 2027.
+
+As programmed (delivery 7):
+
+- **The model keeps its paper,** its margins and its scale, since it has no sheet
+  a paper would change: it is written in the page of the layout the file calls
+  Model, as AutoCAD writes it, its limits untouched.
+- **Its page setups are apart from the sheets'** in the file, though a name is
+  only one's. They are chosen and added in the Plot window. One of the sheets'
+  serves the model too: its paper, its table and its options, with all of the
+  model as large as fits.
 
 ### D7 — The PDF (I6)
 
@@ -264,6 +340,25 @@ there, several sheets in the same window, and a missing table said beforehand.
 - It has the same settings as the window that plots, made once and used by
   both (C6).
 
+As programmed (delivery 4):
+
+- They are PLOTSETTINGS objects in the drawing's `ACAD_PLOTSETTINGS`, as
+  AutoCAD's, read and written with DWG and DXF. What we do not offer goes with
+  them untouched: the printer, its paper's name, shaded viewports.
+- What is done in the manager is done in the drawing at once, each thing one
+  undo step; a new one that is made and used is one.
+- The name of a new one, and what it starts from, are in the window that writes
+  it: one window fewer than the mockup's.
+- Changing a sheet by any other way (its table, its paper, a plot that keeps
+  its settings) leaves the page setup it used: it is not that one any more.
+- The sheet is seen with a page before it has it, by the same code that plots
+  it.
+- On the development machine, start-up takes what it did, and seeing a sheet of
+  60,000 lines with another page takes the 23 ms of painting it: what the sheet
+  would be is worked out without drawing it again. To be measured on the
+  reference machine, not in use until the end of January 2027.
+- Those of model space are in the Plot window (D6).
+
 ### D12 — One's own templates of sheets (P1 to P4)
 
 - **They are in the user's folder** (P1), each in a `.dwg` that other programs
@@ -274,6 +369,46 @@ there, several sheets in the same window, and a missing table said beforehand.
   number of its kind. Those there are change only when asked to.
 - **When** (P4): the templates after the windows of this record; the kinds of
   plan and the numbers right after them.
+
+As programmed (delivery 8):
+
+- The manager shows them with their pictures, the user's before ours. A sheet
+  takes the page of one, or a new sheet is made with all that is drawn on it;
+  LAYOUT, From Template, offers them too.
+- What a sheet takes is a page setup by the template's name, so that other
+  programs see it. One there already by that name, used by other sheets, is
+  left: the new one gets a number.
+- A template is a drawing with one sheet, its model empty: it is written apart
+  from the user's drawing, and seen by the same code that plots.
+- One of ours is never changed: a copy of the user's is.
+- Which template a sheet was made with is said in the drawing, in our record of
+  its layouts. Other programs keep it and do not read it.
+- Changing the sheets made with one gives them its page and its title block
+  (D13), whose frame follows the paper. What else is drawn on them, and their
+  viewports, stay.
+- A template removed goes to the system's bin.
+- On the development machine, the manager opens in 15 ms with twenty templates
+  (8 without them), and their pictures come after, 2 ms each, without stopping
+  it; start-up takes what it did. To be measured on the reference machine, not
+  in use until the end of January 2027.
+
+As programmed (the kinds of plan and the numbers):
+
+- The user has one list of kinds for every drawing, beside their templates:
+  how each is called, what its numbers start with, and how many figures they
+  have. Until it is changed, it has architecture, structures, plumbing and
+  electrical.
+- A sheet says its kind whole in the drawing, so that whoever opens it numbers
+  the next one alike, without that list.
+- The number is part of the name of the sheet, which is what other programs
+  show: A-03 and then its title. A sheet given a kind takes the next number and
+  keeps its title; one that somebody had numbered so by hand keeps its number.
+- A new sheet made with a template of a kind takes the next number, and so does
+  a copy of a sheet that has one.
+- Changing how a kind is called or numbered changes, in one undo step, the
+  sheets of the open drawing that are of it, and one's templates. They keep
+  their numbers, unless numbering them again is ticked: then they go in the
+  order of their tabs.
 
 ### D13 — One's own title blocks (K1 to K4)
 
@@ -289,11 +424,46 @@ there, several sheets in the same window, and a missing table said beforehand.
   with its texts written by hand. What fills itself in waits for the attributes
   (04.10) and the fields; a dynamic one, for 04.11.
 
+As programmed (delivery 9):
+
+- A title block is a drawing with one sheet, whose paper is as large as it is,
+  in a folder beside the templates. Its window draws lines and rectangles,
+  writes texts and data, and has the measures of what is chosen beside it. It
+  starts from nothing, from another title block or from a block of the drawing.
+- It goes in the corner of the frame that is seen when the sheet is folded, or
+  is a strip along the foot, as wide as the frame of each paper: its lines are
+  stretched, its letters are not.
+- On a sheet, the frame is a block, what is fixed of the title block another,
+  and each of its data a loose text over it, until there are attributes. The
+  sheet says in the drawing, in our record of its layouts, which title block it
+  has and where its data are.
+- Changing one, or giving another, keeps what was written in the data that both
+  have, by their name, and what somebody else drew on it. It is one undo step.
+- The title block follows its sheet: with another paper or other margins it
+  goes to its corner again, in the same step.
+- The viewports of a sheet have the room that the frame and the title block
+  leave. Those that do not fit are told of, and fitted when that is asked.
+- A sheet where somebody drew something, and whose title block is not one of
+  these, is not given one: it would go over what is there. A notice says so.
+- Ours are two, one for the corner and a strip, shipped as templates apart from
+  the sheets. They are not changed: a copy of the user's is.
+- On the development machine, its window opens in 20 ms, and that of a template
+  in 26 (21 before); the manager and start-up take what they did. A title block
+  given to a hundred sheets of a drawing of 60,000 lines takes 0.6 s. To be
+  measured on the reference machine, not in use until the end of January 2027.
+
 ### What it costs
 
 Nothing at start-up or while drawing: the crate is used when the window opens.
 The view is one more sheet on the screen. How long the PDF of a large sheet
-takes, and how big it is, is measured with delivery 2.
+takes, and how big it is, was measured with delivery 2, on the development
+machine: a sheet of 60,000 lines, 0.2 s and 1.0 MB; Autodesk's samples, 0.6 s
+and 1.6 MB the largest; four shaded and hidden viewports on an A3,
+0.3 s.
+
+The view is painted from the marks of the PDF, by the same code that places
+them, so the two cannot differ. It is done on a thread: meanwhile the last
+picture is moved and scaled with the paper.
 
 ## Deliveries (I8)
 
@@ -307,7 +477,7 @@ Each its own pull request, with its tests.
    the settings in the layout.
 4. **Page Setup** (D11).
 5. **Making and changing tables** (D3).
-6. **Several sheets, and page setups with a name.**
+6. **Several sheets, and page setups with a name** in the window that plots.
 7. **Model space.**
 8. **One's own templates** (D12).
 9. **One's own title blocks** (D13).
