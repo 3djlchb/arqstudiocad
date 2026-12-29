@@ -488,10 +488,14 @@ def test_the_gpu_lets_go_of_its_window_however_the_window_goes(tmp_path: Path, e
         assert result["moved"] == result["viewport"], "still presented by the GPU"
 
 
-def test_the_gpu_is_let_go_before_its_native_window_goes(qtbot: QtBot) -> None:
-    """Deleting a window that holds the viewport destroys the viewport's
-    native window: the watch on that window lets the GPU go first (ADR
-    0034). Offscreen no GPU attaches, so the viewport is told it presents."""
+@pytest.mark.parametrize("ending", ["window", "viewport", "later"])
+def test_the_gpu_is_let_go_before_its_native_window_goes(
+    qtbot: QtBot, monkeypatch: pytest.MonkeyPatch, ending: str
+) -> None:
+    """Deleting the viewport, at once or later as when its tab closes, or a
+    window that holds it, destroys the viewport's native window: the watch on
+    that window lets the GPU go first (ADR 0034). Offscreen no GPU attaches,
+    so the viewport is told it presents."""
     holder = QWidget()
     document = CadApplication().create_document("Plano")
     viewport = Viewport(document)
@@ -499,12 +503,20 @@ def test_the_gpu_is_let_go_before_its_native_window_goes(qtbot: QtBot) -> None:
     viewport.setAttribute(Qt.WidgetAttribute.WA_NativeWindow)
     holder.show()
     qtbot.waitExposed(holder)
+    counting = CountingView(viewport.view)
+    monkeypatch.setattr(viewport, "view", counting)
     viewport._gpu = True
     viewport._watch_surface()
 
-    shiboken6.delete(holder)
+    if ending == "later":
+        viewport.deleteLater()
+        QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete.value)
+    else:
+        shiboken6.delete(holder if ending == "window" else viewport)
 
-    assert not viewport._gpu, "let go before the window went"
+    assert not shiboken6.isValid(viewport)
+    assert counting.detached == 1, "let go before the window went"
+    assert not viewport._gpu
 
 
 def test_a_new_native_window_takes_the_gpu_only_while_shown(
@@ -538,9 +550,13 @@ class CountingView:
     def __init__(self, view: CadView) -> None:
         self._view = view
         self.presented = 0
+        self.detached = 0
 
     def present(self, *_args: object) -> None:
         self.presented += 1
+
+    def detach_window(self) -> None:
+        self.detached += 1
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._view, name)
