@@ -28,7 +28,7 @@ Requires:       dbus-libs
 
 %description
 @APP_NAME@ is an open-source CAD application with DWG as its native format
-and DXF as an open alternative. Pre-alpha: it cannot draw yet.
+and DXF as an open alternative. Pre-alpha: not for production work yet.
 
 %install
 cp -a %{stage}/. %{buildroot}/

@@ -1,7 +1,7 @@
 """The interface services commands may ask for, built with Qt dialogs
 (the :class:`~arqstudiocad.commands.UiServices` protocol)."""
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
@@ -33,7 +33,7 @@ from arqstudiocad.core import (
 )
 from arqstudiocad.currencies import CurrencyRegister
 from arqstudiocad.i18n import tr
-from arqstudiocad.layout_making import ChosenLayouts, GivenPaper, Picture
+from arqstudiocad.layout_making import ChosenLayouts, DrawLayout, GivenPaper
 from arqstudiocad.object_scales import ObjectScalesEdit
 from arqstudiocad.scale_lists import ScaleListEdit
 from arqstudiocad.table_designs import read_kept
@@ -274,12 +274,10 @@ class QtUiServices:
         )
         return self._remember(path)
 
-    def choose_layouts(
-        self, source: CadDocument, pictures: Mapping[int, Picture]
-    ) -> ChosenLayouts | None:
+    def choose_layouts(self, source: CadDocument, draw: DrawLayout) -> ChosenLayouts | None:
         from arqstudiocad.ui.template_dialog import choose_layouts
 
-        return choose_layouts(source, pictures, self._parent)
+        return choose_layouts(source, draw, self._parent)
 
     def set_page(
         self,
