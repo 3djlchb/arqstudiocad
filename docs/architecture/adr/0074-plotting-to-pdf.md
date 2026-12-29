@@ -1,6 +1,6 @@
 # 0074. Plotting to PDF
 
-Date: 2026-12-28 · Status: Accepted (maintainer, 2026-12-28: B1 to B4, I2, I4 and I6 to I8, on an interactive mockup) · Milestone 04.6 · Builds on [0002](0002-dwg-native-format.md), [0047](0047-lineweight-display.md) (lineweights), [0048](0048-transparency-display.md) (transparency), [0071](0071-color-selector.md) D4 (index and true colors plot differently), [0072](0072-layouts.md) (layouts, whose scene this plots)
+Date: 2026-12-28 · Status: Accepted (maintainer, 2026-12-28: B1 to B4, C1 to C6, I2, I4, I6 to I8, K1 to K4, P1 to P4 and T1 to T4, on an interactive mockup) · Milestone 04.6 · Builds on [0002](0002-dwg-native-format.md), [0047](0047-lineweight-display.md) (lineweights), [0048](0048-transparency-display.md) (transparency), [0071](0071-color-selector.md) D4 (index and true colors plot differently), [0072](0072-layouts.md) (layouts, whose scene this plots)
 
 ## Context
 
@@ -143,8 +143,14 @@ there, several sheets in the same window, and a missing table said beforehand.
 - The sheet beside it changes at once. Save keeps it in its file, Save As in
   another. **The tables that come with the application are not changed:** they
   are saved as one's own.
-- What we do not edit, such as the ends and corners or the linetype, is
-  honoured, or at least kept.
+- What is hardly used, the pen, the virtual pen, dithering, the linetype's
+  adjustment and the fill, is folded under More Properties (T2). What we do not
+  honour is kept.
+- **A table is made in one window** (T1), not in a wizard of four steps. It
+  begins as offices have it: colors 1 to 249 in black, and 250 to 255 in their
+  own.
+- **The tables are managed in the same place** (T4): made, changed, renamed,
+  copied, brought in and removed.
 - **True colors are not in the table** and are plotted as they are (ADR 0071
   D4). The window says how many objects have them, for it is the usual surprise
   of a sheet that should be black.
@@ -242,6 +248,47 @@ there, several sheets in the same window, and a missing table said beforehand.
 | [`krilla`](https://github.com/LaurenzV/krilla) | MIT or Apache-2.0 | The same, at a higher level, with fonts | Not chosen: many more dependencies, and no layers found in its documents. Its pieces for fonts are looked at with 04.7 |
 | Qt's own PDF writer | LGPL | Painting a widget into a PDF | Not chosen: it would be another way of drawing, in Python, and has no layers |
 
+### D11 — Page Setup, for every setting of a sheet (C1 to C6)
+
+- **PAGESETUP opens a manager** (C1), as in both programs: the sheets and the
+  page setups with a name, what each says, and New, Modify, Use, Import and
+  Remove. The templates are in it too (D12).
+- **A new one is used at once:** Use on the Sheet comes ticked (C2). ProgeCAD
+  asks for another step, which is easily forgotten.
+- **Changing one that several sheets use changes them all,** and how many is
+  said before (C3). A sheet knows which one it uses by its name, as AutoCAD
+  writes it; each keeps its own copy in the file, for the other programs.
+- **A paper smaller than the sheet** is said, with a button, Fit Them, that
+  moves and trims the viewports without changing their scale (C4).
+- **What would do nothing yet is not shown** (C5), and is kept as read.
+- It has the same settings as the window that plots, made once and used by
+  both (C6).
+
+### D12 — One's own templates of sheets (P1 to P4)
+
+- **They are in the user's folder** (P1), each in a `.dwg` that other programs
+  open, and serve every drawing. They are made from a sheet, or from nothing.
+- **Changing one already used** asks whether the sheets made with it change too
+  (P2).
+- **Sheets are numbered by the kind of plan** (P3): a new one takes the next
+  number of its kind. Those there are change only when asked to.
+- **When** (P4): the templates after the windows of this record; the kinds of
+  plan and the numbers right after them.
+
+### D13 — One's own title blocks (K1 to K4)
+
+- **In the user's folder, beside the templates** (K1): one serves several
+  templates and papers. The sheet has its own copy in the drawing.
+- **The frame of the sheet is apart** (K2): it and the folding marks depend on
+  the paper, the title block does not. Today they are one block, one for each
+  paper.
+- **Saving one changes it** in the templates and in the sheets of the open
+  drawing that use it, which its properties name (K3). Other drawings are not
+  touched.
+- **When** (K4): chosen, made and edited with the templates, as a common block
+  with its texts written by hand. What fills itself in waits for the attributes
+  (04.10) and the fields; a dynamic one, for 04.11.
+
 ### What it costs
 
 Nothing at start-up or while drawing: the crate is used when the window opens.
@@ -258,9 +305,12 @@ Each its own pull request, with its tests.
    shaded viewports; the Python API and `-PLOT`.
 3. **The window** for a sheet: its groups, the view, the notices, and keeping
    the settings in the layout.
-4. **Several sheets, and page setups with a name.**
-5. **Changing a table.**
-6. **Model space.**
+4. **Page Setup** (D11).
+5. **Making and changing tables** (D3).
+6. **Several sheets, and page setups with a name.**
+7. **Model space.**
+8. **One's own templates** (D12).
+9. **One's own title blocks** (D13).
 
 Left for later: printers and copies, stamps, shaded viewport options, `.stb`
 tables, PDF/A, and links or bookmarks between sheets.
