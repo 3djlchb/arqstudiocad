@@ -79,3 +79,16 @@ fn the_figure_lies_round_the_point_on_screen() {
         "a circle of half the size"
     );
 }
+
+#[test]
+fn a_figure_is_made_once_and_is_the_same_for_the_bits_that_make_it() {
+    for mode in [0, 1, 2, 3, 4, 32, 35, 66, 99, 100] {
+        let lines = figure_lines(mode);
+        assert_eq!(lines, made_lines(mode).as_slice());
+        assert!(std::ptr::eq(lines, figure_lines(mode)), "{mode}: kept");
+        // Bits no figure has, as a damaged file may bring.
+        assert!(std::ptr::eq(lines, figure_lines(mode | 128)), "{mode}");
+        assert_eq!(arq_core::figure(mode), arq_core::figure(mode | 128));
+    }
+    assert_eq!(figure_lines(-1), made_lines(-1).as_slice());
+}

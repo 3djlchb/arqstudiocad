@@ -1035,11 +1035,7 @@ impl<S: Sink> Tracer<'_, S> {
             }
             // Solid, as a point's cross (ADR 0066 D1).
             Shape::Marker(ref m) => {
-                for line in crate::markers::screen_lines(m, camera) {
-                    for w in line.windows(2) {
-                        self.segment(w[0], w[1]);
-                    }
-                }
+                crate::markers::screen_segments(m, camera, |_, a, b| self.segment(a, b));
             }
             // A text's letters come as lines; its box only picks it.
             Shape::Text(_) => {}
@@ -1518,6 +1514,11 @@ pub(crate) fn clip(
         return None;
     }
     let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let inside = |p: (f64, f64)| x0 <= p.0 && p.0 <= x1 && y0 <= p.1 && p.1 <= y1;
+    if inside(a) && inside(b) {
+        // The whole of it, as the arithmetic below gives it to the last bit.
+        return Some((a, (a.0 + dx, a.1 + dy)));
+    }
     let (mut t0, mut t1) = (0.0_f64, 1.0_f64);
     for (p, q) in [
         (-dx, a.0 - x0),
