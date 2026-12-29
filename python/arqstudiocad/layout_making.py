@@ -2,7 +2,7 @@
 of their page (ADR 0072 D6): their names, their papers, and pictures of
 them."""
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from typing import Literal
 
 from arqstudiocad.core import CadDocument, CadLayout, CadView
@@ -25,6 +25,10 @@ PICTURE_PAPER = (255, 255, 255)
 
 #: A picture: its width and height in pixels, and them, RGBA.
 type Picture = tuple[int, int, bytes]
+#: Asks for the picture of a layout, told when it is drawn; None if it cannot be.
+type DrawLayout = Callable[[int, Callable[[Picture | None], None]], None]
+#: How large they are drawn, in pixels.
+PICTURE = (220, 160)
 #: What is chosen of a template: some of its layouts, or the layouts of
 #: another drawing, or those shipped with the application.
 type ChosenLayouts = list[int] | Literal["another", "included"]
@@ -109,7 +113,9 @@ def layout_picture(
 
 __all__ = [
     "DEFAULT_PAPER",
+    "PICTURE",
     "ChosenLayouts",
+    "DrawLayout",
     "GivenPaper",
     "Picture",
     "find_layout",

@@ -1,0 +1,30 @@
+The Layers palette filled again only where it changed, on the reference
+machine, 2026-12-28
+
+LMDE 7, Linux 6.12.122, Intel Core i7-2600, 16 GB. Desktop idle but for the
+code editor.
+
+The same build (18ed9872 and the change) with the file layers_panel.py of
+before and with the new one, in turns, three rounds. lp_cost.py: the main
+window at 1366 x 740, drawing on the CPU, the palette open; 100,000 lines on
+101 layers; nine changes of each kind; ms of the whole call, medians of the
+rounds' medians.
+
+                                             before    after   ratio
+    a layer locked                            390.4    194.7    0.50
+    another layer current                     403.7    208.1    0.52
+    a line drawn                              299.3     99.7    0.33
+    the palette alone, nothing changed        241.7     24.1    0.10
+
+Any change of the drawing, a line as well, for its layer's count of objects,
+made again the thirteen cells of each of the hundred rows and measured the
+thirteen columns. Now a row is filled when its layer, its linetype's dashes or
+which one is current is other than what it shows, and a column measured when
+its words changed. All are when the theme or the language does.
+
+What is left is not the palette's: 86 of the 195 bring the picture of the
+100,000 lines to the change, 27 are the lists of layers of the ribbon, and the
+24 of the last line, counting the objects of each layer.
+
+Script (kept on this machine), sha256:
+  lp_cost.py  19a5e88dbd7bc054ab2b7273e1caf8931bd2de27aca391ecd8071489a08564d9
