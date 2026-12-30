@@ -70,6 +70,24 @@ from arqstudiocad.ui.popup import popup
 ) = COLUMNS = range(13)
 LAYER_ID = Qt.ItemDataRole.UserRole
 
+#: A linetype's dashes, and its texts and shapes.
+type _Pattern = tuple[
+    tuple[float, ...],
+    tuple[tuple[int, str, str, str, float, float, str, float, float], ...],
+]
+#: What a row shows: its layer, whether it is the current one, its linetype.
+type _Row = tuple[CadLayerInfo, bool, _Pattern]
+#: The columns as wide as what they say, and what of a layer that is.
+_SAID = {
+    NAME: "name",
+    COLOR: "color",
+    LINETYPE: "linetype",
+    LINEWEIGHT: "lineweight",
+    TRANSPARENCY: "transparency",
+    OBJECTS: "object_count",
+    DESCRIPTION: "description",
+}
+
 #: A layer's lineweights to choose from, as AutoCAD lists them.
 LINEWEIGHTS = (
     "Default",
@@ -151,13 +169,9 @@ class LayersPanel(QDockWidget):
         #: The viewports whose layers are seen, and those frozen in them all.
         self._viewports: list[int] = []
         self._frozen_here: frozenset[int] = frozenset()
-        self._linetype_patterns: dict[
-            str,
-            tuple[
-                tuple[float, ...],
-                tuple[tuple[int, str, str, str, float, float, str, float, float], ...],
-            ],
-        ] = {}
+        #: What each row shows, so that only those that change are filled.
+        self._rows: list[_Row | None] = []
+        self._linetype_patterns: dict[str, _Pattern] = {}
 
         self.new_button = QPushButton()
         self.delete_button = QPushButton()
@@ -198,6 +212,7 @@ class LayersPanel(QDockWidget):
 
     def restyle(self) -> None:
         """Rebuilds palette-based styles when the application theme changes."""
+        self._rows.clear()
         apply_data_view_style(self.table, row_height=25)
         for button in (self.new_button, self.delete_button, self.current_button):
             apply_panel_action_style(button)
@@ -206,6 +221,7 @@ class LayersPanel(QDockWidget):
     # Reading the drawing
 
     def retranslate(self) -> None:
+        self._rows.clear()
         self.setWindowTitle(tr("Layers"))
         self.new_button.setText(tr("New"))
         self.delete_button.setText(tr("Delete"))
@@ -230,7 +246,8 @@ class LayersPanel(QDockWidget):
         self.refresh()
 
     def refresh(self, event: Event | None = None) -> None:
-        """Fills the table from the active drawing."""
+        """Brings the table to the active drawing: the rows that changed, as
+        filling one takes some 3 ms on the reference machine."""
         document = self._session.active
         layers = [] if document is None else document.get_layers()
         current = None if document is None else document.current_layer.id
@@ -239,17 +256,44 @@ class LayersPanel(QDockWidget):
             name.casefold(): (tuple(pattern), tuple(complex))
             for name, _description, pattern, complex in details
         }
-        self._read_viewports()
+        if self._read_viewports():
+            self._fill_frozen_here()
+        shown = self._rows
+        self._rows = [
+            (layer, layer.id == current, self._pattern_of(layer.linetype)) for layer in layers
+        ]
+        shown.extend([None] * (len(layers) - len(shown)))
+        changed = [row for row, now in enumerate(self._rows) if now != shown[row]]
+        self._body.setEnabled(document is not None)
+        if not changed and self.table.rowCount() == len(layers):
+            return
         self._filling = True
         try:
             self.table.setRowCount(len(layers))
-            for row, layer in enumerate(layers):
-                self._fill_row(row, layer, layer.id == current)
+            for row in changed:
+                self._fill_row(row, layers[row], layers[row].id == current)
         finally:
             self._filling = False
-        self._body.setEnabled(document is not None)
         dress(self.table)
-        fit_columns_to_content(self.table)
+        # Measuring one goes through all its rows.
+        before = [shown[row] for row in changed]
+        whole = None in before or len(shown) > len(layers)
+        fit_columns_to_content(self.table, None if whole else self._widened(changed, before))
+
+    def _widened(self, changed: list[int], before: list[_Row | None]) -> list[int]:
+        """The columns whose words are others than ``before``."""
+        pairs = [(self._rows[row], old) for row, old in zip(changed, before, strict=True)]
+        return [
+            column
+            for column, what in _SAID.items()
+            if any(
+                now is None or old is None or getattr(now[0], what) != getattr(old[0], what)
+                for now, old in pairs
+            )
+        ]
+
+    def _pattern_of(self, linetype: str) -> "_Pattern":
+        return self._linetype_patterns.get(linetype.casefold(), ((), ()))
 
     def _read_viewports(self) -> bool:
         """The viewports entered or selected, and what is frozen in them;
@@ -267,8 +311,11 @@ class LayersPanel(QDockWidget):
         return True
 
     def _show_viewports(self, _event: Event) -> None:
-        if not self._read_viewports():
-            return
+        if self._read_viewports():
+            self._fill_frozen_here()
+            fit_columns_to_content(self.table)
+
+    def _fill_frozen_here(self) -> None:
         self._filling = True
         try:
             for row in range(self.table.rowCount()):
@@ -277,7 +324,6 @@ class LayersPanel(QDockWidget):
                     item.setIcon(self._here_icon(int(item.data(LAYER_ID))))
         finally:
             self._filling = False
-        fit_columns_to_content(self.table)
 
     def _here_icon(self, layer_id: int) -> QIcon:
         frozen = layer_id in self._frozen_here
@@ -322,7 +368,7 @@ class LayersPanel(QDockWidget):
         self.table.setItem(row, PLOT, plot_item)
         self.table.setItem(row, COLOR, color)
         linetype_item = cell(layer.linetype)
-        pattern, complex = self._linetype_patterns.get(layer.linetype.casefold(), ((), ()))
+        pattern, complex = self._pattern_of(layer.linetype)
         self.table.setItem(row, LINETYPE, linetype_item)
         preview = QLabel()
         preview.setPixmap(linetype_preview(pattern, complex).pixmap(64, 16))
@@ -425,6 +471,8 @@ class LayersPanel(QDockWidget):
     def _on_item_changed(self, item: QTableWidgetItem) -> None:
         if self._filling or item.column() != NAME:
             return
+        # What was typed is not what the layer is called until it is accepted.
+        self._rows[item.row()] = None
         layer_id = int(item.data(LAYER_ID))
         name = item.text().strip()
         self._edit(lambda d: d.rename_layer(layer_id, name))
