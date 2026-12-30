@@ -2,6 +2,7 @@
 strip's +, names, dragging and menus, and the windows of the page and of the
 templates."""
 
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -15,7 +16,7 @@ from pytestqt.qtbot import QtBot
 from test_layouts_window import opened, said
 
 from arqstudiocad.core import CadApplication, CadDocument
-from arqstudiocad.layout_making import GivenPaper, layout_picture
+from arqstudiocad.layout_making import PICTURE, GivenPaper, Picture, layout_picture
 from arqstudiocad.paths import sheet_template
 from arqstudiocad.ui.layout_tabs import LayoutTabs
 from arqstudiocad.ui.main_window import MainWindow
@@ -311,13 +312,23 @@ def picked(dialog: TemplateDialog) -> object:
 def test_the_layouts_of_a_drawing_with_their_picture(qtbot: QtBot, tmp_path: Path) -> None:
     source = CadApplication().open_document(sheet_file(tmp_path))
     source.add_layout("B", *A4)
-    pictures = {each.id: layout_picture(source, each.id, A4, (120, 90)) for each in source.layouts}
-    dialog = TemplateDialog(source, pictures)
+    asked: list[tuple[int, Callable[[Picture | None], None]]] = []
+    dialog = TemplateDialog(source, lambda layout, show: asked.append((layout, show)))
     qtbot.addWidget(dialog)
     assert dialog.list.count() == 2
     assert dialog.list.item(0).text() == "Layout1\nA3, landscape, 420 x 297 mm"
-    assert not dialog.list.item(1).icon().isNull()
     first, second = (each.id for each in source.layouts)
+
+    def ink(row: int) -> int:
+        return dialog.list.item(row).icon().pixmap(*PICTURE).toImage().pixelColor(9, 9).alpha()
+
+    # Open before any picture, which come one after another.
+    assert [layout for layout, _ in asked] == [first] and ink(0) == ink(1) == 0
+    asked[0][1](layout_picture(source, first, A4, PICTURE))
+    assert [layout for layout, _ in asked] == [first, second]
+    assert ink(0) == 255 and ink(1) == 0
+    asked[1][1](layout_picture(source, second, A4, PICTURE))
+    assert ink(1) == 255 and len(asked) == 2
     assert dialog.chosen == [first] and dialog.create_button.isEnabled()
     dialog.list.item(1).setSelected(True)
     assert dialog.chosen == [first, second]
@@ -333,7 +344,14 @@ def test_the_layouts_of_a_drawing_with_their_picture(qtbot: QtBot, tmp_path: Pat
 
 def test_our_sheets_say_no_file(qtbot: QtBot) -> None:
     source = CadApplication().open_document(sheet_template("en"))
-    dialog = TemplateDialog(source, {})
+    asked: list[tuple[int, Callable[[Picture | None], None]]] = []
+    dialog = TemplateDialog(source, lambda layout, show: asked.append((layout, show)))
     qtbot.addWidget(dialog)
     assert dialog.windowTitle() == "Layout from Template"
     assert dialog.included_button.isHidden(), "these are they"
+    # One that cannot be drawn does not stop the others; closed, none is asked.
+    asked[0][1](None)
+    assert len(asked) == 2
+    dialog.reject()
+    asked[1][1](None)
+    assert len(asked) == 2
