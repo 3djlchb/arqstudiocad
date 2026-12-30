@@ -37,12 +37,14 @@ from arqstudiocad.page_setups import (
     sheets_text,
     users,
 )
-from arqstudiocad.sheet_templates import SheetAsked
+from arqstudiocad.plan_kinds import kind_of, kinds_for, renumbered
+from arqstudiocad.sheet_templates import SheetAsked, change_kinds, kinds_kept, of_its_kind
 from arqstudiocad.ui.background import QtWorker
 from arqstudiocad.ui.dialog_look import Check, Choice, Fieldset, dialog_sheet
 from arqstudiocad.ui.page_import_dialog import PageImportDialog
 from arqstudiocad.ui.page_setup_editor import PageSetupEditor
 from arqstudiocad.ui.page_view import PageView
+from arqstudiocad.ui.plan_kinds_dialog import PlanKindsDialog, choose_kind, fill_kinds
 from arqstudiocad.ui.plot_side import WarningMark, line_across
 from arqstudiocad.ui.plot_view import PlotView
 from arqstudiocad.ui.sheet_templates_group import SheetTemplatesGroup
@@ -54,7 +56,7 @@ NAME, PAPER, USED = range(3)
 #: Before the one the layout uses, and before the others.
 MARK, NO_MARK = "✓ ", "    "
 
-type Change = Callable[[CadDocument], CadChangeSet]
+type Change = Callable[[CadDocument], object]
 
 
 class PageSetupsDialog(QDialog):
@@ -106,6 +108,16 @@ class PageSetupsDialog(QDialog):
         label.setBuddy(self.layouts)
         top.addWidget(label)
         top.addWidget(self.layouts)
+        top.addSpacing(16)
+        kind = QLabel(tr("Kind of plan"), self)
+        #: The kind of plan the layout is (D12, P3).
+        self.kinds = Choice("page.kind", self)
+        self.kinds.setMinimumWidth(180)
+        self.kinds.activated.connect(self._choose_kind)
+        kind.setBuddy(self.kinds)
+        self.edit_kinds = self._button(tr("Kinds…"), self._edit_kinds)
+        for widget in (kind, self.kinds, self.edit_kinds):
+            top.addWidget(widget)
         top.addStretch(1)
         rows.addLayout(top)
         rows.addWidget(self._notice_bar())
@@ -263,6 +275,8 @@ class PageSetupsDialog(QDialog):
         for each in self._document.layouts:
             self.layouts.addItem(each.name, each.id)
         self.layouts.setCurrentIndex(self.layouts.findData(self._sheet))
+        fill_kinds(self.kinds, kinds_for(self._document, self._tools.templates.kinds.load()))
+        choose_kind(self.kinds, kind_of(self._document, self._sheet))
         sheet, now = self.sheet, self._named(self._sheet)
         self.list.blockSignals(True)
         setups = [("", sheet), *((each.name, each) for each in self._document.page_setups)]
@@ -322,6 +336,33 @@ class PageSetupsDialog(QDialog):
         self._tools.bring_to_front(self._sheet)
         self.say("")
         self._fill(self._named(self._sheet))
+
+    # The kinds of plan
+
+    def _choose_kind(self, index: int) -> None:
+        """The layout takes the next number of it."""
+        kinds = [self.kinds.itemData(row) for row in range(1, self.kinds.count())]
+        name, change = of_its_kind(self._document, self._sheet, self.kinds.itemData(index), kinds)
+        self.do(self.chosen, tr("The sheet is now called {name}.", name=name), change)
+
+    def _edit_kinds(self) -> None:
+        """Those that change take with them the sheets of this drawing and the
+        user's templates."""
+        tools, document = self._tools.templates, self._document
+        used = [each.name for each in kinds_kept(tools).values()]
+        its = (kind_of(document, each.id) for each in document.layouts)
+        used.extend(each.name for each in its if each is not None)
+        dialog = PlanKindsDialog(kinds_for(document, tools.kinds.load()), used, self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        try:
+            tools.kinds.save(dialog.kinds)
+            change_kinds(tools, dialog.become)
+        except (CadError, OSError) as error:
+            self.say(tr("It could not be kept: {reason}", reason=error))
+            return
+        become = renumbered(document, dialog.become, dialog.again.isChecked())
+        self.do(self.chosen, tr("The kinds of plan are changed."), become.give)
 
     # What it does in the drawing
 

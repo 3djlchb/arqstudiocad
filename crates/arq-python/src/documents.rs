@@ -21,8 +21,8 @@ use arq_core::{
     CellFormat, CellFunction, CellList, CellLocks, CellOut, CellRule, CellSide, ClashChoice,
     Currencies, DocumentId, EntityId, Fitting, Held, KnownBlock, LayerId, LinetypeComplexContent,
     LinetypeComplexDefinition, LinetypeDefinition, LinetypeRotationMode, MatchSettings, MergeHow,
-    Money, Over, RuleChange, RuleProblem, Space, Subtotals, TableEdit, TableExtras, TableSample,
-    TableSpec, TableWindow, TrackCurve, ValueChange,
+    Money, Over, RuleChange, RuleProblem, SheetKind, Space, Subtotals, TableEdit, TableExtras,
+    TableSample, TableSpec, TableWindow, TrackCurve, ValueChange,
 };
 use arq_geometry::{Bounds2, Geometry2, Line, SelectionPolygon, Tolerance, selection_polygons};
 use pyo3::exceptions::{PyTypeError, PyValueError};
@@ -1724,6 +1724,39 @@ impl CadDocument {
     /// layout.
     fn set_sheet_template(&self, layouts: Vec<u64>, name: Option<&str>) -> PyResult<CadChangeSet> {
         self.change(|cad| cad.set_sheet_template(&layouts, name))
+    }
+
+    /// The kind of plan the sheet of ``layout`` is: its name, what its
+    /// numbers start with and how many figures they have; `None` when none
+    /// is said.
+    fn sheet_kind(&self, layout: u64) -> PyResult<Option<(String, String, u8)>> {
+        self.read(|cad| {
+            let kind = cad.document().sheet_kind(layout)?;
+            Some((kind.name, kind.prefix, kind.digits))
+        })
+    }
+
+    /// Says which kind of plan the sheet of ``layout`` is, as
+    /// :meth:`sheet_kind` gives it, or that it is none: one undo step.
+    /// Raises for one that could not number a layout.
+    #[pyo3(signature = (layout, kind))]
+    fn set_sheet_kind(
+        &self,
+        layout: u64,
+        kind: Option<(String, String, u8)>,
+    ) -> PyResult<CadChangeSet> {
+        let kind = kind.map(|(name, prefix, digits)| SheetKind {
+            name,
+            prefix,
+            digits,
+        });
+        self.change(|cad| cad.set_sheet_kind(&[layout], kind.as_ref()))
+    }
+
+    /// Renames several layouts at once: each may take the name another one
+    /// leaves. Raises, with nothing renamed, when two would be called alike.
+    fn rename_layouts(&self, names: Vec<(u64, String)>) -> PyResult<CadChangeSet> {
+        self.change(|cad| cad.rename_layouts(&names))
     }
 
     /// Brings the tab of a layout to the front, or Model's with `None`: the

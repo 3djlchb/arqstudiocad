@@ -6,17 +6,25 @@ A template being written is a drawing of its own, apart from the user's: its
 paper, its viewports and what is drawn on it are changed there, and it is seen
 and kept as any other drawing is."""
 
-from collections.abc import Callable, Iterator, Sequence
-from contextlib import contextmanager
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
 
-from arqstudiocad.core import CadApplication, CadBounds2, CadChangeSet, CadDocument, CadLayout
+from arqstudiocad.core import (
+    CadApplication,
+    CadBounds2,
+    CadChangeSet,
+    CadDocument,
+    CadError,
+    CadLayout,
+)
 from arqstudiocad.i18n import tr
 from arqstudiocad.layout_making import GivenPaper
 from arqstudiocad.layout_viewports import Box, printable
 from arqstudiocad.page_setups import FORBIDDEN, SheetPage, find_setup, page_of, users
+from arqstudiocad.plan_kinds import KindsFile, PlanKind, kind_of, name_with
 from arqstudiocad.user_files import file_name_problem
 
 #: The folder of the user's, in their settings folder.
@@ -132,6 +140,11 @@ class TemplateTools:
     library: SheetTemplates
     #: The drawing with ours.
     ours: Path
+
+    @property
+    def kinds(self) -> KindsFile:
+        """The user's kinds of plan, beside their templates."""
+        return KindsFile(self.library.folder)
 
 
 @contextmanager
@@ -273,6 +286,14 @@ class TemplateDraft:
             self.document.rename_layout(self.sheet.id, name)
 
     @property
+    def kind(self) -> PlanKind | None:
+        """The kind of plan its sheets are."""
+        return kind_of(self.document, self.sheet.id)
+
+    def set_kind(self, kind: PlanKind | None) -> None:
+        self.document.set_sheet_kind(self.sheet.id, None if kind is None else kind.core())
+
+    @property
     def drawn(self) -> bool:
         """Whether something is drawn on its sheet, beside its viewports."""
         views = len(self.document.layout_viewports(self.sheet.id))
@@ -287,7 +308,45 @@ def _differ(one: CadBounds2, other: CadBounds2) -> bool:
     return any(abs(a - b) > 1e-6 for a, b in pairs)
 
 
+def kinds_kept(tools: TemplateTools) -> dict[str, PlanKind]:
+    """The kind of plan of each of the user's templates that has one and can
+    be read, by the template's name."""
+    kinds = {}
+    for each in tools.library.own():
+        with suppress(CadError), opened(tools.app, each) as (source, sheet):
+            kind = kind_of(source, sheet.id)
+            if kind is not None:
+                kinds[each.name] = kind
+    return kinds
+
+
+def change_kinds(tools: TemplateTools, become: Mapping[str, PlanKind]) -> None:
+    """Has the user's templates of a kind called as a key of ``become``, in
+    lower case, be of what it says there. Raises ``OSError`` and
+    ``CadError``."""
+    for name, was in kinds_kept(tools).items():
+        now, template = become.get(was.name.casefold()), tools.library.find(name)
+        if now is not None and now != was and template is not None:
+            with opened(tools.app, template) as (source, sheet):
+                source.set_sheet_kind(sheet.id, now.core())
+                tools.library.save(source, name, name)
+
+
 # In a drawing
+
+
+def of_its_kind(
+    document: CadDocument, layout: int, kind: PlanKind | None, known: Sequence[PlanKind] = ()
+) -> tuple[str, Change]:
+    """What makes ``layout`` a plan of ``kind``, and how it is called then;
+    ``known`` are the kinds there are."""
+    name = name_with(document, layout, kind, known)
+
+    def change(document: CadDocument) -> CadChangeSet:
+        document.rename_layout(layout, name)
+        return document.set_sheet_kind(layout, None if kind is None else kind.core())
+
+    return name, change
 
 
 def made_with(document: CadDocument, name: str) -> list[CadLayout]:
@@ -351,7 +410,10 @@ __all__ = [
     "TemplateDraft",
     "TemplateTools",
     "blank_sheet",
+    "change_kinds",
+    "kinds_kept",
     "made_with",
+    "of_its_kind",
     "opened",
     "sheet_alone",
     "templates_of",

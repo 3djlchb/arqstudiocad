@@ -319,6 +319,8 @@ impl Document {
         self.enter_viewport(entered)?;
         let template = self.sheet_template(id);
         self.set_sheet_template(made, template.as_deref())?;
+        let kind = self.sheet_kind(id);
+        self.set_sheet_kind(made, kind.as_ref())?;
         Ok(Brought {
             id: made,
             left_out: done?,
@@ -394,6 +396,7 @@ impl Document {
             self.bring_annotation_scale(source, from.value(), to.value());
         }
         self.set_sheet_template(made, source.sheet_template(id).as_deref())?;
+        self.set_sheet_kind(made, source.sheet_kind(id).as_ref())?;
         Ok(Brought { id: made, left_out })
     }
 
@@ -434,29 +437,35 @@ impl Document {
     }
 
     fn check_layout_name(&self, name: &str, but: Option<LayoutId>) -> DocumentResult<()> {
-        let refuse = |why: &str| {
-            Err(DocumentError::UnsupportedOperation(format!(
-                "{name:?} {why}"
-            )))
-        };
-        if name.trim().is_empty()
-            || name.trim() != name
-            || name.chars().count() > 255
-            || name.contains(FORBIDDEN)
-        {
-            return refuse("cannot be the name of a layout");
-        }
+        check_name(name)?;
         let same = |other: &str| other.to_lowercase() == name.to_lowercase();
-        let taken = same("Model")
-            || self
-                .layouts()
-                .iter()
-                .any(|l| Some(l.id) != but && same(&l.name));
-        if taken {
-            return refuse("is the name of another layout");
+        let others = self.layouts();
+        if others.iter().any(|l| Some(l.id) != but && same(&l.name)) {
+            return Err(taken(name));
         }
         Ok(())
     }
+}
+
+/// Refuses a `name` no layout may have.
+pub(crate) fn check_name(name: &str) -> DocumentResult<()> {
+    if name.to_lowercase() == "model" {
+        return Err(taken(name));
+    }
+    if name.trim().is_empty()
+        || name.trim() != name
+        || name.chars().count() > 255
+        || name.contains(FORBIDDEN)
+    {
+        let why = format!("{name:?} cannot be the name of a layout");
+        return Err(DocumentError::UnsupportedOperation(why));
+    }
+    Ok(())
+}
+
+/// What is said when another layout has `name`.
+pub(crate) fn taken(name: &str) -> DocumentError {
+    DocumentError::UnsupportedOperation(format!("{name:?} is the name of another layout"))
 }
 
 /// Refuses a page that is not one: with no size, or whose margins leave

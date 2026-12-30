@@ -5,6 +5,7 @@ one, and to make, change, bring in and take away the user's own."""
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import Protocol
 
@@ -21,15 +22,17 @@ from PySide6.QtWidgets import (
 )
 
 from arqstudiocad.commands import Outcome
-from arqstudiocad.core import CadDocument, CadError, CadLayout
+from arqstudiocad.core import CadChangeSet, CadDocument, CadError, CadLayout
 from arqstudiocad.i18n import tr
 from arqstudiocad.layout_making import Picture, layout_picture, page_text, paper_name
 from arqstudiocad.page_setups import PageTools, page_of
+from arqstudiocad.plan_kinds import PlanKind, kind_of, kinds_for
 from arqstudiocad.sheet_templates import (
     Change,
     SheetAsked,
     SheetTemplate,
     made_with,
+    of_its_kind,
     opened,
     sheet_alone,
     templates_of,
@@ -222,14 +225,20 @@ class SheetTemplatesGroup(Fieldset):
     def _give(self, template: SheetTemplate, layouts: list[int]) -> None:
         tools = self._tools
         try:
-            with opened(tools.templates.app, template) as (_, made):
-                page = page_of(made, tools.usual)
+            with opened(tools.templates.app, template) as (source, made):
+                page, kind = page_of(made, tools.usual), kind_of(source, made.id)
         except CadError as error:
             self._cannot(template.name, error)
             return
         called, changes = wearing(self._document, layouts, template, page, tools.usual)
+        names = {each.id: each.name for each in self._document.layouts}
+        if kind is not None:
+            # One after another: each takes the number after the last.
+            known = kinds_for(self._document, tools.templates.kinds.load())
+            changes.extend(partial(_number, layout, kind, known) for layout in layouts)
+            names[layouts[0]] = of_its_kind(self._document, layouts[0], kind, known)[0]
         if len(layouts) == 1:
-            name = next(each.name for each in self._document.layouts if each.id == layouts[0])
+            name = names[layouts[0]]
             said = tr("{layout} uses {name}.", layout=name, name=called)
         else:
             said = tr("{count} layouts use {name}.", count=len(layouts), name=called)
@@ -365,6 +374,12 @@ class SheetTemplatesGroup(Fieldset):
     def close_down(self) -> None:
         self._undrawn.clear()
         self._worker.shutdown()
+
+
+def _number(
+    layout: int, kind: PlanKind, known: list[PlanKind], document: CadDocument
+) -> CadChangeSet:
+    return of_its_kind(document, layout, kind, known)[1](document)
 
 
 def _stamp(path: Path) -> int:
