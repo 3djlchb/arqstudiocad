@@ -18,7 +18,7 @@ from arqstudiocad.hatch_patterns import HatchPattern, PatternLine
 from arqstudiocad.hatch_settings import GradientFill, SolidFill
 from arqstudiocad.i18n import set_language
 from arqstudiocad.pattern_drafts import PatternDraft
-from arqstudiocad.ui import color_picker, hatch_preview, hatch_tab
+from arqstudiocad.ui import color_picker, hatch_tab
 from arqstudiocad.ui.command_icons import hatch_icon, hatch_icon_files
 from arqstudiocad.ui.hatch_fills import Fill
 from arqstudiocad.ui.hatch_manager import HatchManager
@@ -153,7 +153,7 @@ class Plan:
 
 
 @pytest.fixture
-def plan(qtbot: QtBot) -> Iterator[Plan]:
+def plan(qtbot: QtBot, previews_at_once: None) -> Iterator[Plan]:
     yield Plan(qtbot)
 
 
@@ -748,26 +748,27 @@ def test_a_pattern_not_told_at_its_scale_is_said_over_the_drawing(hatch: Plan) -
     assert preview.warning is None
 
 
-def test_slow_work_waits_for_the_cursor_to_rest(
-    hatch: Plan, qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
-) -> None:
+#: Seconds over any limit, that of `previews_at_once` too.
+LONG = math.inf
+
+
+def test_slow_work_waits_for_the_cursor_to_rest(hatch: Plan, qtbot: QtBot) -> None:
     preview = hatch.view.hatching
     assert preview is not None
-    hatch.making.cost = 1.0
+    hatch.making.cost = LONG
     hatch.move(ROOM)
     assert hatch.outlines() == [], "not while it moves"
     qtbot.waitUntil(lambda: hatch.outlines() == [True] * 3)
     # The picture, the same.
     before = hatch.picture()
-    preview.cost = 1.0
+    preview.cost = LONG
     hatch.press("solid")
     assert hatch.picture() == before
     qtbot.waitUntil(lambda: hatch.picture() != before)
-    preview.cost = 1.0
+    preview.cost = LONG
     hatch.view.zoom(0.5)
     assert hatch.picture() is None, "one of another view is not left there"
     qtbot.waitUntil(lambda: hatch.picture() is not None)
-    monkeypatch.setattr(hatch_preview, "SLOW", 1000.0)
 
 
 def test_repaints_do_not_put_off_slow_work(hatch: Plan, qtbot: QtBot) -> None:
@@ -776,17 +777,21 @@ def test_repaints_do_not_put_off_slow_work(hatch: Plan, qtbot: QtBot) -> None:
     before = hatch.picture()
     preview = hatch.view.hatching
     assert preview is not None
-    preview.cost = 1.0
+    # A wait far longer than the test, so that no load of the machine ends it.
+    preview._drawing.setTimerType(Qt.TimerType.PreciseTimer)
+    preview._drawing.setInterval(60_000)
+    preview.cost = LONG
     hatch.tools.change(color=CadColor.from_index(1))
     assert hatch.picture() == before
     left = preview._drawing.remainingTime()
-    qtbot.wait(40)
+    qtbot.wait(200)
     assert hatch.picture() == before
-    assert preview._drawing.remainingTime() < left - 20
-    preview.cost = 1.0
+    rested = preview._drawing.remainingTime()
+    assert rested <= left - 150
+    preview.cost = LONG
     hatch.tools.change(color=CadColor.from_index(5))
     hatch.drawn()
-    assert preview._drawing.remainingTime() > left - 20, "something else: it waits again"
+    assert preview._drawing.remainingTime() > rested, "something else: it waits again"
 
 
 def test_quitting_ends_the_hatch(hatch: Plan) -> None:
