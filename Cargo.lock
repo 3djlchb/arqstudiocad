@@ -131,6 +131,7 @@ dependencies = [
  "arq-render",
  "flate2",
  "pdf-writer",
+ "tiny-skia",
 ]
 
 [[package]]

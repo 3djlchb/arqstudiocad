@@ -591,6 +591,7 @@ pub(crate) fn given_page(paper: Option<GivenPaper>) -> arq_core::Page {
         plot_styles: String::new(),
         plot_styles_shown: false,
         options: arq_core::PlotOptions::default(),
+        placing: arq_core::PlotPlacing::default(),
     }
 }
 

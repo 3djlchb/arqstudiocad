@@ -1,10 +1,12 @@
 //! How a sheet's page setup says it is plotted (ADR 0074 D8): the boxes of
 //! its Plot options, as AutoCAD keeps them.
 
+use acadrust::Handle;
 use acadrust::objects::Layout as CodecLayout;
-use acadrust::xdata::XDataValue;
+use acadrust::xdata::{ExtendedDataRecord, XDataValue};
 
 use crate::document::Document;
+use crate::error::DocumentResult;
 use crate::layers::Layer;
 
 /// The application under which AutoCAD keeps, beside a page setup, whether
@@ -62,6 +64,16 @@ impl Document {
             plot_styles: flags.plot_plot_styles,
             paper_on_top: flags.draw_viewports_first,
         }
+    }
+
+    /// Says in the page of `layout` whether what is translucent is plotted
+    /// so.
+    pub(crate) fn put_plot_transparency(&mut self, layout: Handle, on: bool) -> DocumentResult<()> {
+        self.register_application(TRANSPARENCY)?;
+        let mut record = ExtendedDataRecord::new(TRANSPARENCY);
+        record.add_value(XDataValue::Integer32(i32::from(on)));
+        self.cad_mut().set_object_xdata_record(layout, record);
+        Ok(())
     }
 }
 

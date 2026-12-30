@@ -2,11 +2,13 @@
 (the :class:`~arqstudiocad.commands.UiServices` protocol)."""
 
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
-from PySide6.QtCore import QSettings
+from PySide6.QtCore import QSettings, QUrl
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QFileDialog, QInputDialog, QMessageBox, QWidget
 
 from arqstudiocad.commands import (
@@ -45,6 +47,7 @@ if TYPE_CHECKING:
     from arqstudiocad.hatch_patterns import HatchPattern
     from arqstudiocad.hatch_settings import Filling
     from arqstudiocad.pattern_drafts import PatternDraft
+    from arqstudiocad.plot_asking import PlotAnswer, PlotChoices, PlotDraft, PlotTools
 
     type ShowHatchPatterns = Callable[[PatternDraft | None], PatternDraft | Filling | bool]
 
@@ -53,6 +56,8 @@ if TYPE_CHECKING:
 BLOCK_OBJECTS_SETTING = "block_definition/objects"
 #: The user's templates of tables made from the blocks (ADR 0069 D9).
 BLOCK_TEMPLATES_SETTING = "tables/block_templates"
+#: What the Plot window remembers (ADR 0074 D1), each under ``plot/``.
+PLOT_CHOICES = ("layers", "opens", "keeps")
 
 
 def drawing_filter() -> str:
@@ -284,6 +289,34 @@ class QtUiServices:
         from arqstudiocad.ui.page_dialog import set_page
 
         return set_page(layout, usual, show, self._parent)
+
+    def plot(
+        self, document: CadDocument, sheet: CadLayout, draft: "PlotDraft", tools: "PlotTools"
+    ) -> "PlotAnswer | None":
+        # Not at start-up: nor is what plots.
+        from arqstudiocad.plot_asking import PlotChoices
+        from arqstudiocad.ui.plot_dialog import ask_plot
+
+        if draft.choices is None:
+            draft = replace(draft, choices=self._plot_choices(PlotChoices()))
+        answer = ask_plot(document, sheet, draft, tools, self.choose_plot_style_files, self._parent)
+        if answer is not None and answer[1].choices is not None and self._settings is not None:
+            for name in PLOT_CHOICES:
+                self._settings.setValue(f"plot/{name}", getattr(answer[1].choices, name))
+        return answer
+
+    def _plot_choices(self, usual: "PlotChoices") -> "PlotChoices":
+        """What was chosen the last time."""
+        if self._settings is None:
+            return usual
+        kept = {
+            name: str(self._settings.value(f"plot/{name}", getattr(usual, name))).lower() == "true"
+            for name in PLOT_CHOICES
+        }
+        return replace(usual, **kept)
+
+    def open_file(self, path: Path) -> bool:
+        return QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
 
     def ask_scale_unit(self, document: CadDocument) -> int | Literal["units"] | None:
         # Not at start-up: it is asked once in a drawing, if ever.

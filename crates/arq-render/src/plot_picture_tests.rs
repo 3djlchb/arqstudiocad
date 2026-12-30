@@ -88,7 +88,7 @@ fn a_picture_in_parts_is_the_whole_one() {
         tall: 200.0,
     };
     let scene = crate::raster::hatch_tests::gradients();
-    let (camera, _, _) = camera_of(&onto);
+    let (camera, _, _) = camera_of(&onto, DOTS);
     let (columns, rows) = camera.size();
     let style = Style {
         background: [255; 3],

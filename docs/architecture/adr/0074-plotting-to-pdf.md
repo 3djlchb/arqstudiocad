@@ -298,6 +298,10 @@ machine: a sheet of 60,000 lines, 0.2 s and 1.0 MB; Autodesk's samples, 0.6 s
 and 1.6 MB the largest; four shaded and hidden viewports on an A3,
 0.3 s.
 
+The view is painted from the marks of the PDF, by the same code that places
+them, so the two cannot differ. It is done on a thread: meanwhile the last
+picture is moved and scaled with the paper.
+
 ## Deliveries (I8)
 
 Each its own pull request, with its tests.

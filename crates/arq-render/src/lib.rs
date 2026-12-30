@@ -78,6 +78,7 @@ pub use overlay::{Overlay, OverlayItem, OverlayLabel};
 pub use plot::{
     POINTS_PER_MM, PlotInk, PlotInside, PlotLook, PlotPlace, PlotSink, PlotStep, PlotTriangle,
 };
+pub use plot_picture::DOTS as PICTURE_DOTS;
 pub use raster::{Image, Style, preview, render, render_hatch, render_over};
 pub use scene::Scene;
 pub use sheet::{Desk, SheetFrame, SheetLayer, SheetScene, SheetWindow, render_sheet};

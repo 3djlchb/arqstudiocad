@@ -146,10 +146,11 @@ def _bring_tables(ctx: CommandContext) -> Asking[None]:
         ctx.session.bus.publish(PlotStylesChanged())
     for file, outcome in outcomes:
         if outcome != "brought":
-            ctx.message(_why_not(file.name, outcome))
+            ctx.message(outcome_text(file.name, outcome))
 
 
-def _why_not(name: str, outcome: Outcome) -> str:
+def outcome_text(name: str, outcome: Outcome) -> str:
+    """Why the table ``name`` was not brought in."""
     match outcome:
         case "same":
             return tr("{name} was among your plot styles already.", name=name)
@@ -170,4 +171,4 @@ PLOT_STYLE_COMMANDS = (
     Command("STYLESMANAGER", plot_styles),
 )
 
-__all__ = ["PLOT_STYLE_COMMANDS", "typed_table"]
+__all__ = ["PLOT_STYLE_COMMANDS", "outcome_text", "typed_table"]

@@ -43,6 +43,7 @@ use crate::info::{
     CadTableSheet, CadValueList,
 };
 use crate::layouts::{CadLayout, CadLayoutViewport};
+use crate::plotting::{PyArea, placed_as};
 use crate::scales::CadScaleList;
 use crate::table_styles;
 use crate::text_styles::CadTextStyle;
@@ -240,6 +241,10 @@ fn linetype_from_py(
         complex,
     })
 }
+
+/// What of a sheet is plotted, its scale, how far from the corner and
+/// whether upside down, as Python gives them.
+type PyPlacing = (PyArea, Option<f64>, Option<(f64, f64)>, bool);
 
 /// The open documents of one application.
 #[pyclass(frozen, module = "arqstudiocad._core")]
@@ -1441,6 +1446,62 @@ impl CadDocument {
     /// have; whether there is such a file is not asked.
     fn set_plot_styles(&self, layouts: Vec<u64>, name: &str) -> PyResult<CadChangeSet> {
         self.change(|cad| cad.set_plot_styles(&layouts, name))
+    }
+
+    /// Keeps in the page of a layout how it is plotted, one undo step: its
+    /// table, as `set_plot_styles`; its options, and with `placing` what of
+    /// it, at what scale, how far from the corner and whether upside down,
+    /// as `CadLayout` says them. The sheet stays as it is seen. `transparency`
+    /// is left unsaid with `None`.
+    ///
+    /// Raises for a name no file can have, or an impossible placing. One that
+    /// its page cannot say without changing the sheet, plotted at a scale
+    /// already, is left as it was: the layout tells.
+    #[pyo3(signature = (layout, plot_styles, *, uses_plot_styles, lineweights,
+        scale_lineweights, transparency, paper_on_top, placing=None))]
+    #[allow(clippy::too_many_arguments, clippy::fn_params_excessive_bools)]
+    fn set_plot_setup(
+        &self,
+        layout: u64,
+        plot_styles: &str,
+        uses_plot_styles: bool,
+        lineweights: bool,
+        scale_lineweights: bool,
+        transparency: Option<bool>,
+        paper_on_top: bool,
+        placing: Option<PyPlacing>,
+    ) -> PyResult<CadChangeSet> {
+        let options = arq_core::PlotOptions {
+            lineweights,
+            scale_lineweights,
+            transparency,
+            plot_styles: uses_plot_styles,
+            paper_on_top,
+        };
+        let placing = placing
+            .map(|(area, scale, offset, upside_down)| {
+                let said = placed_as(area, scale, offset)?;
+                Ok::<_, PyErr>(arq_core::PlotPlacing {
+                    area: said.area,
+                    other_area: false,
+                    scale: said.scale,
+                    offset: said.offset,
+                    upside_down,
+                })
+            })
+            .transpose()?;
+        self.change(|cad| {
+            // One we do not offer, said as the extents, stays what it was.
+            let other = cad
+                .document()
+                .layout(layout)
+                .is_some_and(|l| l.page.placing.other_area);
+            let placing = placing.map(|placing| arq_core::PlotPlacing {
+                other_area: other && placing.area == arq_core::PlotArea::Extents,
+                ..placing
+            });
+            cad.set_plot_setup(layout, plot_styles, options, placing.as_ref())
+        })
     }
 
     /// Shows a layout as it will be plotted, with the plot styles it names,

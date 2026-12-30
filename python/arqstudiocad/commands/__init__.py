@@ -77,6 +77,7 @@ if TYPE_CHECKING:
     from arqstudiocad.hatch_patterns import HatchPattern
     from arqstudiocad.hatch_settings import Filling
     from arqstudiocad.pattern_drafts import PatternDraft
+    from arqstudiocad.plot_asking import PlotAnswer, PlotDraft, PlotTools
     from arqstudiocad.plotting import Glyphs
 
 log = logging.getLogger(__name__)
@@ -641,6 +642,19 @@ class UiServices(Protocol):
         """Shows the page of ``layout``, or ``usual`` when it has none, to
         change it (ADR 0072 D6): ``show`` is told each one chosen; whether
         it was accepted."""
+        ...
+
+    def plot(
+        self, document: CadDocument, sheet: CadLayout, draft: "PlotDraft", tools: "PlotTools"
+    ) -> "PlotAnswer | None":
+        """The Plot window over ``sheet``, filled from ``draft`` (PLOT, ADR 0074
+        D1): what it closed for; None if it was cancelled. ``tools`` is what
+        it may do in the drawing meanwhile."""
+        ...
+
+    def open_file(self, path: Path) -> bool:
+        """Opens ``path`` with the computer's program for it; whether there
+        is one."""
         ...
 
     def ask_scale_unit(self, document: CadDocument) -> int | Literal["units"] | None:

@@ -103,6 +103,7 @@ __all__ = [
     "CadMassProperties",
     "CadNumberFormat",
     "CadObjectScales",
+    "CadPlotPreview",
     "CadPlotStyles",
     "CadPlottedSheet",
     "CadPlotter",
@@ -835,6 +836,24 @@ class CadDocument:
         margins: tuple[float, float, float, float] = ...,
     ) -> CadChangeSet: ...
     def set_plot_styles(self, layouts: Sequence[int], name: str) -> CadChangeSet: ...
+    def set_plot_setup(
+        self,
+        layout: int,
+        plot_styles: str,
+        *,
+        uses_plot_styles: bool,
+        lineweights: bool,
+        scale_lineweights: bool,
+        transparency: bool | None,
+        paper_on_top: bool,
+        placing: tuple[
+            str | tuple[float, float, float, float],
+            float | None,
+            tuple[float, float] | None,
+            bool,
+        ]
+        | None = None,
+    ) -> CadChangeSet: ...
     def show_plot_styles(self, layout: int, shown: bool) -> CadChangeSet: ...
     def rename_layout(self, layout: int, name: str) -> CadChangeSet: ...
     def move_layout(self, layout: int, position: int) -> CadChangeSet: ...
@@ -2132,6 +2151,18 @@ class CadLayout:
     def plots_transparency(self) -> bool | None: ...
     @property
     def paper_on_top(self) -> bool: ...
+    @property
+    def plot_area(
+        self,
+    ) -> Literal["layout", "extents"] | tuple[float, float, float, float]: ...
+    @property
+    def other_plot_area(self) -> bool: ...
+    @property
+    def plot_scale(self) -> float | None: ...
+    @property
+    def plot_offset(self) -> tuple[float, float] | None: ...
+    @property
+    def plots_upside_down(self) -> bool: ...
     def __eq__(self, value: object, /) -> bool: ...
     __hash__: ClassVar[None]  # type: ignore[assignment]
 
@@ -2201,6 +2232,50 @@ class CadPlotter:
         ] = ...,
     ) -> CadPlottedSheet: ...
     def finish(self) -> tuple[bytes, list[str]]: ...
+
+@final
+class CadPlotPreview:
+    def __new__(
+        cls,
+        document: CadDocument,
+        layout: int,
+        *,
+        given: tuple[tuple[float, float], tuple[float, float, float, float]] | None = None,
+        plot_styles: CadPlotStyles | None = None,
+        linetype_glyphs: Sequence[
+            tuple[
+                str,
+                int,
+                float,
+                float,
+                str,
+                float,
+                float,
+                Sequence[Sequence[tuple[float, float]]],
+            ]
+        ] = ...,
+    ) -> CadPlotPreview: ...
+    @property
+    def extents(self) -> tuple[float, float, float, float] | None: ...
+    def draw(
+        self,
+        width: int,
+        height: int,
+        zoom: float,
+        corner: tuple[float, float],
+        *,
+        paper: tuple[float, float] | None = None,
+        margins: tuple[float, float, float, float] | None = None,
+        area: str | tuple[float, float, float, float] = ...,
+        scale: float | None = ...,
+        offset: tuple[float, float] | None = ...,
+        upside_down: bool = False,
+        lineweights: bool = True,
+        scale_lineweights: bool = False,
+        transparency: bool = True,
+        paper_on_top: bool = True,
+        lineweight_default: float = 0.25,
+    ) -> tuple[CadPlottedSheet, bytes]: ...
 
 @final
 class CadScale:

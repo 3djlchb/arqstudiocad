@@ -5,11 +5,19 @@ it; here nothing is asked and nothing is shown."""
 import math
 import re
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Literal
 
-from arqstudiocad.core import CadDocument, CadLayout, CadPlotStyles, CadPlottedSheet, CadPlotter
+from arqstudiocad.core import (
+    CadChangeSet,
+    CadDocument,
+    CadLayout,
+    CadPlotPreview,
+    CadPlotStyles,
+    CadPlottedSheet,
+    CadPlotter,
+)
 from arqstudiocad.layout_making import GivenPaper
 from arqstudiocad.product import APP_NAME
 from arqstudiocad.user_files import write_bytes_whole
@@ -42,6 +50,8 @@ class PlotSettings:
     upside_down: bool = False
     #: The plot style table, by its name; empty, none.
     plot_styles: str = ""
+    #: Whether it is plotted with it, else in the drawing's own colors.
+    styled: bool = True
     lineweights: bool = True
     scale_lineweights: bool = False
     transparency: bool = True
@@ -84,11 +94,95 @@ def page_settings(sheet: CadLayout) -> PlotSettings:
     """How the page of ``sheet`` says it is plotted. What is translucent is
     plotted as it is seen, unless the page says it is not."""
     return PlotSettings(
-        plot_styles=sheet.plot_styles if sheet.plots_styles else "",
+        area=sheet.plot_area,
+        scale=sheet.plot_scale,
+        offset=sheet.plot_offset,
+        upside_down=sheet.plots_upside_down,
+        plot_styles=sheet.plot_styles,
+        styled=sheet.plots_styles,
         lineweights=sheet.plots_lineweights,
         scale_lineweights=sheet.scales_lineweights,
         transparency=sheet.plots_transparency is not False,
         paper_on_top=sheet.paper_on_top,
+    )
+
+
+def as_the_sheet(how: PlotSettings) -> bool:
+    """Whether it is the whole sheet on its own paper, at its size and
+    place: fitted to it, or centred, it is the same."""
+    return (
+        how.paper is None
+        and how.area == "layout"
+        and (how.scale is None or (how.scale == 1.0 and how.offset in (None, (0.0, 0.0))))
+    )
+
+
+def _plain(how: PlotSettings) -> PlotSettings:
+    """``how`` as its page says it: the sheet as it is in one way only, and
+    without what the page does not keep."""
+    if as_the_sheet(how):
+        how = replace(how, scale=1.0, offset=(0.0, 0.0))
+    return replace(how, layers=True)
+
+
+def is_kept(sheet: CadLayout, how: PlotSettings) -> bool:
+    """Whether the page of ``sheet`` says it is plotted like ``how``."""
+    return _plain(how) == _plain(page_settings(sheet))
+
+
+def keep(document: CadDocument, sheet: CadLayout, how: PlotSettings) -> CadChangeSet:
+    """Keeps ``how`` in the page of ``sheet``, one undo step. What goes on
+    another paper is of that paper: then only the table and the options."""
+    unsaid = sheet.plots_transparency is None and how.transparency
+    own = how.paper is None
+    how = _plain(how)
+    return document.set_plot_setup(
+        sheet.id,
+        how.plot_styles,
+        uses_plot_styles=how.styled,
+        lineweights=how.lineweights,
+        scale_lineweights=how.scale_lineweights,
+        transparency=None if unsaid else how.transparency,
+        paper_on_top=how.paper_on_top,
+        placing=(how.area, how.scale, how.offset, how.upside_down) if own else None,
+    )
+
+
+def preview(
+    document: CadDocument, layout: int, table: CadPlotStyles | None, look: PlotLook
+) -> CadPlotPreview:
+    """The sheet of ``layout`` to see how it comes out with ``table``. On any
+    thread. Raises ``ValueError`` when there is no such layout."""
+    return CadPlotPreview(
+        document, layout, given=look.given, plot_styles=table, linetype_glyphs=look.glyphs
+    )
+
+
+def draw(
+    seen: CadPlotPreview,
+    how: PlotSettings,
+    look: PlotLook,
+    size: tuple[int, int],
+    zoom: float,
+    corner: tuple[float, float],
+) -> tuple[CadPlottedSheet, bytes]:
+    """``seen`` as :func:`plot` plots it, in ``size`` dots: ``zoom`` of them to
+    a millimeter of paper, whose upper left corner is at ``corner``. On any
+    thread. Raises ``ValueError`` as `CadPlotPreview.draw`."""
+    return seen.draw(
+        *size,
+        zoom,
+        corner,
+        paper=how.paper,
+        area=how.area,
+        scale=how.scale,
+        offset=how.offset,
+        upside_down=how.upside_down,
+        lineweights=how.lineweights,
+        scale_lineweights=how.scale_lineweights,
+        transparency=how.transparency,
+        paper_on_top=how.paper_on_top,
+        lineweight_default=look.lineweight_default,
     )
 
 
@@ -194,9 +288,14 @@ __all__ = [
     "PlotSettings",
     "PlotSheet",
     "PlottedFile",
+    "as_the_sheet",
+    "draw",
     "file_part",
+    "is_kept",
+    "keep",
     "page_settings",
     "plot",
+    "preview",
     "scale_of",
     "scale_text",
     "suggested_path",

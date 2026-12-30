@@ -1,6 +1,7 @@
 //! Where a sheet goes on the paper it is plotted on (ADR 0074 D6): what of
 //! it, at what scale and how far from the corner.
 
+use arq_core::{PlotArea, PlotOffset, PlotScale};
 use arq_geometry::{Bounds2, Point2};
 use arq_render::{POINTS_PER_MM, PlotPlace, SheetScene};
 
@@ -11,37 +12,6 @@ use crate::PlotProblem;
 const LARGEST: f64 = 5080.0;
 /// How many millimetres may be missing for something to fit: rounding.
 const SLACK: f64 = 0.01;
-
-/// What of a sheet is plotted.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum PlotArea {
-    /// The sheet, its margins too, as it is: paper onto paper.
-    Layout,
-    /// What is drawn on it, wherever it is.
-    Extents,
-    /// What is inside this box of the sheet, and nothing else.
-    Window(Bounds2),
-}
-
-/// How large it is plotted.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum PlotScale {
-    /// As large as fits on the paper.
-    Fit,
-    /// Millimetres of paper for each millimetre of the sheet.
-    Ratio(f64),
-}
-
-/// Where on the paper it goes.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum PlotOffset {
-    /// In the middle.
-    Centred,
-    /// This far, in millimetres to the right and up, from the paper's lower
-    /// left corner when the whole sheet is plotted, else from its printable
-    /// area's.
-    At(f64, f64),
-}
 
 /// How a sheet is plotted.
 #[derive(Clone, Debug, PartialEq)]
@@ -198,8 +168,8 @@ pub(crate) fn place(sheet: &SheetScene, setup: &PlotSetup) -> Result<Placed, Plo
 }
 
 /// The box around what is drawn on `sheet`: its own objects, and the
-/// viewports that show something.
-fn drawn(sheet: &SheetScene) -> Option<Bounds2> {
+/// viewports that show something. In its own units.
+pub fn drawn(sheet: &SheetScene) -> Option<Bounds2> {
     let windows = sheet.windows().iter().filter(|w| w.shows());
     let windows = windows.filter_map(|w| {
         let ((x, y), (wide, high)) = (w.viewport.center, (w.viewport.width, w.viewport.height));

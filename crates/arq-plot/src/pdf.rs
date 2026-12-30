@@ -13,7 +13,7 @@ use crate::content::Content;
 
 /// How far the corner of two lines may stand out, in halves of their width;
 /// a sharper one is cut, as on screen.
-const MITER: &str = "2 M";
+pub(crate) const MITER: u8 = 2;
 
 /// A PDF being made, page after page.
 pub struct PdfFile {
@@ -69,7 +69,7 @@ impl PdfFile {
         }
         // Square ends, corners as they are.
         content.op("2 J 0 j");
-        content.op(MITER);
+        content.op(&format!("{MITER} M"));
         PdfPage {
             file: self,
             size,
