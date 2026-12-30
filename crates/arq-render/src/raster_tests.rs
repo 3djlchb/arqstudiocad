@@ -1169,3 +1169,29 @@ fn a_point_is_drawn_with_the_drawing_s_point_style() {
     assert_eq!(pixel(&img, 50, 50), [255, 255, 255], "a dot");
     assert!(is_background(&img, 52, 50, DARK) && is_background(&img, 50, 48, DARK));
 }
+
+#[test]
+fn viewports_painted_at_once_are_as_one_after_another() {
+    use crate::sheet::tests::{DESK, camera, side_by_side};
+
+    let sheet = side_by_side();
+    let frame = sheet.frame(&camera(), Style::default(), &DESK, Vec::new(), 1.0);
+    let painted = |at_once: bool| {
+        let mut picture = canvas(frame.paper.camera.size());
+        paint_under(&mut picture, &frame.under, frame.ratio, MARGIN_PX);
+        for run in frame.runs_apart() {
+            if at_once {
+                paint_windows(&mut picture, run);
+            } else {
+                for layer in run {
+                    let (own, mask) = paint_window(&picture, layer);
+                    put_back(&mut picture, layer, &own, mask.as_ref());
+                }
+            }
+        }
+        cut_out(&picture, frame.paper.camera.size()).pixels
+    };
+    let (one_by_one, at_once) = (painted(false), painted(true));
+    assert!(one_by_one.as_chunks::<4>().0.iter().any(|px| px[0] < 60));
+    assert!(one_by_one == at_once);
+}
