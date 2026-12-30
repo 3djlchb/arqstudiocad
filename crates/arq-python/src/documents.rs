@@ -43,7 +43,7 @@ use crate::info::{
     CadTableSheet, CadValueList,
 };
 use crate::layouts::{CadLayout, CadLayoutViewport};
-use crate::page_setups::CadPage;
+use crate::page_setups::{CadPage, from_the_target, on_the_plane};
 use crate::plotting::{PyArea, placed_as};
 use crate::scales::CadScaleList;
 use crate::table_styles;
@@ -1540,6 +1540,71 @@ impl CadDocument {
         instead_of: Option<&str>,
     ) -> PyResult<CadChangeSet> {
         self.change(|cad| cad.put_page_setup(name, &page.0, instead_of))
+    }
+
+    /// Model space as a layout: what its page says of how it is plotted, its
+    /// unit as long as the drawing's, and no paper on it. Its id is what
+    /// `CadPlotter.add_sheet` takes to plot it.
+    #[getter]
+    fn model_layout(&self) -> PyResult<CadLayout> {
+        self.read(|cad| {
+            let doc = cad.document();
+            CadLayout(on_the_plane(doc, doc.model_layout()))
+        })
+    }
+
+    /// What the drawing says the screen shows of model space: a box on the
+    /// plane it is seen on; `None` when it says nothing.
+    #[getter]
+    fn model_shown(&self) -> PyResult<Option<(f64, f64, f64, f64)>> {
+        self.read(|cad| {
+            let doc = cad.document();
+            let ((x, y), height) = arq_render::View::kept_frame(doc.kept_view()?)?;
+            let (wide, high) = (height * doc.shown_aspect()? / 2.0, height / 2.0);
+            Some((x - wide, y - high, x + wide, y + high))
+        })
+    }
+
+    /// Where a point of the plan is on the plane model space is seen on.
+    fn seen_from_plan(&self, point: (f64, f64)) -> PyResult<(f64, f64)> {
+        let at = arq_geometry::Point3::new(point.0, point.1, 0.0).py()?;
+        self.read(|cad| arq_render::View::kept_in(cad.document()).project(at))
+    }
+
+    /// Gives model space a page and how it is plotted, one undo step. Raises
+    /// for one that cannot be.
+    fn set_model_page(&self, page: &CadPage) -> PyResult<CadChangeSet> {
+        self.change(|cad| {
+            let given = from_the_target(cad.document(), &page.0);
+            cad.set_model_page(&given)
+        })
+    }
+
+    /// The drawing's page setups for model space, by their names, each as
+    /// `model_layout` says its page.
+    #[getter]
+    fn model_page_setups(&self) -> PyResult<Vec<CadLayout>> {
+        self.read(|cad| {
+            let doc = cad.document();
+            let found = doc.model_page_setups().into_iter();
+            found.map(|s| CadLayout(on_the_plane(doc, s))).collect()
+        })
+    }
+
+    /// Keeps a page setup for model space called `name`, in the place of the
+    /// one there is by it. One undo step. Raises for a name that is a
+    /// sheet's or cannot be, and for a page that cannot be.
+    fn put_model_page_setup(&self, name: &str, page: &CadPage) -> PyResult<CadChangeSet> {
+        self.change(|cad| {
+            let given = from_the_target(cad.document(), &page.0);
+            cad.put_model_page_setup(name, &given)
+        })
+    }
+
+    /// Whether there is a page setup called `name`, for sheets or for model
+    /// space, whatever its capitals.
+    fn has_page_setup(&self, name: &str) -> PyResult<bool> {
+        self.read(|cad| cad.document().has_page_setup(name))
     }
 
     /// Gives layouts the page setup `name`; empty, they stay as they are and

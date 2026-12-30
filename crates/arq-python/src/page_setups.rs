@@ -1,7 +1,9 @@
 //! `CadPage`: a paper and how it is plotted, to give to a layout or to keep
 //! with a name (ADR 0074 D11).
 
-use arq_core::{GivenSetup, PlotOptions, PlotPlacing};
+use arq_core::{Document, GivenSetup, Layout, PlotArea, PlotOptions, PlotPlacing};
+use arq_geometry::{Bounds2, Point2};
+use arq_render::View;
 use pyo3::prelude::*;
 
 use crate::plotting::{PyArea, placed_as};
@@ -61,6 +63,43 @@ impl CadPage {
             },
             shown: plot_styles_shown,
         }))
+    }
+}
+
+/// Where a file measures the window of model space from, on the plane it is
+/// seen on: the target of its view.
+fn plane_origin(doc: &Document) -> (f64, f64) {
+    doc.kept_view()
+        .map_or((0.0, 0.0), |kept| View::of_kept(kept).target_of(kept))
+}
+
+/// `placing` with its window moved by `by`.
+fn moved(placing: PlotPlacing, by: (f64, f64)) -> PlotPlacing {
+    let PlotArea::Window(window) = placing.area else {
+        return placing;
+    };
+    let at = |p: Point2| Point2::new(p.x() + by.0, p.y() + by.1);
+    match (at(window.min()), at(window.max())) {
+        (Ok(from), Ok(to)) => PlotPlacing {
+            area: PlotArea::Window(Bounds2::new(from, to)),
+            ..placing
+        },
+        _ => placing,
+    }
+}
+
+/// `layout`, a page of model space, with its window on the view's plane.
+pub(crate) fn on_the_plane(doc: &Document, mut layout: Layout) -> Layout {
+    layout.page.placing = moved(layout.page.placing, plane_origin(doc));
+    layout
+}
+
+/// `given` with its window as a file says it.
+pub(crate) fn from_the_target(doc: &Document, given: &GivenSetup) -> GivenSetup {
+    let (x, y) = plane_origin(doc);
+    GivenSetup {
+        placing: moved(given.placing, (-x, -y)),
+        ..given.clone()
     }
 }
 

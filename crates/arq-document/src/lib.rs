@@ -105,6 +105,7 @@ mod matching;
 mod measuring;
 mod missing_scales;
 mod model;
+mod model_page;
 mod named_views;
 mod object_scales;
 mod ocs;

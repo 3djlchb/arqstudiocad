@@ -206,6 +206,43 @@ impl SheetScene {
         Self::build_with(doc, layout, page, plot_styles, true)
     }
 
+    /// Model space to be plotted, as if it were on a sheet of its own, as
+    /// large as it is: seen as the drawing keeps it, from where and in its
+    /// visual style. `given` is the paper it goes on when the drawing says
+    /// none.
+    pub fn build_model_to_plot(
+        doc: &Document,
+        given: &Page,
+        plot_styles: Option<Arc<PlotStyleTable>>,
+    ) -> Self {
+        let style = doc
+            .current_viewport()
+            .and_then(|viewport| doc.visual_style_of(viewport))
+            .and_then(VisualStyle::from_name)
+            .unwrap_or_default();
+        // Lit faces are a picture: they keep their colors, as in a viewport.
+        let plot_styles = plot_styles.filter(|_| !style.lit());
+        let sight = Sight {
+            plot_styles: plot_styles.clone(),
+            plotted: true,
+            ..doc.model_sight()
+        };
+        let model = doc.model_layout();
+        let mut page = model.page;
+        if page.size.is_none() {
+            (page.size, page.margins) = (given.size, given.margins);
+        }
+        Self {
+            layout: model.id,
+            page,
+            paper: Scene::build_seen(doc, View::kept_in(doc), style, sight),
+            scenes: Vec::new(),
+            windows: Vec::new(),
+            plot_styles,
+            plotted: true,
+        }
+    }
+
     fn build_with(
         doc: &Document,
         layout: LayoutId,
@@ -378,7 +415,7 @@ impl SheetScene {
         &self.page
     }
 
-    /// The scene of the paper's own objects.
+    /// The scene of the paper's own objects; of model space, all of it.
     pub fn paper(&self) -> &Scene {
         &self.paper
     }

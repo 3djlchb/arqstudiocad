@@ -98,6 +98,13 @@ impl Document {
         Ok(())
     }
 
+    /// How many times as wide as high what the drawing's view shows is, as
+    /// its file says it; `None` when it does not.
+    pub fn shown_aspect(&self) -> Option<f64> {
+        let aspect = self.cad().vports.get(ACTIVE)?.aspect_ratio;
+        (aspect.is_finite() && aspect > 0.0).then_some(aspect)
+    }
+
     /// Keeps a parallel view in the drawing: seen from `direction`, without
     /// a turn, its middle at `center` on the view's plane (across and up,
     /// from the origin) and `height` model units high. Not an edit (see the

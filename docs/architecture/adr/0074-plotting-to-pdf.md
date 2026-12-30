@@ -201,6 +201,33 @@ As programmed (delivery 5):
 - **Scaling the lineweights** makes them thinner with a reduced sheet. It has no
   effect at 1:1.
 
+As programmed (delivery 7), for the model:
+
+- With no layout in front, PLOT, PREVIEW and -PLOT plot the model, and it is
+  the last of the list of several sheets. All the Sheets, and PUBLISH, tick the
+  layouts only.
+- It is plotted as it is seen now: from where it is seen, and with the visual
+  style of its view. Display is what the screen shows when it is in front, else
+  what the drawing says it showed.
+- A drawing that says nothing of how the model is plotted has all of it, as
+  large as fits, in the middle, on the paper new layouts have.
+- The scales are the drawing's list (ADR 0073 D5), said as it says them. When a
+  scale is chosen and the drawing has no unit, it is asked, as in a viewport:
+  without it 1:100 has no meaning. Fitted, it is not needed.
+- What does not fit is offered the largest scale of the list that does, by its
+  name, and to be fitted.
+- Lineweights are never scaled: at 1:100 there would be none left.
+- On the development machine, a model of 60,000 lines goes to PDF in 0.11 s, as
+  a sheet of them, and the view opens in 33 ms and is painted in 21 ms; start-up
+  takes what it did. To be measured on the reference machine, not in use until
+  the end of January 2027.
+- On the development machine, a model of 60,000 lines goes to PDF in 0.11 s, as
+  a sheet of them, and the view opens in 33 ms and is painted in 21 ms; start-up
+  takes what it did. To be measured on the reference machine, not in use until
+  the end of January 2027.
+- A window is picked in the plan, or from any side in what the screen shows; its
+  corners are measured on the plane that is seen, as AutoCAD's.
+
 ### D6 — Where the settings are kept (B3)
 
 - **In the layout**, as AutoCAD keeps them: the table, the area, the scale, the
@@ -234,10 +261,19 @@ As programmed (delivery 6):
   no file changes, and the window comes back saying which.
 - One for each: `House-A-02.pdf`, beside each other. The files that exist are
   asked for in one question.
-- The Model in the list waits for the delivery that plots it.
 - On the development machine, five sheets of 60,000 lines go to one PDF in
   0.6 s, one in 0.1 s; start-up takes what it did. To be measured on the
   reference machine, not in use until the end of January 2027.
+
+As programmed (delivery 7):
+
+- **The model keeps its paper,** its margins and its scale, since it has no sheet
+  a paper would change: it is written in the page of the layout the file calls
+  Model, as AutoCAD writes it, its limits untouched.
+- **Its page setups are apart from the sheets'** in the file, though a name is
+  only one's. They are chosen and added in the Plot window. One of the sheets'
+  serves the model too: its paper, its table and its options, with all of the
+  model as large as fits.
 
 ### D7 — The PDF (I6)
 
@@ -321,7 +357,7 @@ As programmed (delivery 4):
   60,000 lines with another page takes the 23 ms of painting it: what the sheet
   would be is worked out without drawing it again. To be measured on the
   reference machine, not in use until the end of January 2027.
-- Those of model space come with it (delivery 7), and the templates with
+- Those of model space are in the Plot window (D6). The templates come with
   theirs (delivery 8); until then they are kept as read and not listed.
 
 ### D12 — One's own templates of sheets (P1 to P4)

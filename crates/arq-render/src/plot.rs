@@ -228,6 +228,12 @@ impl SheetScene {
             seen: place.seen,
             tall: place.seen[3] - place.seen[1],
         };
+        if self.windows().is_empty() {
+            // Model space, in its visual style, or a sheet's paper alone.
+            let missing = plot_styled(self.paper(), &paper, false, 1.0, look, sink);
+            sink.layer(None);
+            return missing;
+        }
         let mut missing = 0;
         if !look.paper_on_top {
             missing += plot_scene(self.paper(), &paper, 1.0, look, sink);
@@ -241,17 +247,10 @@ impl SheetScene {
             };
             sink.layer(None);
             sink.enter(&edge);
-            let style = scene.visual_style();
-            if style.lit() {
-                // Over another viewport, or over the paper's objects, only
-                // what it draws is painted.
-                let bare = !look.paper_on_top || self.overlaps_another(i);
-                crate::plot_picture::plot_picture(scene, &onto, look, bare, sink);
-            } else if style.hidden() {
-                crate::plot_hidden::plot_hidden(scene, &onto, look, sink);
-            } else {
-                missing += plot_scene(scene, &onto, window.linetypes(), look, sink);
-            }
+            // Over another viewport, or over the paper's objects, only what a
+            // picture draws is painted.
+            let bare = !look.paper_on_top || self.overlaps_another(i);
+            missing += plot_styled(scene, &onto, bare, window.linetypes(), look, sink);
             sink.layer(None);
             sink.leave();
         }
@@ -320,6 +319,29 @@ enum Pass {
     Fills,
     Hatches,
     Lines,
+}
+
+/// Gives `sink` what `scene` draws in its visual style, its linetypes
+/// `longer` times as long; how many objects have a box in their place. A
+/// `bare` picture has nothing where nothing is drawn.
+fn plot_styled(
+    scene: &Scene,
+    onto: &Onto,
+    bare: bool,
+    longer: f64,
+    look: &PlotLook,
+    sink: &mut dyn PlotSink,
+) -> usize {
+    let style = scene.visual_style();
+    if style.lit() {
+        crate::plot_picture::plot_picture(scene, onto, look, bare, sink);
+        return 0;
+    }
+    if style.hidden() {
+        crate::plot_hidden::plot_hidden(scene, onto, look, sink);
+        return 0;
+    }
+    plot_scene(scene, onto, longer, look, sink)
 }
 
 /// Gives `sink` what `scene` draws, its linetypes `longer` times as long;

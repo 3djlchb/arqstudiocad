@@ -33,6 +33,12 @@ impl CadLayout {
         &self.0.name
     }
 
+    /// Whether it is model space, or a page setup for it.
+    #[getter]
+    fn is_model(&self) -> bool {
+        self.0.model
+    }
+
     /// The paper's width and height in millimeters; `None` when the
     /// drawing gives it none.
     #[getter]
@@ -124,11 +130,14 @@ impl CadLayout {
 
     /// What of it its page plots: `"layout"`, all of it; `"extents"`, what is
     /// drawn; or a box of it, its lower left corner and its upper right one.
+    /// Of model space, never the first, and `"display"`, what the screen
+    /// shows; a box of it is on the plane it is seen on.
     #[getter]
     fn plot_area(&self) -> PyPlotArea {
         match self.0.page.placing.area {
             PlotArea::Layout => PyPlotArea::Named("layout"),
             PlotArea::Extents => PyPlotArea::Named("extents"),
+            PlotArea::Display => PyPlotArea::Named("display"),
             PlotArea::Window(window) => {
                 let (from, to) = (window.min(), window.max());
                 PyPlotArea::Window((from.x(), from.y(), to.x(), to.y()))

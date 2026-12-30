@@ -528,6 +528,17 @@ impl CadDocument {
         self.page_setup(|doc| doc.use_page_setup(layouts, name))
     }
 
+    /// Gives model space a page (`Document::set_model_page`), one undo step.
+    pub fn set_model_page(&mut self, given: &GivenSetup) -> CadResult<ChangeSet> {
+        self.page_setup(|doc| doc.set_model_page(given))
+    }
+
+    /// Keeps a page setup with a name for model space
+    /// (`Document::put_model_page_setup`), one undo step.
+    pub fn put_model_page_setup(&mut self, name: &str, given: &GivenSetup) -> CadResult<ChangeSet> {
+        self.page_setup(|doc| doc.put_model_page_setup(name, given))
+    }
+
     /// Removes a page setup with a name (`Document::remove_page_setup`), one
     /// undo step.
     pub fn remove_page_setup(&mut self, name: &str) -> CadResult<ChangeSet> {

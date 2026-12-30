@@ -61,9 +61,9 @@ class PlotDraft:
         return replace(how, layers=self.choices is None or self.choices.layers)
 
 
-#: What the window closed for: to make the PDF, or to pick in the drawing the
-#: part to plot.
-type PlotAnswer = tuple[Literal["make", "pick"], PlotDraft]
+#: What the window closed for: to make the PDF, to pick in the drawing the
+#: part to plot, or to say the drawing's units.
+type PlotAnswer = tuple[Literal["make", "pick", "units"], PlotDraft]
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,10 +76,13 @@ class PlotTools:
     keep: Callable[[int, PlotSettings], str]
     #: Keeps how a layout is plotted as a page setup by a name, and says so.
     add_setup: Callable[[int, str, PlotSettings], str]
+    #: Asks what unit the model is drawn in, and keeps the answer in the
+    #: drawing: its unit, or ``units`` to say it with the drawing's own.
+    ask_unit: Callable[[], int | Literal["units"] | None]
 
 
 #: What a warning offers to do about it.
-type Remedy = Literal["find", "monochrome", "fit", "center"]
+type Remedy = Literal["find", "monochrome", "scale", "fit", "center"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -119,9 +122,10 @@ def notice(
         )
         if too_large or how.offset is None:
             name = paper_name(placed.paper) or tr("this paper")
-            return Notice(tr("It does not fit on {paper} and is cut.", paper=name), ("fit",))
+            remedies: tuple[Remedy, ...] = ("scale", "fit") if sheet.is_model else ("fit",)
+            return Notice(tr("It does not fit on {paper} and is cut.", paper=name), remedies)
         return Notice(tr("With that offset, part of it is off the paper."), ("center",))
-    if as_the_sheet(how) or abs(placed.scale - 1.0) <= SAME:
+    if sheet.is_model or as_the_sheet(how) or abs(placed.scale - 1.0) <= SAME:
         return None
     shown = [
         each

@@ -3,7 +3,7 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
-use arq_core::PlotStyleTable;
+use arq_core::{Document, Page, PlotStyleTable};
 use arq_geometry::{Bounds2, Point2};
 use arq_plot::{PdfFile, Placed, PlotArea, PlotOffset, PlotProblem, PlotScale, PlotSetup};
 use arq_render::SheetScene;
@@ -16,7 +16,8 @@ use crate::errors::IntoPy;
 use crate::plot_styles::CadPlotStyles;
 use crate::view::{GivenPaper, PyComplexGlyph, complex_glyphs, given_page};
 
-/// What of a sheet is plotted: `"layout"`, `"extents"`, or a box of it, its
+/// What of a sheet is plotted: `"layout"`, `"extents"`, of model space also
+/// `"display"`, kept in its page, or a box of it, its
 /// lower left corner and its upper right one.
 #[derive(FromPyObject)]
 pub(crate) enum PyArea {
@@ -89,7 +90,9 @@ impl CadPlotter {
         }
     }
 
-    /// Plots the sheet of `layout` on a page after the others. On any thread.
+    /// Plots the sheet of `layout` on a page after the others, or model space
+    /// for `CadDocument.model_layout`'s id: as the drawing keeps it seen, its
+    /// unit as long as the drawing's. On any thread.
     ///
     /// `paper` is the page's width and height in millimeters, the sheet's own
     /// when `None`, and `margins` what stays free of it: left, bottom, right
@@ -149,7 +152,7 @@ impl CadPlotter {
         py.detach(|| {
             // Read at once: the drawing is free while the page is written.
             let sheet = document
-                .read_core(|cad| SheetScene::build_to_plot(cad.document(), layout, &given, table))
+                .read_core(|cad| to_plot(cad.document(), layout, &given, table))
                 .py()?;
             let mut sheet =
                 sheet.ok_or_else(|| PyValueError::new_err(format!("no layout {layout}")))?;
@@ -169,6 +172,20 @@ impl CadPlotter {
         })?;
         Ok((PyBytes::new(py, &pdf), layers))
     }
+}
+
+/// What is plotted of `layout`, model space for its own; `None` when there is
+/// no such layout.
+pub(crate) fn to_plot(
+    doc: &Document,
+    layout: u64,
+    given: &Page,
+    table: Option<Arc<PlotStyleTable>>,
+) -> Option<SheetScene> {
+    if layout == doc.model_layout().id {
+        return Some(SheetScene::build_model_to_plot(doc, given, table));
+    }
+    SheetScene::build_to_plot(doc, layout, given, table)
 }
 
 /// A setup that plots this, at this scale and there.
@@ -201,6 +218,7 @@ fn read_area(area: PyArea) -> PyResult<PlotArea> {
         PyArea::Named(name) => match name.as_str() {
             "layout" => Ok(PlotArea::Layout),
             "extents" => Ok(PlotArea::Extents),
+            "display" => Ok(PlotArea::Display),
             _ => Err(PyValueError::new_err(format!("no plot area {name:?}"))),
         },
         PyArea::Window(window) => box_of(window).map(PlotArea::Window),

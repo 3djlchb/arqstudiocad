@@ -62,6 +62,8 @@ def as_setup(
 ) -> PlotSettings:
     """How ``setup`` says that ``sheet``, plotted as ``now``, is plotted. The
     sheet is not given its paper."""
+    if sheet.is_model:
+        return _as_the_models(setup, sheet, usual, now)
     page = page_of(setup, usual)
     size, margins = page.paper
     own, free = usual if sheet.paper_size is None else (sheet.paper_size, sheet.margins)
@@ -72,6 +74,25 @@ def as_setup(
             # The whole sheet on another paper, as it has to be written.
             return replace(how, area="layout")
     return how if _same(margins, free) else replace(how, margins=margins)
+
+
+def _as_the_models(
+    setup: CadLayout, model: CadLayout, usual: GivenPaper, now: PlotSettings
+) -> PlotSettings:
+    """The same for the model. What a page setup for sheets plots is no part
+    of it, nor is its scale: all of it is, as large as fits."""
+    page = page_of(setup, usual)
+    own, free = usual if model.paper_size is None else (model.paper_size, model.margins)
+    size, margins = page.paper
+    how = replace(
+        page.how,
+        layers=now.layers,
+        paper=None if _same(size, own) else size,
+        margins=None if _same(margins, free) else margins,
+    )
+    if setup.is_model:
+        return how
+    return replace(how, area="extents", scale=None, offset=None, scale_lineweights=False)
 
 
 def setup_of(sheet: CadLayout, how: PlotSettings, usual: GivenPaper) -> SheetPage:
@@ -91,10 +112,11 @@ def setup_of(sheet: CadLayout, how: PlotSettings, usual: GivenPaper) -> SheetPag
     )
 
 
-def setup_problem(document: CadDocument, name: str) -> str:
-    """Why what is chosen cannot be kept as the page setup ``name``; empty
-    when it can. One that no layout uses may be written over."""
-    if find_setup(document, name) is None:
+def setup_problem(document: CadDocument, name: str, of_model: bool = False) -> str:
+    """Why what is chosen cannot be kept as the page setup ``name``, for the
+    model or for sheets; empty when it can. One that no layout uses may be
+    written over."""
+    if find_setup(document, name, of_model) is None:
         return name_problem(document, name)
     count = len(users(document, name.strip()))
     if count == 0:

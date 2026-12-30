@@ -33,11 +33,13 @@ class SetupGroup(Fieldset):
         self.make.clicked.connect(lambda: self.add_wanted.emit())
         self.field(tr("Name"), self.names, self.make)
 
-    def follow(self, name: str) -> None:
-        """Shows ``name``, the one the sheet is plotted with; empty: none."""
+    def follow(self, name: str, of_model: bool = False) -> None:
+        """Shows ``name``, the one the sheet, or the model, is plotted with;
+        empty: none. Those for the model come first for it."""
         self.names.clear()
         self.names.addItem(tr("<None>"), "")
-        for setup in self._document.page_setups:
+        own = self._document.model_page_setups if of_model else []
+        for setup in [*own, *self._document.page_setups]:
             self.names.addItem(setup.name, setup.name)
         self.names.setCurrentIndex(max(0, self.names.findData(name)))
 
@@ -45,11 +47,18 @@ class SetupGroup(Fieldset):
 class SetupNameDialog(Asked):
     """What to call the page setup that is kept."""
 
-    def __init__(self, document: CadDocument, suggested: str, parent: QWidget | None) -> None:
+    def __init__(
+        self,
+        document: CadDocument,
+        suggested: str,
+        parent: QWidget | None,
+        of_model: bool = False,
+    ) -> None:
         super().__init__(tr("Add a Page Setup"), tr("Save"), parent)
         self.setObjectName("plot_setup_name")
-        self._problem: Callable[[], str] = lambda: setup_problem(document, self.name)
-        self._there = {each.name.casefold() for each in document.page_setups}
+        self._problem: Callable[[], str] = lambda: setup_problem(document, self.name, of_model)
+        setups = document.model_page_setups if of_model else document.page_setups
+        self._there, self._of_model = {each.name.casefold() for each in setups}, of_model
         row = QHBoxLayout()
         label = QLabel(tr("Name"), self)
         self.typed = QLineEdit(suggested, self)
@@ -75,7 +84,11 @@ class SetupNameDialog(Asked):
         problem = self._problem()
         text = problem
         if not problem and self.name.casefold() in self._there:
-            text = tr("There is one by that name, which no layout uses: it is replaced.")
+            text = (
+                tr("There is one by that name: it is replaced.")
+                if self._of_model
+                else tr("There is one by that name, which no layout uses: it is replaced.")
+            )
         elif not problem:
             text = tr("It keeps the paper, the area, the scale, the offset and the table.")
         self.said.setText(text)

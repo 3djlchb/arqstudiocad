@@ -2212,8 +2212,8 @@ class MainWindow(QMainWindow):
             delete.setEnabled(len(document.layouts) > 1)
             menu.addSeparator()
             add("page", tr("Page Setup…"), lambda: self._run_on(document, chosen, "PAGESETUP"))
-            add("plot", tr("Plot…"), lambda: self._run_on(document, chosen, "PLOT"))
-            menu.addSeparator()
+        add("plot", tr("Plot…"), lambda: self._run_on(document, layout, "PLOT"))
+        menu.addSeparator()
         previous = add(
             "previous", tr("Previous Tab"), lambda: self._show_layout(document, space.previous)
         )
@@ -2224,8 +2224,9 @@ class MainWindow(QMainWindow):
         size = menu.sizeHint()
         popup(menu, QPoint(at.x(), at.y() - size.height()))
 
-    def _run_on(self, document: CadDocument, layout: int, command: str) -> None:
-        """``command`` for ``layout``, brought to the front first."""
+    def _run_on(self, document: CadDocument, layout: int | None, command: str) -> None:
+        """``command`` for ``layout``, or for the model, brought to the front
+        first."""
         self._show_layout(document, layout)
         if document.front_layout == layout:
             self.runner.execute(command)

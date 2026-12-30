@@ -56,6 +56,8 @@ pub struct Layout {
     pub name: String,
     /// Its paper.
     pub page: Page,
+    /// Whether it is model space, or a page setup for it.
+    pub model: bool,
 }
 
 /// The paper of a layout, as it is seen on the screen: already turned.
@@ -677,6 +679,7 @@ pub(crate) fn read_layout(layout: &CodecLayout, options: PlotOptions) -> Layout 
             placing: plot_placing::read_placing(layout, unit, margins, paper, rotation),
             setup: layout.plot_page_name.trim().to_owned(),
         },
+        model: false,
     }
 }
 

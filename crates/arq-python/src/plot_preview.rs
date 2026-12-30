@@ -14,7 +14,7 @@ use pyo3::types::PyBytes;
 use crate::documents::CadDocument;
 use crate::errors::IntoPy;
 use crate::plot_styles::CadPlotStyles;
-use crate::plotting::{CadPlottedSheet, PyArea, box_of, placed_as, refused, width_of};
+use crate::plotting::{CadPlottedSheet, PyArea, box_of, placed_as, refused, to_plot, width_of};
 use crate::view::{GivenPaper, PyComplexGlyph, complex_glyphs, given_page};
 
 /// The sheet of a layout as it was when this was made, with a plot style
@@ -24,7 +24,7 @@ pub struct CadPlotPreview(SheetScene);
 
 #[pymethods]
 impl CadPlotPreview {
-    /// The sheet of `layout`; `given` is the paper of one that has none. On
+    /// The sheet of `layout`, or model space for its own; `given` is the paper of one that has none. On
     /// any thread. Raises `ValueError` when there is no such layout.
     #[new]
     #[pyo3(signature = (document, layout, *, given=None, plot_styles=None,
@@ -42,7 +42,7 @@ impl CadPlotPreview {
         let glyphs = complex_glyphs(linetype_glyphs)?;
         py.detach(|| {
             let sheet = document
-                .read_core(|cad| SheetScene::build_to_plot(cad.document(), layout, &given, table))
+                .read_core(|cad| to_plot(cad.document(), layout, &given, table))
                 .py()?;
             let mut sheet =
                 sheet.ok_or_else(|| PyValueError::new_err(format!("no layout {layout}")))?;

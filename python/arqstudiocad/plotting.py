@@ -18,6 +18,7 @@ from arqstudiocad.core import (
     CadPlottedSheet,
     CadPlotter,
 )
+from arqstudiocad.i18n import tr
 from arqstudiocad.layout_making import GivenPaper
 from arqstudiocad.product import APP_NAME
 from arqstudiocad.user_files import write_bytes_whole
@@ -27,8 +28,9 @@ SUFFIX = ".pdf"
 _NOT_IN_A_NAME = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
 #: What of a sheet is plotted: all of it, what is drawn, or a box of it, its
-#: lower left corner and its upper right one.
-type Area = Literal["layout", "extents"] | tuple[float, float, float, float]
+#: lower left corner and its upper right one. Of the model, never the first,
+#: and what the screen shows.
+type Area = Literal["layout", "extents", "display"] | tuple[float, float, float, float]
 #: What complex linetypes draw, for the core.
 type Glyphs = list[
     tuple[str, int, float, float, str, float, float, list[list[tuple[float, float]]]]
@@ -91,6 +93,8 @@ class PlotLook:
     #: How wide the default lineweight is, in millimeters.
     lineweight_default: float = 0.25
     glyphs: Glyphs = field(default_factory=list)
+    #: What the screen shows of the model, a box on the plane it is seen on.
+    shown: tuple[float, float, float, float] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,9 +106,20 @@ class PlottedFile:
     layers: tuple[str, ...]
 
 
+def sheets_of(document: CadDocument) -> list[CadLayout]:
+    """What can be plotted: its layouts and, the last, the model."""
+    return [*document.layouts, document.model_layout]
+
+
+def name_of(sheet: CadLayout) -> str:
+    """What ``sheet`` is called."""
+    return tr("Model") if sheet.is_model else sheet.name
+
+
 def page_settings(sheet: CadLayout) -> PlotSettings:
     """How the page of ``sheet`` says it is plotted. What is translucent is
-    plotted as it is seen, unless the page says it is not."""
+    plotted as it is seen, unless the page says it is not. The lineweights of
+    the model are never scaled: at 1:100 there would be none."""
     return PlotSettings(
         area=sheet.plot_area,
         scale=sheet.plot_scale,
@@ -113,7 +128,7 @@ def page_settings(sheet: CadLayout) -> PlotSettings:
         plot_styles=sheet.plot_styles,
         styled=sheet.plots_styles,
         lineweights=sheet.plots_lineweights,
-        scale_lineweights=sheet.scales_lineweights,
+        scale_lineweights=sheet.scales_lineweights and not sheet.is_model,
         transparency=sheet.plots_transparency is not False,
         paper_on_top=sheet.paper_on_top,
     )
@@ -141,12 +156,22 @@ def _plain(how: PlotSettings) -> PlotSettings:
 
 def alike(one: PlotSettings, other: PlotSettings) -> bool:
     """Whether a sheet is plotted the same with both, but for the layers."""
-    return _plain(one) == _plain(other)
+    one, other = _plain(one), _plain(other)
+    if one.scale and other.scale and math.isclose(one.scale, other.scale, rel_tol=1e-9):
+        # Written as how much of the drawing a unit of paper is, and back.
+        other = replace(other, scale=one.scale)
+    return one == other
 
 
 def is_kept(sheet: CadLayout, how: PlotSettings) -> bool:
     """Whether the page of ``sheet`` says it is plotted like ``how``."""
-    return _plain(how) == _plain(page_settings(sheet))
+    if sheet.is_model and sheet.paper_size is not None:
+        # The paper is its page's too.
+        if how.paper == sheet.paper_size:
+            how = replace(how, paper=None)
+        if how.margins == sheet.margins:
+            how = replace(how, margins=None)
+    return alike(how, page_settings(sheet))
 
 
 def keep(document: CadDocument, sheet: CadLayout, how: PlotSettings) -> CadChangeSet:
@@ -165,6 +190,13 @@ def keep(document: CadDocument, sheet: CadLayout, how: PlotSettings) -> CadChang
         paper_on_top=how.paper_on_top,
         placing=(how.area, how.scale, how.offset, how.upside_down) if own else None,
     )
+
+
+def _area(how: PlotSettings, look: PlotLook) -> Area:
+    """What is plotted now: what the screen shows is a box of it."""
+    if how.area != "display":
+        return how.area
+    return "extents" if look.shown is None else look.shown
 
 
 def preview(
@@ -197,7 +229,7 @@ def draw(
         paper=how.paper,
         margins=how.margins if page is None else page.margins,
         on_sheet=None if page is None else page.on_sheet,
-        area=how.area,
+        area=_area(how, look),
         scale=how.scale,
         offset=how.offset,
         upside_down=how.upside_down,
@@ -229,7 +261,7 @@ def plot(
                 given=look.given,
                 paper=how.paper,
                 margins=how.margins,
-                area=how.area,
+                area=_area(how, look),
                 scale=how.scale,
                 offset=how.offset,
                 upside_down=how.upside_down,
@@ -265,8 +297,8 @@ def suggested_path(document: CadDocument, sheet: CadLayout | None) -> Path:
     own = document.path
     folder = Path.home() if own is None else own.parent
     name = Path(document.name).stem or "plot"
-    if sheet is not None and len(document.layouts) > 1:
-        name = f"{name}-{file_part(sheet.name)}"
+    if sheet is not None and (sheet.is_model or len(document.layouts) > 1):
+        name = f"{name}-{file_part(name_of(sheet))}"
     return folder / f"{name}{SUFFIX}"
 
 
@@ -319,11 +351,13 @@ __all__ = [
     "file_part",
     "is_kept",
     "keep",
+    "name_of",
     "page_settings",
     "plot",
     "preview",
     "scale_of",
     "scale_text",
+    "sheets_of",
     "suggested_path",
     "typed_path",
     "write",

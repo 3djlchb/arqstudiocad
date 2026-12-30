@@ -127,10 +127,12 @@ class PageTools:
     let_go: Callable[[CadDocument], None]
 
 
-def find_setup(document: CadDocument, name: str) -> CadLayout | None:
-    """The page setup called ``name``, whatever its capitals."""
+def find_setup(document: CadDocument, name: str, of_model: bool = False) -> CadLayout | None:
+    """The page setup called ``name``, whatever its capitals, of those for
+    sheets, or of those for the model."""
     wanted = name.strip().casefold()
-    return next((each for each in document.page_setups if each.name.casefold() == wanted), None)
+    setups = document.model_page_setups if of_model else document.page_setups
+    return next((each for each in setups if each.name.casefold() == wanted), None)
 
 
 def users(document: CadDocument, name: str) -> list[CadLayout]:
@@ -147,7 +149,7 @@ def name_problem(document: CadDocument, name: str, own: str = "") -> str:
         return tr("Give it a name.")
     if len(name) > LONGEST_NAME or any(each in FORBIDDEN or ord(each) < 32 for each in name):
         return tr("A name cannot be so long, nor have any of {characters}", characters=FORBIDDEN)
-    if name.casefold() != own.casefold() and find_setup(document, name) is not None:
+    if name.casefold() != own.casefold() and document.has_page_setup(name):
         return tr("There is another page setup called {name}.", name=name)
     return ""
 
@@ -155,7 +157,7 @@ def name_problem(document: CadDocument, name: str, own: str = "") -> str:
 def new_name(document: CadDocument) -> str:
     """The name of the next new one: Setup1, Setup2… the first free."""
     number = 1
-    while find_setup(document, tr("Setup{number}", number=number)) is not None:
+    while document.has_page_setup(tr("Setup{number}", number=number)):
         number += 1
     return tr("Setup{number}", number=number)
 
@@ -167,7 +169,7 @@ def sheets_text(count: int) -> str:
 
 def plotted_text(how: PlotSettings) -> str:
     """What of the sheet is plotted, and how large: ``Extents, 1:2``."""
-    names = {"layout": tr("Layout"), "extents": tr("Extents")}
+    names = {"layout": tr("Layout"), "extents": tr("Extents"), "display": tr("Display")}
     area = names[how.area] if isinstance(how.area, str) else tr("Window")
     if as_the_sheet(how):
         return f"{area}, 1:1"

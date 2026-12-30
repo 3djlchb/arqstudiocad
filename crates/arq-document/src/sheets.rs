@@ -505,6 +505,15 @@ pub(crate) fn give_first_page(layout: &mut CodecLayout, inches: bool) {
     }
 }
 
+/// What a page setup calls a paper of this size.
+pub(crate) fn paper_name_of(size: (f64, f64)) -> String {
+    let (short, long) = (size.0.min(size.1), size.0.max(size.1));
+    match paper_of(size) {
+        Some(paper) => paper.paper_name.to_owned(),
+        None => format!("UserDefinedMetric_({short:.2}_x_{long:.2}MM)"),
+    }
+}
+
 /// Writes `page` as a page setup says it: the paper upright, and the
 /// drawing turned on it when it lies down.
 pub(crate) fn put_page(layout: &mut CodecLayout, kept: &Layout, page: PageSetup) {
@@ -525,10 +534,7 @@ pub(crate) fn put_page(layout: &mut CodecLayout, kept: &Layout, page: PageSetup)
         layout.plot_margin_right,
         layout.plot_margin_top,
     ] = stored_margins(layout.plot_rotation, page.margins);
-    layout.paper_size = match paper_of(page.size) {
-        Some(paper) => paper.paper_name.to_owned(),
-        None => format!("UserDefinedMetric_({:.2}_x_{:.2}MM)", upright.0, upright.1),
-    };
+    layout.paper_size = paper_name_of(page.size);
     // The paper on the sheet, as the drawing's limits say it.
     let (origin_x, origin_y) = (layout.plot_origin_x, layout.plot_origin_y);
     let by_margins = |m: [f64; 4]| ((-m[0] - origin_x) / unit, (-m[1] - origin_y) / unit);

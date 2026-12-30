@@ -271,7 +271,10 @@ def table_text(name: str) -> str:
 
 
 def sheet_of(document: CadDocument, layout: int) -> CadLayout | None:
-    return next((each for each in document.layouts if each.id == layout), None)
+    """The layout ``layout``, or the model for its own."""
+    found = next((each for each in document.layouts if each.id == layout), None)
+    model = document.model_layout if found is None else None
+    return model if model is not None and model.id == layout else found
 
 
 def tables_in(path: Path) -> list[Path]:

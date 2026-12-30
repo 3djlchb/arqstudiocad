@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from arqstudiocad.core import CadDocument
 from arqstudiocad.i18n import tr
 from arqstudiocad.plot_styles import PlotStyleLibrary
-from arqstudiocad.plotting import PlotLook
+from arqstudiocad.plotting import PlotLook, name_of, sheets_of
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,16 +30,18 @@ class TableTools:
 
 
 def users_of(document: CadDocument, name: str) -> list[str]:
-    """The layouts that name the table ``name``, by theirs."""
+    """The layouts that name the table ``name``, by theirs, and the model."""
     wanted = name.strip().casefold()
     return [
-        each.name for each in document.layouts if wanted and each.plot_styles.casefold() == wanted
+        name_of(each)
+        for each in sheets_of(document)
+        if wanted and each.plot_styles.casefold() == wanted
     ]
 
 
 def missing_tables(document: CadDocument, tables: PlotStyleLibrary) -> list[str]:
     """The tables the layouts name and are not there, each once."""
-    named = {each.plot_styles.casefold(): each.plot_styles for each in document.layouts}
+    named = {each.plot_styles.casefold(): each.plot_styles for each in sheets_of(document)}
     return sorted(name for name in named.values() if tables.state(name) == "missing")
 
 
