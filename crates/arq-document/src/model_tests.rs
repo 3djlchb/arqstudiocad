@@ -6,6 +6,7 @@ use arq_geometry::{Arc, Circle, Geometry2, Line, Point2, Tolerance, Transform2, 
 use crate::document::Document;
 use crate::entity::{Color, EntityId, PlanGeometry};
 use crate::layers::LayerId;
+use crate::model::{OwnedEntity, OwnedShape};
 
 fn p(x: f64, y: f64) -> Point2 {
     Point2::new(x, y).unwrap()
@@ -13,6 +14,14 @@ fn p(x: f64, y: f64) -> Point2 {
 
 fn plan(g: impl Into<Geometry2>, z: f64) -> PlanGeometry {
     PlanGeometry::at_elevation(g.into(), z).unwrap()
+}
+
+/// The plan geometry of an entity the model owns by it.
+fn plan_in(owned: &OwnedEntity) -> &PlanGeometry {
+    match &owned.shape {
+        OwnedShape::Plan(plan) => plan,
+        OwnedShape::Polyline(_) => panic!("a polyline"),
+    }
 }
 
 /// A drawing built through the API: two extra layers, one of them current,
@@ -63,7 +72,7 @@ fn the_model_owns_layers_and_editable_entities() {
     assert_eq!(doc.model.entities.len(), 3);
     let line = doc.model.entities[&ids[0]].clone();
     assert_eq!((line.layer, line.color), (walls, Color::ByLayer));
-    assert_eq!(line.plan.elevation(), 3.0);
+    assert_eq!(plan_in(&line).elevation(), 3.0);
     assert_eq!(
         doc.model.entities[&ids[1]].color,
         Color::Rgb {
@@ -134,7 +143,7 @@ fn copies_join_the_model() {
         doc.model.entities[&ids[2]].clone(),
         doc.model.entities[&copy].clone(),
     );
-    assert_eq!((b.layer, b.plan), (walls, a.plan));
+    assert_eq!((b.layer, b.shape), (walls, a.shape));
 }
 
 #[test]
@@ -217,11 +226,14 @@ fn the_working_document_is_saved_and_recovered_from_the_own_model() {
                 "{name}: entity {id}"
             );
             assert!(
-                (a.plan.elevation() - b.plan.elevation()).abs() < 1e-9,
+                (plan_in(&a).elevation() - plan_in(&b).elevation()).abs() < 1e-9,
                 "{name}"
             );
             for t in [0.0, 0.5, 1.0] {
-                let (pa, pb) = (a.plan.geometry().point_at(t), b.plan.geometry().point_at(t));
+                let (pa, pb) = (
+                    plan_in(&a).geometry().point_at(t),
+                    plan_in(&b).geometry().point_at(t),
+                );
                 assert!(pa.approx_eq(pb, tol), "{name}: entity {id} at {t}");
             }
         }

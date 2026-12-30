@@ -1,9 +1,9 @@
 //! Document model for ArqStudioCAD: entities, layers and blocks.
 //!
-//! The drawing has an own internal model (ADR 0018 D2, stage 1: layers, the
-//! current layer, LINE, CIRCLE, ARC) written through to AcadRust's DWG
-//! database (ADR 0011, ADR 0017), which keeps everything the model does not
-//! own; codec types never leave this crate. Both mirror DWG concepts
+//! The drawing has an own internal model (ADR 0018 D2: layers, the
+//! current layer, LINE, CIRCLE, ARC, LWPOLYLINE…) written through to
+//! AcadRust's DWG database (ADR 0011, ADR 0017), which keeps everything the
+//! model does not own; codec types never leave this crate. Both mirror DWG concepts
 //! (handles, symbol tables, model/paper space) so DWG/DXF load and save
 //! without lossy translation.
 //!
@@ -109,6 +109,7 @@ mod model_page;
 mod named_views;
 mod object_scales;
 mod ocs;
+mod owned_polyline;
 mod page_fit;
 mod page_setups;
 mod pattern_file;

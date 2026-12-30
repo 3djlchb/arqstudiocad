@@ -11,7 +11,7 @@ use arq_geometry::{Geometry2, Point2, Tolerance};
 
 use crate::document::Document;
 use crate::entity::EntityId;
-use crate::translate::{handle, whole_grip};
+use crate::translate::whole_grip;
 
 /// What a grip stands for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -164,24 +164,9 @@ impl Document {
                         for (i, point) in points {
                             add(GripKind::Dimension, point, Some(i));
                         }
-                    } else if let Some(acadrust::EntityType::LwPolyline(polyline)) =
-                        self.cad().get_entity(handle(id))
-                    {
-                        if let Some(normal) = crate::ocs::plan_normal(
-                            polyline.normal.x,
-                            polyline.normal.y,
-                            polyline.normal.z,
-                        ) {
-                            for (index, vertex) in polyline.vertices.iter().enumerate() {
-                                let (x, y, _) = normal.map_point(
-                                    vertex.location.x,
-                                    vertex.location.y,
-                                    polyline.elevation,
-                                );
-                                if let Ok(point) = Point2::new(x, y) {
-                                    add(GripKind::Vertex, point, Some(index));
-                                }
-                            }
+                    } else if let Ok(polyline) = self.polyline(id) {
+                        for (index, vertex) in polyline.vertices().iter().enumerate() {
+                            add(GripKind::Vertex, vertex.point, Some(index));
                         }
                     } else if let Some((insertion, point)) =
                         // An annotative object, at the scale it is seen at.

@@ -27,8 +27,7 @@ use acadrust::EntityType;
 use acadrust::entities::{BoundaryEdge, BoundaryPath, Ellipse, Hatch, Insert, LwPolyline, Spline};
 use acadrust::types::{Matrix4, Transform, Vector2, Vector3};
 use arq_geometry::{
-    Arc, BandVertex, Bounds2, Circle, Geometry2, HatchArea, HatchGradient, HatchPattern, Line,
-    Point2, Point3, Tolerance, band,
+    Arc, Bounds2, Circle, Geometry2, HatchArea, HatchGradient, HatchPattern, Line, Point2, Point3,
 };
 use arq_kernel::Wireframe;
 
@@ -42,6 +41,7 @@ use crate::hatch_shapes::{
 };
 use crate::lineweights::{Lineweight, LineweightSetting};
 use crate::ocs::{PlanNormal, plan_normal};
+use crate::owned_polyline::OwnedPolyline;
 use crate::plot_style_lines::PlotLine;
 use crate::seen::Sight;
 use crate::translate::{codec_bounds, color_from_codec, handle, plan_of, text_layout};
@@ -2149,48 +2149,15 @@ pub(crate) fn plane_z(e: &EntityType) -> f64 {
 /// vertex's start and end widths. None on a tilted plane, which is drawn
 /// by its curves only.
 pub(crate) fn polyline_band(p: &LwPolyline) -> Vec<[Point2; 3]> {
-    let constant = p.constant_width;
-    let wide = constant > 0.0
+    let wide = p.constant_width > 0.0
         || p.vertices
             .iter()
             .any(|v| v.start_width > 0.0 || v.end_width > 0.0);
-    let Some(normal) = plan_normal(p.normal.x, p.normal.y, p.normal.z) else {
-        return Vec::new();
-    };
+    // Most have no width: no more is read.
     if !wide {
         return Vec::new();
     }
-    let world = |x: f64, y: f64| {
-        let (x, y, _) = normal.map_point(x, y, p.elevation);
-        Point2::new(x, y).ok()
-    };
-    // A mirrored plane turns the arcs the other way.
-    let turn = if world(1.0, 0.0).zip(world(0.0, 1.0)).is_some_and(|(a, b)| {
-        let o = world(0.0, 0.0).unwrap_or(Point2::ORIGIN);
-        (a - o).cross(b - o) < 0.0
-    }) {
-        -1.0
-    } else {
-        1.0
-    };
-    let vertices: Option<Vec<BandVertex>> = p
-        .vertices
-        .iter()
-        .map(|v| {
-            let (start_width, end_width) = if constant > 0.0 {
-                (constant, constant)
-            } else {
-                (v.start_width, v.end_width)
-            };
-            Some(BandVertex {
-                point: world(v.location.x, v.location.y)?,
-                bulge: v.bulge * turn,
-                start_width,
-                end_width,
-            })
-        })
-        .collect();
-    vertices.map_or_else(Vec::new, |vs| band(&vs, p.is_closed, Tolerance::DEFAULT))
+    OwnedPolyline::read(p).map_or_else(|_| Vec::new(), |polyline| polyline.band())
 }
 
 /// The triangles a 2D SOLID fills, in world plan coordinates. Its outline

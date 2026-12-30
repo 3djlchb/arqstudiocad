@@ -9,6 +9,7 @@ use crate::cell_text::emphasis_of;
 use crate::entity::{Color, Entity, EntityId, PlanGeometry, TextData};
 use crate::error::{DocumentError, DocumentResult};
 use crate::ocs::{PlanNormal, plan_normal};
+use crate::owned_polyline::OwnedPolyline;
 use crate::text_layout::{HAlign, Layout, TextFrame, VAlign, layout, mtext_paragraphs};
 
 /// How far the letters of a text written in italic lean, in radians: the
@@ -24,6 +25,37 @@ pub(crate) fn read_entity(e: &EntityType) -> Entity {
 /// keeps it: not read again (a spline's is made from its codec record).
 pub(crate) fn read_entity_with(e: &EntityType, plan: Option<PlanGeometry>) -> Entity {
     let bounds = bounds_with(e, plan.clone());
+    let transformable = plan.is_some() || is_whole_transformable(e);
+    Entity {
+        plan,
+        transformable,
+        text: text_data(e),
+        ..read_common(e, bounds, details(e))
+    }
+}
+
+/// Our view of the lightweight polyline `e`, which the own model keeps as
+/// `polyline`: its box and its details are the model's.
+pub(crate) fn read_polyline(e: &EntityType, polyline: &OwnedPolyline) -> Entity {
+    let bounds = polyline.bounds().or_else(|| codec_bounds(e));
+    Entity {
+        transformable: true,
+        ..read_common(
+            e,
+            bounds,
+            polyline_details(
+                polyline.vertices().len(),
+                polyline.is_closed(),
+                polyline.elevation(),
+                polyline.constant_width(),
+                polyline.thickness(),
+            ),
+        )
+    }
+}
+
+/// What every entity has, with the box and the details given.
+fn read_common(e: &EntityType, bounds: Option<Bounds2>, details: Vec<(String, String)>) -> Entity {
     let common = e.common();
     Entity {
         id: e.as_entity().handle().value(),
@@ -37,11 +69,11 @@ pub(crate) fn read_entity_with(e: &EntityType, plan: Option<PlanGeometry>) -> En
         },
         linetype_scale: common.linetype_scale,
         lineweight: lineweight_text(common.line_weight),
-        details: details(e),
+        details,
         bounds,
-        transformable: plan.is_some() || is_whole_transformable(e),
-        plan,
-        text: text_data(e),
+        transformable: false,
+        plan: None,
+        text: None,
     }
 }
 
@@ -99,21 +131,32 @@ fn details(e: &EntityType) -> Vec<(String, String)> {
                 ("Rows".to_owned(), table.rows.len().to_string()),
             ]
         }
-        EntityType::LwPolyline(polyline) => vec![
-            ("Vertices".to_owned(), polyline.vertices.len().to_string()),
-            (
-                "Closed".to_owned(),
-                if polyline.is_closed { "true" } else { "false" }.to_owned(),
-            ),
-            ("Elevation".to_owned(), format!("{:.6}", polyline.elevation)),
-            (
-                "Constant width".to_owned(),
-                format!("{:.6}", polyline.constant_width),
-            ),
-            ("Thickness".to_owned(), format!("{:.6}", polyline.thickness)),
-        ],
+        EntityType::LwPolyline(p) => polyline_details(
+            p.vertices.len(),
+            p.is_closed,
+            p.elevation,
+            p.constant_width,
+            p.thickness,
+        ),
         _ => Vec::new(),
     }
+}
+
+/// A lightweight polyline's details, as Properties lists them.
+fn polyline_details(
+    vertices: usize,
+    closed: bool,
+    elevation: f64,
+    constant_width: f64,
+    thickness: f64,
+) -> Vec<(String, String)> {
+    vec![
+        ("Vertices".to_owned(), vertices.to_string()),
+        ("Closed".to_owned(), closed.to_string()),
+        ("Elevation".to_owned(), format!("{elevation:.6}")),
+        ("Constant width".to_owned(), format!("{constant_width:.6}")),
+        ("Thickness".to_owned(), format!("{thickness:.6}")),
+    ]
 }
 
 /// Blocks, lightweight polylines and the simple kinds below, which move, rotate,
