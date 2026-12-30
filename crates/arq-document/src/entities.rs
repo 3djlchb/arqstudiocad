@@ -1319,10 +1319,16 @@ impl Document {
     /// geometry, blocks and polylines as a whole (ADR 0016, D1). Anything
     /// else is [`DocumentError::NotEditable`].
     pub fn transform_entity(&mut self, id: EntityId, t: Transform2) -> DocumentResult<()> {
-        let e = self.entity(id).ok_or(DocumentError::EntityNotFound(id))?;
+        // A block reference has no plan geometry, and reading it whole would
+        // draw its block.
+        let e = match self.owned_insert(id) {
+            Some(_) => None,
+            None => Some(self.entity(id).ok_or(DocumentError::EntityNotFound(id))?),
+        };
         // A spline moves whole, its fit points and tangents with it (ADR
         // 0042 D4), not by its plan geometry, which holds no fit.
-        if let Some(plan) = e.plan()
+        if let Some(e) = e
+            && let Some(plan) = e.plan()
             && e.kind() != "SPLINE"
         {
             let moved = plan.with_geometry(t.apply(&plan.geometry())?);
@@ -1355,8 +1361,8 @@ impl Document {
         if let Some(history) = crate::acis::history_of(raw) {
             self.drop_history(history);
         }
-        // Of the kinds transformed whole, the model owns polylines (ADR 0018
-        // D2) and splines in the plan (ADR 0043 D4).
+        // Of the kinds transformed whole, the model owns polylines and block
+        // references (ADR 0018 D2), and splines in the plan (ADR 0043 D4).
         self.sync_entity(id);
         if dimension {
             self.follow_dimension(id, t)?;

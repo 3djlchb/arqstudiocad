@@ -7,7 +7,7 @@
 use std::hint::black_box;
 
 use arq_core::{CadDocument, Document, PlanGeometry, PolylineStyle, SnapKind};
-use arq_geometry::{Arc, Bounds2, Circle, Geometry2, Line, Point2};
+use arq_geometry::{Arc, Bounds2, Circle, Geometry2, Line, Point2, Vector2};
 use criterion::{Criterion, criterion_group, criterion_main};
 
 /// Side of the square grid: 317² ≈ 100,000 cells, one entity each.
@@ -352,12 +352,83 @@ fn polylines(c: &mut Criterion) {
     group.finish();
 }
 
+/// 100,000 references to a door of three curves, turned and scaled (ADR
+/// 0018 D2, stage 2).
+fn insert_drawing() -> Document {
+    let mut doc = Document::new();
+    let layer = doc.current_layer().id();
+    let curves: [Geometry2; 3] = [
+        Line::new(p(0.0, 0.0), p(0.0, 3.0)).expect("line").into(),
+        Line::new(p(0.0, 0.0), p(3.0, 0.0)).expect("line").into(),
+        Arc::new(p(0.0, 0.0), 3.0, 0.0, 1.5).expect("arc").into(),
+    ];
+    let parts = curves.map(|g| doc.add_entity(PlanGeometry::new(g), layer).expect("add"));
+    let first = doc
+        .create_block("DOOR", p(0.0, 0.0), &parts)
+        .expect("block");
+    doc.delete_entity(first).expect("erase");
+    for i in 0..SIDE * SIDE {
+        let at = p((i % SIDE) as f64 * STEP, (i / SIDE) as f64 * STEP);
+        let (scale, turn) = (1.0 + (i % 3) as f64 * 0.5, (i % 8) as f64 * 0.5);
+        doc.insert_block("DOOR", at, scale, turn).expect("insert");
+    }
+    doc
+}
+
+/// What owning the block references costs when a drawing opens, and what
+/// reading, counting and editing them takes.
+fn inserts(c: &mut Criterion) {
+    use criterion::BatchSize;
+    use std::time::Duration;
+    let doc = insert_drawing();
+    let dir = tempfile::tempdir().expect("folder");
+    let path = dir.path().join("inserts.dwg");
+    doc.save(&path).expect("save");
+    let mut group = c.benchmark_group("100k inserts");
+    group
+        .sample_size(10)
+        .warm_up_time(Duration::from_secs(1))
+        .measurement_time(Duration::from_secs(5));
+    group.bench_function("open the DWG", |b| {
+        b.iter_batched(
+            || (),
+            |()| black_box(Document::open(&path).expect("open")),
+            BatchSize::PerIteration,
+        )
+    });
+    group.bench_function("read every entity", |b| {
+        b.iter_with_large_drop(|| black_box(doc.entities()))
+    });
+    group.bench_function("block quantities", |b| {
+        b.iter(|| black_box(doc.block_quantities()))
+    });
+    let mut cad = CadDocument::from_document(doc);
+    let ids: Vec<_> = cad
+        .document()
+        .entities()
+        .iter()
+        .map(|e| e.id())
+        .take(1_000)
+        .collect();
+    group.bench_function("grips of 1000", |b| b.iter(|| black_box(cad.grips(&ids))));
+    group.bench_function("snapshot", |b| b.iter(|| black_box(cad.snapshot())));
+    let by = Vector2::new(1.0, 0.0).expect("finite");
+    group.bench_function("moved + undo", |b| {
+        b.iter(|| {
+            cad.move_entities(&ids[..1], by).expect("move");
+            cad.undo().expect("undo")
+        })
+    });
+    group.finish();
+}
+
 criterion_group!(
     benches,
     queries,
     quick_edits,
     stretch_polygon,
     index_build,
-    polylines
+    polylines,
+    inserts
 );
 criterion_main!(benches);

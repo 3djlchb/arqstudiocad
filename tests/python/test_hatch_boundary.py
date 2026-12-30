@@ -278,7 +278,7 @@ def test_a_pattern_too_dense_does_not_explode(room: tuple[Harness, CadDocument])
 
 
 @pytest.fixture
-def plan(qtbot: QtBot) -> Plan:
+def plan(qtbot: QtBot, previews_at_once: None) -> Plan:
     """The room, whose column has a hole that is filled too, selected."""
     plan = Plan(qtbot)
     plan.ui.own_hatch_patterns = lambda: [SYMBOL, FLOOR]  # type: ignore[method-assign]

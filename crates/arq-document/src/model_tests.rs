@@ -20,7 +20,7 @@ fn plan(g: impl Into<Geometry2>, z: f64) -> PlanGeometry {
 fn plan_in(owned: &OwnedEntity) -> &PlanGeometry {
     match &owned.shape {
         OwnedShape::Plan(plan) => plan,
-        OwnedShape::Polyline(_) => panic!("a polyline"),
+        other => panic!("no curve: {other:?}"),
     }
 }
 

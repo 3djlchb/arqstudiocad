@@ -2,10 +2,11 @@
 //! is placed in model space, a nested reference counting once for each
 //! placement of the block holding it, down any number of levels.
 
+use std::cell::Cell;
 use std::collections::{HashMap, VecDeque};
 
+use acadrust::Handle;
 use acadrust::tables::TableEntry;
-use acadrust::{EntityType, Handle};
 
 use crate::document::Document;
 use crate::entity::EntityId;
@@ -66,14 +67,23 @@ impl Document {
     fn quantities(&self, placed: &[Handle]) -> HashMap<String, u64> {
         let cad = self.cad();
         let definitions = self.definitions();
+        // References to one block come together more often than not: its
+        // record is looked up again only when it is another.
+        let last: Cell<Option<(&str, Handle)>> = Cell::new(None);
+        let record_of = |block| match last.get() {
+            Some((known, record)) if known == block => Some(record),
+            _ => {
+                let record = cad.block_records.get(block)?.handle();
+                last.set(Some((block, record)));
+                Some(record)
+            }
+        };
         let placement = |h: Handle| -> Option<Placement> {
-            let EntityType::Insert(insert) = cad.get_entity(h)? else {
-                return None;
-            };
+            let (block, copies) = self.placed_block(h)?;
             Some(Placement {
-                draws: cad.block_records.get(&insert.block_name)?.handle(),
+                draws: record_of(block)?,
                 counts_for: definitions.of(h),
-                copies: u64::from(insert.row_count.max(1)) * u64::from(insert.column_count.max(1)),
+                copies,
             })
         };
         // What each block holds, and how many references hold it.
