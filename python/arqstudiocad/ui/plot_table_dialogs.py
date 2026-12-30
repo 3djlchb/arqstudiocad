@@ -32,8 +32,9 @@ from arqstudiocad.ui.plot_table_list import width_text
 INCH = 25.4
 
 
-class _Asked(QDialog):
-    """A window of this look with OK, as called, and Cancel."""
+class Asked(QDialog):
+    """A window of this look with OK, as called, and Cancel, which
+    :meth:`finish` puts under what it asks."""
 
     def __init__(self, title: str, accept: str, parent: QWidget | None) -> None:
         super().__init__(parent)
@@ -48,7 +49,7 @@ class _Asked(QDialog):
         self.cancel.setAutoDefault(False)
         self.cancel.clicked.connect(self.reject)
 
-    def _finish(self) -> None:
+    def finish(self) -> None:
         row = QHBoxLayout()
         row.addStretch(1)
         row.addWidget(self.ok)
@@ -56,7 +57,7 @@ class _Asked(QDialog):
         self.body.addLayout(row)
 
 
-class _Named(_Asked):
+class _Named(Asked):
     """One that asks what a table is called; ``now`` is that already."""
 
     def __init__(
@@ -114,7 +115,7 @@ class NameDialog(_Named):
     ) -> None:
         super().__init__(title, accept, tables, suggested, now, note, parent)
         self.setObjectName("plot_table_name")
-        self._finish()
+        self.finish()
 
 
 class NewTableDialog(_Named):
@@ -179,7 +180,7 @@ class NewTableDialog(_Named):
         self.body.addWidget(self.edits)
         self.starts["copy" if copied else "office"].setChecked(True)
         self._start()
-        self._finish()
+        self.finish()
 
     def _start(self) -> None:
         self.copied.setEnabled(self.starts["copy"].isChecked())
@@ -212,7 +213,7 @@ class _Width(QWidget):
         painter.end()
 
 
-class WidthsDialog(_Asked):
+class WidthsDialog(Asked):
     """The widths a table offers, in hundredths of a millimeter; those of
     ``used``, which some color has, stay."""
 
@@ -253,7 +254,7 @@ class WidthsDialog(_Asked):
         self.unit.currentIndexChanged.connect(lambda _at: self._check())
         self._fill()
         self._check()
-        self._finish()
+        self.finish()
 
     @property
     def _width(self) -> int | None:
@@ -326,4 +327,4 @@ def run(dialog: QDialog, then: Callable[[], object]) -> None:
         then()
 
 
-__all__ = ["NameDialog", "NewTableDialog", "WidthsDialog", "run"]
+__all__ = ["Asked", "NameDialog", "NewTableDialog", "WidthsDialog", "run"]

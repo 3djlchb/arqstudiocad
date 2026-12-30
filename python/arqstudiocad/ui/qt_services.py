@@ -59,7 +59,7 @@ BLOCK_OBJECTS_SETTING = "block_definition/objects"
 #: The user's templates of tables made from the blocks (ADR 0069 D9).
 BLOCK_TEMPLATES_SETTING = "tables/block_templates"
 #: What the Plot window remembers (ADR 0074 D1), each under ``plot/``.
-PLOT_CHOICES = ("layers", "opens", "keeps")
+PLOT_CHOICES = ("layers", "opens", "keeps", "apart")
 #: Whether the pages are shown for each new layout, in the settings.
 FOR_NEW = "layouts/page_setup_for_new"
 

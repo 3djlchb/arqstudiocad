@@ -24,6 +24,7 @@ from arqstudiocad.commands.plot_styles import outcome_text
 from arqstudiocad.core import CadDocument, CadLayout, CadPlottedSheet
 from arqstudiocad.i18n import tr
 from arqstudiocad.layout_making import GivenPaper, paper_name
+from arqstudiocad.plot_sheets import box_of
 from arqstudiocad.plot_styles import PlotStyleLibrary
 from arqstudiocad.plotting import PlotSettings, scale_text
 from arqstudiocad.ui.dialog_look import Check, Choice, Fieldset, NumberField, align, small
@@ -113,9 +114,25 @@ class PlotFields(QWidget):
         right.addStretch(1)
         self.refresh()
 
+    def show_sheet(self, sheet: CadLayout, usual: GivenPaper, settings: PlotSettings) -> None:
+        """Another ``sheet``, plotted like ``settings``; in silence."""
+        self._leave()
+        self.own = sheet.paper_size or usual[0]
+        self.place(sheet)
+        self._extents = None
+        self.settings, self._scale = settings, settings.scale or 1.0
+        self.refresh()
+
+    def take(self, settings: PlotSettings) -> None:
+        """Changes all of them, and says so."""
+        self._leave()
+        self.settings = settings
+        self.refresh()
+        self.changed.emit()
+
     def place(self, sheet: CadLayout) -> None:
         """Where the paper of ``sheet`` is on it, and its unit."""
-        self._sheet_box = _box_of(sheet, self.own)
+        self._sheet_box = box_of(sheet, self.own)
         self._unit = sheet.unit
 
     def fit_widths(self, window: QWidget, *more: QWidget) -> None:
@@ -284,7 +301,7 @@ class PlotFields(QWidget):
 
     def _give_paper(self, size: tuple[float, float]) -> None:
         same = all(abs(a - b) <= SAME for a, b in zip(size, self.own, strict=True))
-        self.change(paper=None if same else size)
+        self.change(paper=None if same else size, margins=None)
 
     def _choose_paper(self, index: int) -> None:
         name = self.paper.itemData(index)
@@ -515,11 +532,3 @@ def show_number(field: NumberField, value: float | None) -> None:
 
 def _lies(size: tuple[float, float]) -> bool:
     return size[0] > size[1]
-
-
-def _box_of(sheet: CadLayout, own: tuple[float, float]) -> Box:
-    """The paper on the sheet, in its units."""
-    paper = sheet.paper
-    if paper is None:
-        return 0.0, 0.0, own[0] / sheet.unit, own[1] / sheet.unit
-    return (*paper.min, *paper.max)

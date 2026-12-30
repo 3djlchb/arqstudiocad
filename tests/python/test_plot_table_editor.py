@@ -306,7 +306,7 @@ def accepts(monkeypatch: pytest.MonkeyPatch, does: Callable[[Any], object]) -> N
         does(dialog)
         return int(QDialog.DialogCode.Accepted)
 
-    for each in (plot_table_dialogs._Asked,):
+    for each in (plot_table_dialogs.Asked,):
         monkeypatch.setattr(each, "exec", answer)
 
 
@@ -564,7 +564,7 @@ def test_a_table_is_made_from_the_list(
     assert dialog.desk.editor is not None and dialog.desk.editor.name == "Mine.ctb"
     dialog.reject()
     assert dialog.isVisible() and dialog.fields.table.currentText() == "Mine.ctb"
-    monkeypatch.setattr(plot_table_dialogs._Asked, "exec", lambda _asked: 0)
+    monkeypatch.setattr(plot_table_dialogs.Asked, "exec", lambda _asked: 0)
     choose(dialog.fields.table, NEW)
     assert dialog.fields.table.currentText() == "Mine.ctb", "cancelled"
 

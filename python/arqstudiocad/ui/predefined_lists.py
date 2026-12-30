@@ -307,6 +307,7 @@ def predefined_lists() -> tuple[ListGroup, ...]:
         ),
         of(
             tr("Plot PDF"),
+            one("plot.setup", tr("Page setup"), DRAWING, _plot_setups),
             one("plot.paper", tr("Paper"), FIXED, _plot_papers),
             one("plot.table", tr("Plot style table"), COMPUTER, _plot_tables),
             one("plot.area", tr("Plot area"), FIXED, _plot_areas),
@@ -526,6 +527,10 @@ _list_names = _from(
 
 def _layouts(document: CadDocument) -> list[Row]:
     return _plain([each.name for each in document.layouts])
+
+
+def _plot_setups(document: CadDocument) -> list[Row]:
+    return _plain([tr("<None>"), *(each.name for each in document.page_setups)])
 
 
 def _page_setups(document: CadDocument) -> list[Row]:

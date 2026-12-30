@@ -376,6 +376,9 @@
   "PTYPE": [
     "TIPOPUNTO"
   ],
+  "PUBLISH": [
+    "PUBLICAR"
+  ],
   "PURGE": [
     "LIMPIA"
   ],

@@ -22,7 +22,8 @@ from PySide6.QtWidgets import (
 
 from arqstudiocad.core import CadDocument, CadLayout, CadPlotStyles, CadPlottedSheet
 from arqstudiocad.i18n import tr
-from arqstudiocad.layout_making import page_text
+from arqstudiocad.layout_making import DEFAULT_PAPER, page_text, paper_name
+from arqstudiocad.page_setups import find_setup
 from arqstudiocad.plot_asking import (
     PlotAnswer,
     PlotChoices,
@@ -31,11 +32,23 @@ from arqstudiocad.plot_asking import (
     notice,
     size_text,
 )
-from arqstudiocad.plotting import preview, typed_path
+from arqstudiocad.plot_sheets import as_setup, files_of, sheet_text
+from arqstudiocad.plot_styles import sheet_of
+from arqstudiocad.plotting import (
+    PlotSettings,
+    alike,
+    page_settings,
+    preview,
+    suggested_path,
+    typed_path,
+)
 from arqstudiocad.ui.dialog_look import Check, Fieldset, dialog_sheet, small
 from arqstudiocad.ui.plot_fields import BUTTON, MONOCHROME, PlotFields
+from arqstudiocad.ui.plot_setup_group import SetupGroup, SetupNameDialog
+from arqstudiocad.ui.plot_sheet_list import WIDTH, SheetList
 from arqstudiocad.ui.plot_side import AROUND, PlotSide, line_across
 from arqstudiocad.ui.plot_table_desk import TableDesk
+from arqstudiocad.ui.plot_table_dialogs import run
 
 #: The window as it opens, in pixels.
 SIZE = (1240, 636)
@@ -59,14 +72,37 @@ class PlotDialog(QDialog):
         self.setStyleSheet(dialog_sheet(self.palette(), self.fontMetrics().height()))
         self._document, self._sheet, self._tools = document, sheet, tools
         self._path = draft.path
+        #: Whether that is what we call it, and not what the user did.
+        self._suggests = draft.path in (
+            suggested_path(document, sheet),
+            suggested_path(document, None),
+        )
         self._problem = draft.problem
         self._placed: CadPlottedSheet | None = None
         self.answer: PlotAnswer | None = None
         choices = draft.choices or PlotChoices()
         look = tools.styles.look
-        usual = look.given or (sheet.paper_size or (297.0, 210.0), sheet.margins)
-        self.fields = PlotFields(sheet, usual, tools.styles.tables, draft.settings, self)
-        self.fields.columns[0].insertWidget(0, self._pdf_group(choices))
+        self._usual = look.given or DEFAULT_PAPER
+        #: How other sheets are plotted, as they were left.
+        self._others = dict(draft.others)
+        #: The page setup each sheet was given here, or has, and what it says.
+        self._given: dict[int, tuple[str, PlotSettings]] = {}
+        self.fields = PlotFields(sheet, self._usual, tools.styles.tables, draft.settings, self)
+        self.setups = SetupGroup(document, self)
+        self.setups.chosen.connect(self._use_setup)
+        self.setups.add_wanted.connect(self._add_setup)
+        self.fields.columns[0].insertWidget(0, self.setups)
+        self.fields.columns[0].insertWidget(1, self._pdf_group(choices))
+        self.sheets = SheetList(
+            document,
+            (sheet.id,) if draft.sheets is None else draft.sheets,
+            sheet.id,
+            choices.apart,
+            self._said_of,
+            self,
+        )
+        self.sheets.seen_changed.connect(self.see)
+        self.sheets.changed.connect(self._sheets_changed)
         self.keeps = Check(tr("Keep the changes when plotting"), self)
         self.keeps.setChecked(choices.keeps)
         self.fields.options.line(self.keeps)
@@ -94,7 +130,7 @@ class PlotDialog(QDialog):
             self.fields,
             self._body,
             self.settings_side,
-            (self.apply, self.larger, self.make, self.cancel),
+            (self.several, self.sheets, self.apply, self.larger, self.make, self.cancel),
             tools.styles,
             choose_tables,
             self._follow,
@@ -103,10 +139,13 @@ class PlotDialog(QDialog):
         self.fields.pick_wanted.connect(self._pick)
         self.fields.everywhere_wanted.connect(self._use_everywhere)
         self.view.placed.connect(self._came_out)
-        self._table: tuple[str, bool, CadPlotStyles | None] | None = None
+        self._table: tuple[int, str, bool, CadPlotStyles | None] | None = None
         self._follow()
         self.fields.say(self.fields.table_note())
         self.enlarge(draft.enlarged)
+        self.unfold(draft.sheets is not None)
+        if self.unfolded:
+            self._widen(WIDTH)
         self.make.setFocus()
 
     # Making it
@@ -152,6 +191,7 @@ class PlotDialog(QDialog):
         inside.addWidget(self.fields)
         body.addWidget(self.settings_side)
         body.addWidget(self.side, 1)
+        body.addWidget(self.sheets)
         rows.addLayout(body, 1)
         rows.addWidget(line_across(self))
         rows.addLayout(self._footer())
@@ -161,6 +201,11 @@ class PlotDialog(QDialog):
         row = QHBoxLayout()
         row.setContentsMargins(AROUND, 11, AROUND, 11)
         row.setSpacing(8)
+        self.several = QPushButton(tr("Several sheets…"), self)
+        self.several.setCheckable(True)
+        self.several.setAutoDefault(False)
+        self.several.clicked.connect(self._fold)
+        row.addWidget(self.several)
         #: What was done while the window is open.
         self.said = QLabel(self)
         self.said.setWordWrap(True)
@@ -189,11 +234,22 @@ class PlotDialog(QDialog):
     def draft(self) -> PlotDraft:
         """What is chosen now."""
         choices = PlotChoices(
-            self.layers.isChecked(), self.opens.isChecked(), self.keeps.isChecked()
+            self.layers.isChecked(),
+            self.opens.isChecked(),
+            self.keeps.isChecked(),
+            self.sheets.apart.isChecked(),
         )
         path = typed_path(self.file.text(), self._path) if self.file.text().strip() else self._path
         settings = replace(self.fields.settings, layers=choices.layers)
-        return PlotDraft(settings, path, choices, self.enlarged)
+        return PlotDraft(
+            settings,
+            path,
+            choices,
+            self.enlarged,
+            layout=self._sheet.id,
+            others=self._others,
+            sheets=self.sheets.ticked if self.unfolded else None,
+        )
 
     @property
     def enlarged(self) -> bool:
@@ -204,6 +260,124 @@ class PlotDialog(QDialog):
         self.settings_side.setHidden(on)
         self.larger.setText(tr("Back to the settings") if on else tr("Enlarge the view"))
 
+    # Several sheets
+
+    @property
+    def unfolded(self) -> bool:
+        """Whether the list of sheets is shown."""
+        return not self.sheets.isHidden()
+
+    def unfold(self, on: bool) -> None:
+        self.sheets.setHidden(not on)
+        self.several.setChecked(on)
+        self._count()
+
+    def _fold(self, on: bool) -> None:
+        """The list is shown, the window that much wider if it can be."""
+        self.unfold(on)
+        self._name_file()
+        self._widen(WIDTH if on else -WIDTH)
+
+    def _widen(self, by: int) -> None:
+        """As much wider as the screen lets it be, so that the view is not
+        the one that makes room."""
+        if self.isMaximized():
+            return
+        room = max(0, self.screen().availableSize().width() - self.width())
+        self.resize(self.width() + min(by, room), self.height())
+
+    def _sheets_changed(self) -> None:
+        """Others are to be plotted, or in other files."""
+        self._problem = ""
+        self._count()
+        self._name_file()
+        self._say()
+
+    def _count(self) -> None:
+        """Says on its button how many files it makes."""
+        plotted = self._plotted()
+        self.make.setEnabled(bool(plotted))
+        self.make.setText(
+            tr("Make {count} PDFs", count=len(plotted))
+            if len(plotted) > 1 and self.unfolded and self.sheets.apart.isChecked()
+            else tr("Make PDF")
+        )
+
+    def _name_file(self) -> None:
+        """The file is called after what is plotted, unless the user called it
+        something."""
+        plotted = self._plotted()
+        if self.file.text() == str(self._path) and self._suggests:
+            alone = plotted[0] if len(plotted) == 1 else None
+            self._path = suggested_path(self._document, alone)
+            self.file.setText(str(self._path))
+            self.file.setCursorPosition(0)
+            self.file.setToolTip(str(self._path))
+
+    def _plotted(self) -> list[CadLayout]:
+        """The sheets to plot."""
+        if not self.unfolded:
+            return [self._sheet]
+        ticked = self.sheets.ticked
+        return [each for each in self._document.layouts if each.id in ticked]
+
+    def _said_of(self, layout: int) -> tuple[str, bool]:
+        """How the sheet of ``layout`` is plotted, and whether its table is
+        missing."""
+        sheet = next(each for each in self._document.layouts if each.id == layout)
+        how = self._others.get(layout) or page_settings(sheet)
+        if layout == self._sheet.id:
+            how = self.fields.settings
+        tables = self._tools.styles.tables
+        missing = how.styled and tables.state(how.plot_styles) == "missing"
+        return sheet_text(how, sheet.paper_size or self._usual[0], tables), missing
+
+    def see(self, layout: int) -> None:
+        """Shows another sheet: what is chosen now is for that one."""
+        sheet = sheet_of(self._document, layout)
+        if sheet is None or layout == self._sheet.id:
+            return
+        self._others[self._sheet.id] = self.fields.settings
+        self._sheet, self._placed = sheet, None
+        self.setWindowTitle(tr("Plot - {name}", name=sheet.name))
+        self.desk.sheet_is(layout)
+        how = self._others.pop(layout, None) or page_settings(sheet)
+        self.fields.show_sheet(sheet, self._usual, how)
+        self._changed()
+
+    # The page setups
+
+    def _setup(self) -> str:
+        """The page setup whose settings are those chosen; empty: none."""
+        sheet = self._sheet
+        if sheet.page_setup:
+            self._given.setdefault(sheet.id, (sheet.page_setup, page_settings(sheet)))
+        name, how = self._given.get(sheet.id, ("", None))
+        return name if how is not None and alike(how, self.fields.settings) else ""
+
+    def _use_setup(self, name: str) -> None:
+        setup = find_setup(self._document, name) if name else None
+        if setup is None:
+            self._given[self._sheet.id] = "", self.fields.settings
+            self.setups.follow("")
+            return
+        how = as_setup(setup, self._sheet, self._usual, self.fields.settings)
+        self._given[self._sheet.id] = setup.name, how
+        self.fields.take(how)
+
+    def _add_setup(self) -> None:
+        paper = paper_name(self.fields.page) or tr("another paper")
+        asked = SetupNameDialog(self._document, tr("Plot on {paper}", paper=paper), self)
+
+        def keep() -> None:
+            how = self.fields.settings
+            said = self._tools.add_setup(self._sheet.id, asked.name, how)
+            self._given[self._sheet.id] = asked.name, how
+            self.setups.follow(self._setup())
+            self.said.setText(said)
+
+        run(asked, keep)
+
     def _changed(self) -> None:
         self._problem = ""
         self.said.clear()
@@ -212,11 +386,13 @@ class PlotDialog(QDialog):
 
     def _follow(self) -> None:
         """Has the view show what is chosen."""
+        self.setups.follow(self._setup())
+        self.sheets.refresh()
         how, edited = self.fields.settings, self.desk.edited
         found = edited
         if edited is None and how.styled:
             found = self._tools.styles.tables.find(how.plot_styles)
-        table = (how.plot_styles.casefold(), how.styled, found)
+        table = (self._sheet.id, how.plot_styles.casefold(), how.styled, found)
         if table != self._table:
             self._table = table
             document, layout, look = self._document, self._sheet.id, self._tools.styles.look
@@ -263,10 +439,14 @@ class PlotDialog(QDialog):
     def _use_everywhere(self) -> None:
         everywhere = self._tools.styles.use_everywhere
         if everywhere is not None:
-            self.fields.say(everywhere(self.fields.settings.plot_styles))
+            name = self.fields.settings.plot_styles
+            for layout, how in self._others.items():
+                self._others[layout] = replace(how, plot_styles=name)
+            self.fields.say(everywhere(name))
+            self.sheets.refresh()
 
     def _apply(self) -> None:
-        self.said.setText(self._tools.keep(self.fields.settings))
+        self.said.setText(self._tools.keep(self._sheet.id, self.fields.settings))
 
     def _pick(self) -> None:
         self.answer = "pick", self.draft
@@ -274,12 +454,17 @@ class PlotDialog(QDialog):
 
     def _make(self) -> None:
         draft = self.draft
-        if draft.path.exists():
-            answer = QMessageBox.question(
-                self,
-                tr("Make PDF"),
-                tr("{name} already exists. Replace it?", name=draft.path.name),
+        names = [each.name for each in self._plotted()]
+        there = [
+            p for p in files_of(draft.path, names, self.sheets.apart.isChecked()) if p.exists()
+        ]
+        if there:
+            question = (
+                tr("{name} already exists. Replace it?", name=there[0].name)
+                if len(there) == 1
+                else tr("Files that exist already: {count}. Replace them?", count=len(there))
             )
+            answer = QMessageBox.question(self, tr("Make PDF"), question)
             if answer != QMessageBox.StandardButton.Yes:
                 return
         self.answer = "make", draft
