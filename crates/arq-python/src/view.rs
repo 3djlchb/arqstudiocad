@@ -34,7 +34,7 @@ type PixelBox = (u32, u32, u32, u32);
 type SpatialSnap = (&'static str, (f64, f64, f64), (f64, f64));
 
 type ProjectedAxes = ((f64, f64), [(f64, f64); 3]);
-type PyComplexGlyph = (
+pub(crate) type PyComplexGlyph = (
     String,
     usize,
     f64,
@@ -545,11 +545,41 @@ fn show_kept_sheet(
     false
 }
 
+/// What complex linetypes draw, as the application gives it.
+pub(crate) fn complex_glyphs(glyphs: Vec<PyComplexGlyph>) -> PyResult<Vec<ComplexGlyph>> {
+    glyphs
+        .into_iter()
+        .map(
+            |(linetype, segment_index, scale, rotation, mode, x, y, paths)| {
+                let rotation_mode = match mode.as_str() {
+                    "relative" => GlyphRotationMode::Relative,
+                    "absolute" => GlyphRotationMode::Absolute,
+                    "upright" => GlyphRotationMode::Upright,
+                    _ => {
+                        return Err(PyValueError::new_err(
+                            "linetype glyph rotation mode is invalid",
+                        ));
+                    }
+                };
+                Ok(ComplexGlyph {
+                    linetype,
+                    segment_index,
+                    scale,
+                    rotation,
+                    rotation_mode,
+                    offset: [x, y],
+                    paths,
+                })
+            },
+        )
+        .collect()
+}
+
 /// The paper given to the layouts without one: `(width, height)` and its
 /// margins, left, bottom, right and top, all in millimetres.
-type GivenPaper = ((f64, f64), (f64, f64, f64, f64));
+pub(crate) type GivenPaper = ((f64, f64), (f64, f64, f64, f64));
 
-fn given_page(paper: Option<GivenPaper>) -> arq_core::Page {
+pub(crate) fn given_page(paper: Option<GivenPaper>) -> arq_core::Page {
     arq_core::Page {
         size: paper.map(|(size, _)| size),
         margins: paper.map_or([0.0; 4], |(_, m)| [m.0, m.1, m.2, m.3]),
@@ -560,6 +590,8 @@ fn given_page(paper: Option<GivenPaper>) -> arq_core::Page {
         printer: String::new(),
         plot_styles: String::new(),
         plot_styles_shown: false,
+        options: arq_core::PlotOptions::default(),
+        placing: arq_core::PlotPlacing::default(),
     }
 }
 
@@ -850,32 +882,7 @@ impl CadView {
     /// Supplies vector strokes for SHX shape elements in loaded linetypes.
     /// The application resolves files; the renderer receives copied geometry.
     fn set_linetype_glyphs(&self, glyphs: Vec<PyComplexGlyph>) -> PyResult<bool> {
-        let glyphs = glyphs
-            .into_iter()
-            .map(
-                |(linetype, segment_index, scale, rotation, mode, x, y, paths)| {
-                    let rotation_mode = match mode.as_str() {
-                        "relative" => GlyphRotationMode::Relative,
-                        "absolute" => GlyphRotationMode::Absolute,
-                        "upright" => GlyphRotationMode::Upright,
-                        _ => {
-                            return Err(PyValueError::new_err(
-                                "linetype glyph rotation mode is invalid",
-                            ));
-                        }
-                    };
-                    Ok(ComplexGlyph {
-                        linetype,
-                        segment_index,
-                        scale,
-                        rotation,
-                        rotation_mode,
-                        offset: [x, y],
-                        paths,
-                    })
-                },
-            )
-            .collect::<PyResult<Vec<_>>>()?;
+        let glyphs = complex_glyphs(glyphs)?;
         Ok(match &mut self.state().drawn {
             Drawn::Model(scene) => scene.set_complex_glyphs(glyphs),
             Drawn::Sheet(sheet) => sheet.scene.set_complex_glyphs(&glyphs),

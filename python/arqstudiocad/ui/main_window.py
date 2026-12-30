@@ -188,6 +188,7 @@ from arqstudiocad.ui.history_panel import HistoryPanel
 from arqstudiocad.ui.interface_font import GENERAL, InterfaceFont, dress, section
 from arqstudiocad.ui.layers_panel import LayersPanel
 from arqstudiocad.ui.layout_paper import given_paper
+from arqstudiocad.ui.linetype_render import linetype_shape_glyphs
 from arqstudiocad.ui.list_settings import (
     save_settings,
     saved_settings,
@@ -885,6 +886,8 @@ class MainWindow(QMainWindow):
         self.runner.context.drawing_shown = lambda: not self.full_window.active
         self.runner.context.on_sheet = self._on_sheet
         self.runner.context.layout_paper = lambda: given_paper(self._options.layout_paper)
+        self.runner.context.lineweight_default = lambda: self._options.lineweight_default
+        self.runner.context.linetype_glyphs = linetype_shape_glyphs
         self.runner.context.plot_styles = PlotStyleLibrary(plot_styles_folder)
         self.properties_panel.plot_styles = self.runner.context.plot_styles
         self._coordinates = QLabel()
@@ -1016,6 +1019,10 @@ class MainWindow(QMainWindow):
             self._file_menu.addAction(self.command_actions[name])
             if name == "OPEN":
                 self._file_menu.addMenu(self.recent_menu)
+        self._file_menu.addSeparator()
+        for name in ("PLOT", "PREVIEW"):
+            self._file_menu.addAction(self.command_actions[name])
+        self._file_menu.addSeparator()
         self._start_page_action = self._file_menu.addAction("")
         self._start_page_action.triggered.connect(lambda: self.command_actions.run("STARTPAGE"))
         self._file_menu.addSeparator()
@@ -2153,7 +2160,8 @@ class MainWindow(QMainWindow):
             )
             delete.setEnabled(len(document.layouts) > 1)
             menu.addSeparator()
-            add("page", tr("Page Setup…"), lambda: self._set_page(document, chosen))
+            add("page", tr("Page Setup…"), lambda: self._run_on(document, chosen, "PAGESETUP"))
+            add("plot", tr("Plot…"), lambda: self._run_on(document, chosen, "PLOT"))
             menu.addSeparator()
         previous = add(
             "previous", tr("Previous Tab"), lambda: self._show_layout(document, space.previous)
@@ -2165,11 +2173,11 @@ class MainWindow(QMainWindow):
         size = menu.sizeHint()
         popup(menu, QPoint(at.x(), at.y() - size.height()))
 
-    def _set_page(self, document: CadDocument, layout: int) -> None:
-        """The page of ``layout``, brought to the front first."""
+    def _run_on(self, document: CadDocument, layout: int, command: str) -> None:
+        """``command`` for ``layout``, brought to the front first."""
         self._show_layout(document, layout)
         if document.front_layout == layout:
-            self.runner.execute("PAGESETUP")
+            self.runner.execute(command)
 
     def _enter_viewport(self, document: CadDocument, viewport: int | None) -> None:
         """A double click on a sheet enters ``viewport``, or leaves the one
@@ -2388,6 +2396,7 @@ class MainWindow(QMainWindow):
             own.addAction(self.command_actions["MVIEW"])
             own.addSeparator()
             own.addAction(self.command_actions["PAGESETUP"])
+            own.addAction(self.command_actions["PLOT"])
             action = own.addAction(tr("Zoom to the Sheet"))
             action.setObjectName("zoom_sheet")
             action.triggered.connect(lambda _on=False: viewport.zoom_extents())

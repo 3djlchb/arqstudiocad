@@ -11,7 +11,8 @@ use std::path::Path;
 
 use arq_document::{
     Brought, Change, ChangeSet, Document, EntityId, GridSnap, LayerId, LayoutId, NewViewport,
-    PageSetup, ScaleRow, Space, TiledViewport, ViewportChange, ViewportLayout,
+    PageSetup, PlotOptions, PlotPlacing, ScaleRow, Space, TiledViewport, ViewportChange,
+    ViewportLayout,
 };
 
 use crate::error::{CadError, CadResult};
@@ -473,6 +474,21 @@ impl CadDocument {
     pub fn set_plot_styles(&mut self, layouts: &[LayoutId], name: &str) -> CadResult<ChangeSet> {
         let ((), summary) =
             self.transact("PAGESETUP", |doc| Ok(doc.set_plot_styles(layouts, name)?))?;
+        Ok(summary)
+    }
+
+    /// Keeps in the page of the layout `id` how it is plotted
+    /// (`Document::set_plot_setup`), one undo step.
+    pub fn set_plot_setup(
+        &mut self,
+        id: LayoutId,
+        plot_styles: &str,
+        options: PlotOptions,
+        placing: Option<&PlotPlacing>,
+    ) -> CadResult<ChangeSet> {
+        let ((), summary) = self.transact("PAGESETUP", |doc| {
+            Ok(doc.set_plot_setup(id, plot_styles, options, placing)?)
+        })?;
         Ok(summary)
     }
 

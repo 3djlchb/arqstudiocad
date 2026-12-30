@@ -101,6 +101,7 @@ impl Plotted {
                         scale: style.scale / global,
                         lineweight: width,
                         transparency: style.transparency,
+                        layer: style.layer.clone(),
                     });
                     parts.push((width, line.clone()));
                     line

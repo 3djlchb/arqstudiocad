@@ -16,6 +16,9 @@ from arqstudiocad.ui.property_grid import Property
 from arqstudiocad.ui.viewport import Viewport
 from arqstudiocad.ui.viewport_properties import sheet_section
 
+#: What the Layout tab has to plot.
+GROUP = ("PLOT", "PREVIEW", "ASPLOTTED", "STYLESMANAGER")
+
 
 def with_red_line(qtbot: QtBot) -> tuple[MainWindow, CadDocument, int, Viewport]:
     """A window on a layout with a red line drawn on it."""
@@ -82,7 +85,7 @@ def test_the_button_is_in_the_layout_tab(qtbot: QtBot) -> None:
     assert ribbon is not None and ribbon.ribbon is not None
     group = next(g for g in ribbon.ribbon.groups if g.group.name == "layout_plotting")
     actions = [button.defaultAction() for button in group.buttons]
-    assert actions == [window.command_actions[n] for n in ("ASPLOTTED", "STYLESMANAGER")]
+    assert actions == [window.command_actions[n] for n in GROUP]
     assert all(not action.icon().isNull() for action in actions)
 
 

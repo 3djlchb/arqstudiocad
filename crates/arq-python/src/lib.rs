@@ -37,7 +37,9 @@ mod hatching;
 mod info;
 mod layouts;
 mod object_scales;
+mod plot_preview;
 mod plot_styles;
+mod plotting;
 mod scales;
 mod table_styles;
 mod text_styles;
@@ -108,6 +110,8 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     info::register(m)?;
     layouts::register(m)?;
     plot_styles::register(m)?;
+    plotting::register(m)?;
+    plot_preview::register(m)?;
     scales::register(m)?;
     annotation::register(m)?;
     object_scales::register(m)?;

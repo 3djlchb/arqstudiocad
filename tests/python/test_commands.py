@@ -68,6 +68,7 @@ from arqstudiocad.hatch_settings import Filling
 from arqstudiocad.layout_making import ChosenLayouts, DrawLayout, GivenPaper
 from arqstudiocad.object_scales import ObjectScalesEdit
 from arqstudiocad.pattern_drafts import PatternDraft
+from arqstudiocad.plot_asking import PlotAnswer, PlotDraft, PlotTools
 from arqstudiocad.scale_lists import ScaleListEdit
 from arqstudiocad.session import Session
 from arqstudiocad.tables import TableDialogState
@@ -191,6 +192,7 @@ class FakeUi:
         lambda _source, _draw: None
     )
     page_answer: Callable[[Callable[[GivenPaper], None]], bool] = lambda _show: False
+    plot_answer: Callable[[PlotDraft, PlotTools], PlotAnswer | None] = lambda _draft, _tools: None
     asked: list[str] = field(default_factory=list)
 
     def choose_open_path(self) -> Path | None:
@@ -344,6 +346,16 @@ class FakeUi:
     ) -> bool:
         self.asked.append(f"page of {layout.name}")
         return self.page_answer(show)
+
+    def plot(
+        self, document: CadDocument, sheet: CadLayout, draft: PlotDraft, tools: PlotTools
+    ) -> PlotAnswer | None:
+        self.asked.append(f"plot {sheet.name}")
+        return self.plot_answer(draft, tools)
+
+    def open_file(self, path: Path) -> bool:
+        self.asked.append(f"open {path.name}")
+        return True
 
     def ask_scale_unit(self, document: CadDocument) -> int | Literal["units"] | None:
         self.asked.append("scale unit")

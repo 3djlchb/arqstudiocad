@@ -77,6 +77,8 @@ if TYPE_CHECKING:
     from arqstudiocad.hatch_patterns import HatchPattern
     from arqstudiocad.hatch_settings import Filling
     from arqstudiocad.pattern_drafts import PatternDraft
+    from arqstudiocad.plot_asking import PlotAnswer, PlotDraft, PlotTools
+    from arqstudiocad.plotting import Glyphs
 
 log = logging.getLogger(__name__)
 
@@ -642,6 +644,19 @@ class UiServices(Protocol):
         it was accepted."""
         ...
 
+    def plot(
+        self, document: CadDocument, sheet: CadLayout, draft: "PlotDraft", tools: "PlotTools"
+    ) -> "PlotAnswer | None":
+        """The Plot window over ``sheet``, filled from ``draft`` (PLOT, ADR 0074
+        D1): what it closed for; None if it was cancelled. ``tools`` is what
+        it may do in the drawing meanwhile."""
+        ...
+
+    def open_file(self, path: Path) -> bool:
+        """Opens ``path`` with the computer's program for it; whether there
+        is one."""
+        ...
+
     def ask_scale_unit(self, document: CadDocument) -> int | Literal["units"] | None:
         """What a unit of the model is, for its scales, hatches and new
         layouts (ADR 0073 D10), as INSUNITS numbers it; ``"units"`` to correct the
@@ -805,6 +820,10 @@ class CommandContext:
     layout_paper: Callable[[], GivenPaper] = lambda: DEFAULT_PAPER
     #: The plot style tables there are: ours and the user's (ADR 0074 D2).
     plot_styles: PlotStyleLibrary = field(default_factory=PlotStyleLibrary)
+    #: How wide the default lineweight is, in millimeters: the user's.
+    lineweight_default: Callable[[], float] = lambda: 0.25
+    #: What the complex linetypes of a drawing draw, to plot it.
+    linetype_glyphs: "Callable[[CadDocument], Glyphs]" = lambda document: []
 
     def message(self, text: str) -> None:
         """A line for the command window's history."""
