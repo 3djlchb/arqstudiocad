@@ -198,7 +198,12 @@ impl Document {
         let others = looks.iter().enumerate().filter(|(at, _)| *at != own);
         others
             .filter_map(|(_, look)| {
-                let there = self.looking(e, &looks[own], look);
+                let mut there = self.looking(e, &looks[own], look);
+                if let EntityType::Insert(insert) = &mut there
+                    && let Some(texts) = self.attributes_seen(insert, e, look)
+                {
+                    insert.attributes = texts;
+                }
                 self.block_extent(&there)
                     .or_else(|| crate::translate::bounds_of(&there))
             })

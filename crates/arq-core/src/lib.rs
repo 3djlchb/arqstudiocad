@@ -92,7 +92,7 @@ pub use arq_document::{
 };
 pub use arq_document::{
     AnnotationSight, CurrentScale, HeldScale, ObjectScales, PlacesReset, ScalesChanged,
-    ViewportAnnotations,
+    ScalesThrough, ViewportAnnotations, view_axes,
 };
 pub use arq_document::{
     AreaFinder, AreaLoop, AreaSearch, FoundArea, HatchFill, HatchLook, HatchParts, LoopKind,

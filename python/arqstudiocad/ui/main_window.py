@@ -108,6 +108,7 @@ from arqstudiocad.dynamic_input import DynamicInput
 from arqstudiocad.events import (
     ActiveDocumentChanged,
     AnnotationsChanged,
+    AutoScaleChanged,
     CommandFinished,
     CommandMessage,
     CommandPrompt,
@@ -127,6 +128,7 @@ from arqstudiocad.events import (
     SelectionChanged,
     TransparencyDisplayChanged,
     ViewportsChanged,
+    ViewportsScaled,
     VisualStyleChanged,
     WorkStarted,
 )
@@ -298,6 +300,7 @@ if TYPE_CHECKING:
     from arqstudiocad.pattern_drafts import PatternDraft
     from arqstudiocad.pattern_library import PatternLibrary
     from arqstudiocad.ui.hatch_preview import HatchPreview
+    from arqstudiocad.ui.missing_scales_notice import MissingScalesOffer
     from arqstudiocad.ui.palettes_dialog import PaletteSettingsDialog
     from arqstudiocad.value_library import ValueLibrary
 
@@ -317,6 +320,8 @@ TRANSPARENCY_SETTING = "transparency_display"
 #: Whether the menu bar shows in the Ribbon layout (MENUBAR, ADR 0049 D5):
 #: the user's, kept with the application's settings, shown at first.
 MENU_BAR_SETTING = "menubar"
+#: Whether a scale chosen is given to all the annotations (ANNOAUTOSCALE).
+AUTO_SCALE_SETTING = "annotations/auto_scale"
 #: The user's command aliases, as JSON (ADR 0055 D4).
 ALIASES_SETTING = "aliases"
 #: Whether the view cube and the navigation bar show over model space
@@ -540,6 +545,8 @@ class MainWindow(QMainWindow):
             self.session.set_transparency_display(shown not in (False, "false"))
             menu_bar = settings.value(MENU_BAR_SETTING, True)
             self.session.set_menu_bar(menu_bar not in (False, "false"))
+            auto_scale = settings.value(AUTO_SCALE_SETTING, False)
+            self.session.auto_scale.set_on(auto_scale in (True, "true"))
             self.session.set_navigation_display(
                 **{
                     field: settings.value(key, True) not in (False, "false")
@@ -803,6 +810,8 @@ class MainWindow(QMainWindow):
         #: that hatch seen in the drawing.
         self.hatch_tools = HatchTools(self)
         self.hatch_preview: HatchPreview | None = None
+        #: The notice of the annotations a viewport leaves out, once needed.
+        self.missing_scales: MissingScalesOffer | None = None
         self.hatch_tools.answer = lambda text: self.runner.execute(text)
         self.hatch_tools.leave = self._focus_drawing
         self.hatch_tools.ask = self._ask_hatch_click
@@ -926,6 +935,7 @@ class MainWindow(QMainWindow):
         self.annotation_scale_button.ask_unit = self._ask_scale_unit
         self.statusBar().addPermanentWidget(self.annotation_scale_button)
         self.events.annotations_changed.connect(self._on_annotations_changed)
+        self.events.auto_scale_changed.connect(self._on_auto_scale_changed)
         self.viewport_switch = ViewportSwitch(self.viewport_tools)
         self.statusBar().addPermanentWidget(self.viewport_switch)
         # The active drawing's grid (F7, 02.18), first, as AutoCAD's.
@@ -947,6 +957,8 @@ class MainWindow(QMainWindow):
         # Changing the viewports modifies the drawing (as AutoCAD).
         self.events.viewports_changed.connect(self._update_tab_titles)
         self.events.viewports_changed.connect(self._update_title)
+        self.events.viewports_changed.connect(lambda _event: self._look_for_missing_scales())
+        self.events.viewports_scaled.connect(self._on_viewports_scaled)
         # Running snaps (F3) and ORTHO (F8): the window gets their shortcuts.
         self.drafting_bar = DraftingBar(self.session.drafting, self.events)
         self.statusBar().addPermanentWidget(self.drafting_bar)
@@ -2003,6 +2015,44 @@ class MainWindow(QMainWindow):
         self._show_view(current)
         self._show_ribbon_context()
 
+    def _missing_scales(self) -> "MissingScalesOffer":
+        """The notice of what a viewport leaves out (ADR 0073 D4), made when
+        some annotation first is."""
+        if self.missing_scales is None:
+            from arqstudiocad.ui.missing_scales_notice import MissingScalesOffer
+
+            self.missing_scales = MissingScalesOffer(
+                self.session, self.events, self._current_pane, self.viewport_tools.idle, self
+            )
+        return self.missing_scales
+
+    def _on_viewports_scaled(self, event: ViewportsScaled) -> None:
+        """Offered once what gave them the scale has ended."""
+
+        def offer() -> None:
+            document = self._document(event.document_id)
+            if document is not None:
+                self._missing_scales().offer(document, event.viewports)
+
+        QTimer.singleShot(0, self, offer)
+
+    def _look_for_missing_scales(self) -> None:
+        """A viewport entered may leave out annotations it left out before.
+        The notice looks by itself from its first time on."""
+        document = self.session.active
+        if (
+            self.missing_scales is None
+            and document is not None
+            and document.entered_viewport is not None
+            and document.annotations.exist
+        ):
+            self._missing_scales().follow()
+
+    def _on_auto_scale_changed(self, event: AutoScaleChanged) -> None:
+        """ANNOAUTOSCALE changed: kept for the next session."""
+        if self._settings is not None:
+            self._settings.setValue(AUTO_SCALE_SETTING, event.on)
+
     def _is_maximized(self) -> bool:
         """Whether a viewport of the layout in front takes the whole view."""
         pane = self._current_pane()
@@ -2382,6 +2432,7 @@ class MainWindow(QMainWindow):
         scales = tools.scale_menu(menu)
         scales.setTitle(tr("Scale: {scale}", scale=tools.scale))
         menu.addMenu(scales)
+        tools.add_missing_scales(menu)
         menu.addAction(tools.actions["viewport:lock"])
         menu.addAction(tools.actions["viewport:content"])
 

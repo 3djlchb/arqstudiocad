@@ -8,6 +8,7 @@ use pyo3::prelude::*;
 use crate::changes::CadChangeSet;
 use crate::documents::CadDocument;
 use crate::errors::IntoPy;
+use crate::missing_scales::CadScalesThrough;
 use crate::object_scales::{CadObjectScales, CadScalesChange};
 use crate::scale_places::{CadOtherPlaces, CadPlacesReset};
 use crate::values::PyVector;
@@ -131,6 +132,39 @@ impl CadAnnotations {
             scale: seen.scale,
             matches: seen.matches,
         })
+    }
+
+    /// What the viewport `id` of a layout shows of them, and which it leaves
+    /// out because they lack its scale (ADR 0073 D4). ``CadError`` when there
+    /// is no such viewport.
+    fn through(&self, id: u64) -> PyResult<CadScalesThrough> {
+        let read = |cad: &arq_core::CadDocument| cad.document().scales_through(id);
+        let seen = self.0.get().read(read)?;
+        seen.map(CadScalesThrough)
+            .map_err(arq_core::CadError::from)
+            .py()
+    }
+
+    /// The ids of the model's annotations, on layers that show and wherever
+    /// they are, that lack the scale the viewport `id` shows them at, or with
+    /// None the model's current one; and that scale, 50 for 1:50, to be given
+    /// them. ``CadError`` when there is no such viewport.
+    #[pyo3(signature = (id = None))]
+    fn without(&self, id: Option<u64>) -> PyResult<(f64, Vec<EntityId>)> {
+        let read = |cad: &arq_core::CadDocument| cad.document().annotations_without(id);
+        let found = self.0.get().read(read)?;
+        found.map_err(arq_core::CadError::from).py()
+    }
+
+    /// What each of the annotations `ids` would draw through the viewport
+    /// `id` with its scale, for `CadView.other_places_outlines`, its texts
+    /// with their letters unless there are many; false for one that cannot be
+    /// given it. Changes nothing.
+    fn places_given(&self, id: u64, ids: Vec<EntityId>) -> PyResult<Vec<CadOtherPlaces>> {
+        let read = |cad: &arq_core::CadDocument| cad.document().places_given(id, &ids);
+        let places = self.0.get().read(read)?;
+        let places = places.map_err(arq_core::CadError::from).py()?;
+        Ok(places.into_iter().map(CadOtherPlaces).collect())
     }
 
     // The objects' own (ADR 0073 D6)

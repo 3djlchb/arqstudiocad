@@ -103,6 +103,7 @@ mod linetypes;
 mod lineweights;
 mod matching;
 mod measuring;
+mod missing_scales;
 mod model;
 mod named_views;
 mod object_scales;
@@ -227,7 +228,7 @@ pub use hatch_areas::{AreaFinder, AreaLoop, AreaSearch, FoundArea, LoopKind, dis
 pub use hatch_changed::HatchParts;
 pub use hatch_made::{HatchFill, HatchLook};
 pub use inventory::Loss;
-pub use kept_view::KeptView;
+pub use kept_view::{KeptView, view_axes};
 pub use layers::{Layer, LayerId};
 pub use layouts::{Layout, LayoutId, LayoutViewport, Page, Space};
 pub use linetypes::{
@@ -237,6 +238,7 @@ pub use linetypes::{
 pub use lineweights::{Lineweight, LineweightSetting};
 pub use matching::MatchSettings;
 pub use measuring::{SolidMeasures, Unmeasured};
+pub use missing_scales::ScalesThrough;
 pub use named_views::NamedView;
 pub use object_scales::{HeldScale, ObjectScales, ScalesChanged};
 pub use page_setups::GivenSetup;

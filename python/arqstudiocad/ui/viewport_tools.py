@@ -21,6 +21,12 @@ from arqstudiocad.layout_viewports import (
     scale_text,
     set_scale,
 )
+from arqstudiocad.missing_scales import (
+    MissingScales,
+    give_missing,
+    missing_scales,
+    viewports_scaled,
+)
 from arqstudiocad.session import Session
 from arqstudiocad.ui.app_style import Dropdown
 from arqstudiocad.ui.command_help import set_help_key
@@ -221,18 +227,24 @@ class ViewportTools(QObject):
                 self.refresh()
                 return
 
+        missing = ""
+
         def edit() -> None:
+            nonlocal missing
             document.begin_group("VPSCALE")
             try:
                 if isinstance(unit, int):
                     self._session.report(document, document.set_scale_unit(unit))
                 set_scale(self._session, document, ids, reduction)
+                missing = viewports_scaled(self._session, document, ids)
             finally:
                 document.end_group()
 
         if self._done(edit):
             name = document.scale_name(reduction)
             self._say(tr("Scale {scale}; the view is locked.", scale=name))
+            if missing:
+                self._say(missing)
 
     def scale_typed(self, text: str) -> None:
         """The same with a scale typed: ``1:75``, ``75`` or ``0.02``."""
@@ -277,6 +289,48 @@ class ViewportTools(QObject):
 
     def _chosen_scale(self, reduction: float, _on: bool = False) -> None:
         self.scale_to(reduction)
+
+    @property
+    def nearest(self) -> tuple[str, float] | None:
+        """The scale in use nearest to that of the one chosen that shows as
+        much, when a zoom left it at none (ADR 0073 D3)."""
+        document = self.document
+        if document is None or len(self.chosen) != 1 or self.chosen[0].locked:
+            return None
+        return nearest_scale(document, self.chosen[0].reduction)
+
+    def add_missing_scales(self, menu: QMenu) -> None:
+        """What gives the annotations they leave out their scale, and how
+        many those are (ADR 0073 D4); nothing when they leave out none."""
+        document = self.document
+        if document is None or not document.annotations.exist:
+            return
+        missing = missing_scales(document, [viewport.id for viewport in self.chosen])
+        if missing is None or not missing.lacking or not missing.listed:
+            return
+        action = menu.addAction(
+            tr(
+                "Add {scale} to Those That Lack It ({count})",
+                scale=missing.scale,
+                count=str(len(missing.lacking)),
+            )
+        )
+        action.setObjectName("scale:missing")
+        action.triggered.connect(lambda _on=False: self.give_missing(missing))
+
+    def give_missing(self, missing: MissingScales) -> None:
+        """Gives them the scale: one undo step."""
+        document = self.document
+        if document is None or not self.idle():
+            return
+        said = ""
+
+        def give() -> None:
+            nonlocal said
+            said = give_missing(self._session, document, missing, missing.lacking)
+
+        if self._done(give):
+            self._say(said)
 
     def _run(self, command: str) -> None:
         if self.idle():
@@ -369,12 +423,17 @@ class ViewportSwitch(QWidget):
         self.setObjectName("viewport_switch")
         self._tools = tools
         self.lock, self.scale = QToolButton(), QToolButton()
-        for button in (self.lock, self.scale):
+        #: Takes the nearest scale in use, after a zoom.
+        self.nearest = QToolButton()
+        for button in (self.lock, self.scale, self.nearest):
             button.setAutoRaise(True)
         self.lock.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.scale.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
         self.lock.clicked.connect(lambda _on=False: tools.turn_lock())
         self.scale.clicked.connect(lambda _on=False: self.open_scales())
+        self.nearest.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
+        self.nearest.clicked.connect(lambda _on=False: self.take_nearest())
+        explain(self.nearest, "viewport:nearest", Side.ABOVE)
         explain(self.lock, "viewport:lock", Side.ABOVE)
         explain(self.scale, VIEWPORT_SCALE, Side.ABOVE)
         layout = QHBoxLayout(self)
@@ -382,6 +441,7 @@ class ViewportSwitch(QWidget):
         layout.setSpacing(0)
         layout.addWidget(self.lock)
         layout.addWidget(self.scale)
+        layout.addWidget(self.nearest)
         #: The list opened last.
         self.menu: QMenu | None = None
         tools.refreshed.connect(self.refresh)
@@ -396,6 +456,15 @@ class ViewportSwitch(QWidget):
         if tools.annotations:
             text += " · " + tr("Annotations at {scale}", scale=tools.annotations)
         self.scale.setText(text)
+        nearest = tools.nearest
+        self.nearest.setVisible(nearest is not None)
+        if nearest is not None:
+            self.nearest.setText(tr("To {scale}", scale=nearest[0]))
+
+    def take_nearest(self) -> None:
+        nearest = self._tools.nearest
+        if nearest is not None:
+            self._tools.scale_to(nearest[1])
 
     def open_scales(self) -> None:
         """The scales, over the button."""

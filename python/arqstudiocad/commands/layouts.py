@@ -38,6 +38,7 @@ from arqstudiocad.layout_making import (
     valid_page,
 )
 from arqstudiocad.layout_viewports import front_layout, printable, scale_text
+from arqstudiocad.missing_scales import viewports_scaled
 from arqstudiocad.paths import sheet_template
 
 #: Where the last template is remembered.
@@ -154,6 +155,7 @@ def make_layout(ctx: CommandContext, document: CadDocument, name: str) -> Comman
     scale in use, locked."""
     size, margins = ctx.layout_paper()
     before = document.front_layout
+    missing = ""
     document.begin_group("LAYOUT")
     try:
         made, changes = document.add_layout(name, size, margins)
@@ -165,12 +167,16 @@ def make_layout(ctx: CommandContext, document: CadDocument, name: str) -> Comman
             room = (box[1][0] - box[0][0], box[1][1] - box[0][1])
             yield from settle_unit(ctx, document, sheet, room)
             known = document.model_unit is not None
-            ctx.session.report(document, document.add_viewports([box], locked=known)[1])
+            viewports, changes = document.add_viewports([box], locked=known)
+            ctx.session.report(document, changes)
+            missing = viewports_scaled(ctx.session, document, viewports)
     except BaseException:
         _undo(ctx, document, before)
         raise
     document.end_group()
     _tell(ctx, document, made)
+    if missing:
+        ctx.message(missing)
 
 
 def _tell(ctx: CommandContext, document: CadDocument, made: int) -> None:
@@ -371,6 +377,9 @@ def _show_model(ctx: CommandContext, document: CadDocument, made: int) -> Comman
     known = document.model_unit is not None
     ids = [each.id for each in viewports]
     ctx.session.report(document, document.change_viewports(ids, whole=True, locked=known))
+    missing = viewports_scaled(ctx.session, document, ids)
+    if missing:
+        ctx.message(missing)
 
 
 def save_layout(ctx: CommandContext, document: CadDocument, chosen: CadLayout) -> CommandScript:

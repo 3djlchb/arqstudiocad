@@ -227,9 +227,15 @@ impl Document {
         Ok(changed)
     }
 
+    /// Whether `e`, annotative, can be given the scale of so many units of
+    /// the drawing for one of the paper.
+    pub(crate) fn takes_scale(&self, e: &EntityType, size: f64) -> bool {
+        self.look_at(e, size).is_some()
+    }
+
     /// Gives the object `id` the scale of so many units of the drawing for
     /// one of the paper.
-    fn give_scale(&mut self, id: EntityId, size: f64) -> DocumentResult<Given> {
+    pub(crate) fn give_scale(&mut self, id: EntityId, size: f64) -> DocumentResult<Given> {
         let e = self.entity_to_scale(id)?;
         let looks = self.looks_of(e.common());
         if looks.is_empty() || looks.iter().any(|look| same(look.size, size)) {
@@ -716,7 +722,7 @@ impl Document {
 }
 
 /// What became of a scale to be given.
-enum Given {
+pub(crate) enum Given {
     Yes,
     HadIt,
     Unable,

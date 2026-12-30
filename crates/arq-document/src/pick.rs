@@ -844,7 +844,7 @@ fn triangle_edges([a, b, c]: [Point2; 3]) -> Vec<Geometry2> {
 }
 
 /// Whether `q` lies in the triangle, its edges included.
-fn in_triangle([a, b, c]: [Point2; 3], q: Point2) -> bool {
+pub(crate) fn in_triangle([a, b, c]: [Point2; 3], q: Point2) -> bool {
     let side = |u: Point2, w: Point2| (w - u).cross(q - u);
     let (d1, d2, d3) = (side(a, b), side(b, c), side(c, a));
     (d1 >= 0.0 && d2 >= 0.0 && d3 >= 0.0) || (d1 <= 0.0 && d2 <= 0.0 && d3 <= 0.0)

@@ -242,6 +242,7 @@ from arqstudiocad.ui.world_axes import world_axes_overlay
 
 if TYPE_CHECKING:
     from arqstudiocad.ui.hatch_preview import HatchPreview
+    from arqstudiocad.ui.missing_scales_notice import Pointed
 
 #: LWDEFAULT at first: the width of a lineweight ``Default``, in millimetres
 #: (ADR 0047 D2).
@@ -740,6 +741,8 @@ class Viewport(QWidget):
         self.cells = TableCells(self, document, self.view)
         #: The hatch being made, shown before it is (ADR 0070 D4).
         self.hatching: HatchPreview | None = None
+        #: The annotations pointed at, to be given a scale (ADR 0073 D4).
+        self.pointed: Pointed | None = None
         #: Whether the pointer is being dragged over the cells of a table.
         self._cell_drag = False
         self.cells.pan = self._pan_pixels
@@ -1816,6 +1819,10 @@ class Viewport(QWidget):
             event.accept()
             return
         if event.button() == Qt.MouseButton.LeftButton:
+            if self.pointed is not None:
+                self.pointed.press(event.position())
+                event.accept()
+                return
             if self._asking:
                 self._aim(event.position())
                 if self._target is not None:
@@ -2090,6 +2097,11 @@ class Viewport(QWidget):
                 self.grip_double_clicked.emit(grip)
                 event.accept()
                 return
+        if event.button() == Qt.MouseButton.LeftButton and self.pointed is not None:
+            # Two clicks, however quick.
+            self.pointed.press(event.position())
+            event.accept()
+            return
         if event.button() == Qt.MouseButton.LeftButton and not self._asking:
             picked = self.pick_at(event.position())
             if self._asks_space(event.position(), picked):
@@ -2146,6 +2158,10 @@ class Viewport(QWidget):
             at = LASSO_KINDS.index(self._lasso_kind)
             self._lasso_kind = LASSO_KINDS[(at + 1) % len(LASSO_KINDS)]
             self.update()
+            event.accept()
+            return
+        if event.key() == Qt.Key.Key_Escape and self.pointed is not None:
+            self.pointed.leave()
             event.accept()
             return
         if event.key() == Qt.Key.Key_Escape:
@@ -2873,6 +2889,8 @@ class Viewport(QWidget):
         if self._other_places is not None:
             logical = partial(_logical, ratio=self.devicePixelRatioF())
             other_places_items(out, self.view, self._other_places, rgba(SELECTED), logical)
+        if self.pointed is not None:
+            self.pointed.draw(out)
         if self._selected:
             self._outline_strokes(out, self._selected, rgba(SELECTED), 2.0)
         if self._hover is not None:
