@@ -15,6 +15,7 @@
 //! | Paint the same image on the GPU, offscreen | [`GpuRenderer`] |
 //! | The grid under the drawing, for both renderers | [`Grid`] |
 //! | A block's preview, in its colors on transparency | [`preview`] |
+//! | A sheet's marks on paper, for a PDF | [`SheetScene::plot`] → a [`PlotSink`] |
 //! | ACI colors | [`aci_rgb`], [`aci_rgb_on`] |
 
 mod aci;
@@ -38,6 +39,10 @@ mod overlay;
 mod parts;
 mod patterns;
 mod pens;
+mod plot;
+mod plot_hidden;
+mod plot_path;
+mod plot_picture;
 mod raster;
 mod retained;
 mod retained_patterns;
@@ -70,6 +75,9 @@ pub use outline::{
 };
 pub use outline_image::outline_image;
 pub use overlay::{Overlay, OverlayItem, OverlayLabel};
+pub use plot::{
+    POINTS_PER_MM, PlotInk, PlotInside, PlotLook, PlotPlace, PlotSink, PlotStep, PlotTriangle,
+};
 pub use raster::{Image, Style, preview, render, render_hatch, render_over};
 pub use scene::Scene;
 pub use sheet::{Desk, SheetFrame, SheetLayer, SheetScene, SheetWindow, render_sheet};

@@ -110,6 +110,7 @@ mod ocs;
 mod pattern_file;
 mod pattern_objects;
 mod pick;
+mod plot_options;
 mod plot_styles;
 mod point_style;
 mod producer;
@@ -237,6 +238,7 @@ pub use pattern_file::{
     pattern_file_text,
 };
 pub use pick::{TrackCurve, pick_among, select_among};
+pub use plot_options::PlotOptions;
 pub use plot_styles::{PlotPen, PlotStyleProblem, PlotStyleTable};
 pub use point_style::{DEFAULT_VIEW_FRACTION, Figure, Marker, MarkerSize, figure};
 pub use producer::{Producer, set_writer};

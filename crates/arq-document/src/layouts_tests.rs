@@ -23,7 +23,8 @@ fn sheet() -> (Document, LayoutId, LayerId) {
     layout.plot_paper_units = 1;
     layout.paper_size = "ISO_A1_(841.00_x_594.00_MM)".to_owned();
     layout.plot_printer_name = "DWG To PDF.pc3".to_owned();
-    layout.plot_style_sheet = "monochrome.ctb".to_owned();
+    // With its folder, as some programs write it.
+    layout.plot_style_sheet = r"C:\Plot Styles\monochrome.ctb".to_owned();
     (layout.plot_margin_left, layout.plot_margin_right) = (5.0, 7.0);
     (layout.plot_margin_bottom, layout.plot_margin_top) = (17.0, 19.0);
     let circle = Circle::from_center_radius(Vector3::new(160.0, 125.0, 0.0), 100.0);
@@ -86,7 +87,7 @@ fn page(width: f64, height: f64, change: impl FnOnce(&mut CodecLayout)) -> Page 
     (layout.plot_margin_left, layout.plot_margin_bottom) = (1.0, 2.0);
     (layout.plot_margin_right, layout.plot_margin_top) = (3.0, 4.0);
     change(&mut layout);
-    read_layout(&layout).page
+    read_layout(&layout, PlotOptions::default()).page
 }
 
 #[test]

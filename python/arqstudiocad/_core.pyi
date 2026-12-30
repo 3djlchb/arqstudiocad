@@ -104,6 +104,8 @@ __all__ = [
     "CadNumberFormat",
     "CadObjectScales",
     "CadPlotStyles",
+    "CadPlottedSheet",
+    "CadPlotter",
     "CadRectangle",
     "CadScale",
     "CadScaleList",
@@ -2120,6 +2122,16 @@ class CadLayout:
     def plot_styles(self) -> str: ...
     @property
     def plot_styles_shown(self) -> bool: ...
+    @property
+    def plots_styles(self) -> bool: ...
+    @property
+    def plots_lineweights(self) -> bool: ...
+    @property
+    def scales_lineweights(self) -> bool: ...
+    @property
+    def plots_transparency(self) -> bool | None: ...
+    @property
+    def paper_on_top(self) -> bool: ...
     def __eq__(self, value: object, /) -> bool: ...
     __hash__: ClassVar[None]  # type: ignore[assignment]
 
@@ -2139,6 +2151,56 @@ class CadPlotStyles:
     def pen(self, color: int) -> tuple[tuple[int, int, int] | None, bool, int, int | None]: ...
     def __eq__(self, value: object, /) -> bool: ...
     __hash__: ClassVar[None]  # type: ignore[assignment]
+
+@final
+class CadPlottedSheet:
+    @property
+    def paper(self) -> tuple[float, float]: ...
+    @property
+    def scale(self) -> float: ...
+    @property
+    def fits(self) -> bool: ...
+    @property
+    def missing(self) -> int: ...
+    def __eq__(self, value: object, /) -> bool: ...
+    __hash__: ClassVar[None]  # type: ignore[assignment]
+
+@final
+class CadPlotter:
+    def __new__(cls, title: str = ..., creator: str = ...) -> CadPlotter: ...
+    def add_sheet(
+        self,
+        document: CadDocument,
+        layout: int,
+        *,
+        given: tuple[tuple[float, float], tuple[float, float, float, float]] | None = None,
+        paper: tuple[float, float] | None = None,
+        margins: tuple[float, float, float, float] | None = None,
+        area: str | tuple[float, float, float, float] = ...,
+        scale: float | None = ...,
+        offset: tuple[float, float] | None = ...,
+        upside_down: bool = False,
+        plot_styles: CadPlotStyles | None = None,
+        lineweights: bool = True,
+        scale_lineweights: bool = False,
+        transparency: bool = True,
+        layers: bool = True,
+        paper_on_top: bool = True,
+        lineweight_default: float = 0.25,
+        linetype_glyphs: Sequence[
+            tuple[
+                str,
+                int,
+                float,
+                float,
+                str,
+                float,
+                float,
+                Sequence[Sequence[tuple[float, float]]],
+            ]
+        ] = ...,
+    ) -> CadPlottedSheet: ...
+    def finish(self) -> tuple[bytes, list[str]]: ...
 
 @final
 class CadScale:

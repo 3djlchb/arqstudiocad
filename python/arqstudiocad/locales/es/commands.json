@@ -20,6 +20,9 @@
   "-OBJECTSCALE": [
     "-ESCALAOBJETO"
   ],
+  "-PLOT": [
+    "-TRAZAR"
+  ],
   "-PURGE": [
     "-LIMPIA"
   ],
