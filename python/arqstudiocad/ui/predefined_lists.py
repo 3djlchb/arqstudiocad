@@ -57,6 +57,7 @@ from arqstudiocad.ui.number_format import format_number
 from arqstudiocad.ui.page_fields import margin_choices
 from arqstudiocad.ui.plot_fields import area_names, paper_names, scale_names
 from arqstudiocad.ui.scale_list_dialog import family_names
+from arqstudiocad.ui.sheet_template_editor import window_names
 from arqstudiocad.ui.subtotals_dialog import function_titles
 from arqstudiocad.ui.table_format import number_formats
 from arqstudiocad.ui.table_properties import alignment_name
@@ -312,6 +313,12 @@ def predefined_lists() -> tuple[ListGroup, ...]:
             one("plot.table", tr("Plot style table"), COMPUTER, _plot_tables),
             one("plot.area", tr("Plot area"), FIXED, _plot_areas),
             one("plot.scale", tr("Plot scale"), FIXED, _plot_scales),
+        ),
+        of(
+            tr("New Template"),
+            one("template.base", tr("Starts as"), COMPUTER, _template_starts),
+            one("template.paper", tr("Paper"), FIXED, _plot_papers),
+            one("template.viewports", tr("Viewports"), FIXED, _template_viewports),
         ),
         of(tr("New Plot Style Table"), one("plot.copied", tr("Table to copy"), COMPUTER, _tables)),
         of(tr("Edit Lineweights"), one("plot.width_unit", tr("Unit"), FIXED, _width_units)),
@@ -604,6 +611,10 @@ _margins = _these(margin_choices)
 _plot_papers = _these(paper_names)
 _plot_tables = _these(lambda: [tr("None: the drawing's colors"), *OURS])
 _tables = _these(lambda: list(OURS))
+_template_starts = _these(
+    lambda: [tr("This sheet: {name}", name=tr("Layout")), tr("Nothing"), tr("My sheet")]
+)
+_template_viewports = _these(window_names)
 _width_units = _these(lambda: [tr("mm"), tr("inches")])
 _plot_areas = _these(lambda: list(area_names().values()))
 _plot_scales = _these(scale_names)

@@ -73,6 +73,7 @@ from arqstudiocad.plot_asking import PlotAnswer, PlotDraft, PlotTools
 from arqstudiocad.plot_table_tools import TableTools
 from arqstudiocad.scale_lists import ScaleListEdit
 from arqstudiocad.session import Session
+from arqstudiocad.sheet_templates import SheetAsked
 from arqstudiocad.tables import TableDialogState
 
 #: What every "Select objects" prompt shows, with each option it takes.
@@ -190,12 +191,13 @@ class FakeUi:
     the_view: FakeView | None = None
     scale_unit_answer: int | Literal["units"] | None = None
     layout_template: Path | None = None
+    own_templates: list[Path] = field(default_factory=list)
     layouts_answer: Callable[[CadDocument, DrawLayout], ChosenLayouts | None] = (
         lambda _source, _draw: None
     )
-    page_answer: Callable[[CadDocument, PageTools, PageAsked | None], PageAsked | None] = (
-        lambda _document, _tools, _asked: None
-    )
+    page_answer: Callable[
+        [CadDocument, PageTools, PageAsked | None], PageAsked | SheetAsked | None
+    ] = lambda _document, _tools, _asked: None
     page_for_new: bool = False
     tables_answer: Callable[[TableTools], str] = lambda _tools: ""
     plot_answer: Callable[[PlotDraft, PlotTools], PlotAnswer | None] = lambda _draft, _tools: None
@@ -339,8 +341,11 @@ class FakeUi:
         self.asked.append("layout template")
         return self.layout_template
 
-    def choose_layouts(self, source: CadDocument, draw: DrawLayout) -> ChosenLayouts | None:
+    def choose_layouts(
+        self, source: CadDocument, own: Sequence[Path], draw: DrawLayout
+    ) -> ChosenLayouts | None:
         self.asked.append("layouts")
+        self.own_templates = list(own)
         return self.layouts_answer(source, draw)
 
     def page_setups(
@@ -349,7 +354,7 @@ class FakeUi:
         sheet: CadLayout,
         tools: PageTools,
         asked: PageAsked | None,
-    ) -> PageAsked | None:
+    ) -> PageAsked | SheetAsked | None:
         self.asked.append(f"page of {sheet.name}")
         return self.page_answer(document, tools, asked)
 

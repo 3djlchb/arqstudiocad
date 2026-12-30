@@ -357,8 +357,7 @@ As programmed (delivery 4):
   60,000 lines with another page takes the 23 ms of painting it: what the sheet
   would be is worked out without drawing it again. To be measured on the
   reference machine, not in use until the end of January 2027.
-- Those of model space are in the Plot window (D6). The templates come with
-  theirs (delivery 8); until then they are kept as read and not listed.
+- Those of model space are in the Plot window (D6).
 
 ### D12 — One's own templates of sheets (P1 to P4)
 
@@ -370,6 +369,28 @@ As programmed (delivery 4):
   number of its kind. Those there are change only when asked to.
 - **When** (P4): the templates after the windows of this record; the kinds of
   plan and the numbers right after them.
+
+As programmed (delivery 8):
+
+- The manager shows them with their pictures, the user's before ours. A sheet
+  takes the page of one, or a new sheet is made with all that is drawn on it;
+  LAYOUT, From Template, offers them too.
+- What a sheet takes is a page setup by the template's name, so that other
+  programs see it. One there already by that name, used by other sheets, is
+  left: the new one gets a number.
+- A template is a drawing with one sheet, its model empty: it is written apart
+  from the user's drawing, and seen by the same code that plots.
+- One of ours is never changed: a copy of the user's is.
+- Which template a sheet was made with is said in the drawing, in our record of
+  its layouts. Other programs keep it and do not read it.
+- Changing the sheets made with one gives them its page and nothing else: what
+  is drawn on them, and their viewports, stay. The frame of the sheet can follow
+  its paper once it is apart from the title block (D13).
+- A template removed goes to the system's bin.
+- On the development machine, the manager opens in 15 ms with twenty templates
+  (8 without them), and their pictures come after, 2 ms each, without stopping
+  it; start-up takes what it did. To be measured on the reference machine, not
+  in use until the end of January 2027.
 
 ### D13 — One's own title blocks (K1 to K4)
 

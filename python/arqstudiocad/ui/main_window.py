@@ -498,6 +498,7 @@ class MainWindow(QMainWindow):
         patterns_file: Path | None = None,
         fills_file: Path | None = None,
         plot_styles_folder: Path | None = None,
+        sheet_templates_folder: Path | None = None,
         interface_font: InterfaceFont | None = None,
     ) -> None:
         """``palettes_file``: where the user's custom palettes are kept;
@@ -507,6 +508,7 @@ class MainWindow(QMainWindow):
         same for their hatch patterns, and ``fills_file`` for their colors
         and gradients (ADR 0070 D2). ``plot_styles_folder``: the folder of
         their plot style tables (ADR 0074 D2); without one, only ours.
+        ``sheet_templates_folder``: that of their templates of sheets (D12).
         ``interface_font``: what sets the interface's font (ADR 0068); None
         leaves the system's."""
         super().__init__()
@@ -899,6 +901,7 @@ class MainWindow(QMainWindow):
         self.runner.context.lineweight_default = lambda: self._options.lineweight_default
         self.runner.context.linetype_glyphs = linetype_shape_glyphs
         self.runner.context.plot_styles = PlotStyleLibrary(plot_styles_folder)
+        self.runner.context.sheet_templates = sheet_templates_folder
         self.properties_panel.plot_styles = self.runner.context.plot_styles
         self._coordinates = QLabel()
         #: What waits for the plan, in another view (ADR 0030 D4).

@@ -584,6 +584,22 @@ impl CadDocument {
         Ok(summary)
     }
 
+    /// Says which template each sheet of `layouts` was made with, or none
+    /// (`Document::set_sheet_template`): one undo step.
+    pub fn set_sheet_template(
+        &mut self,
+        layouts: &[LayoutId],
+        name: Option<&str>,
+    ) -> CadResult<ChangeSet> {
+        let ((), summary) = self.transact("LAYOUT", |doc| {
+            for &id in layouts {
+                doc.set_sheet_template(id, name)?;
+            }
+            Ok(())
+        })?;
+        Ok(summary)
+    }
+
     /// Leaves the drawing's list of scales as `rows` say
     /// (`Document::set_scale_list`): one undo step.
     pub fn set_scale_list(&mut self, rows: &[ScaleRow]) -> CadResult<ChangeSet> {
