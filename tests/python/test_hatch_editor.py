@@ -274,7 +274,7 @@ def test_an_imperial_one_is_told_too(tmp_path: Path) -> None:
 
 
 @pytest.fixture
-def plan(qtbot: QtBot) -> Plan:
+def plan(qtbot: QtBot, previews_at_once: None) -> Plan:
     """The room with lines and the yard with a color, not selected."""
     plan = Plan(qtbot)
     plan.ui.own_hatch_patterns = lambda: [SYMBOL, FLOOR]  # type: ignore[method-assign]

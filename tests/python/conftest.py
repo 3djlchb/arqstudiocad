@@ -108,3 +108,12 @@ def decimal_comma_locale() -> Iterator[None]:
     assert QLocale().decimalPoint() == ","
     yield
     QLocale.setDefault(before)
+
+
+@pytest.fixture
+def previews_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A hatch being made is seen at once, however loaded the machine: only
+    work said to cost more than this limit waits for the cursor to rest."""
+    from arqstudiocad.ui import hatch_preview
+
+    monkeypatch.setattr(hatch_preview, "SLOW", 1000.0)
