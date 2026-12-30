@@ -44,6 +44,7 @@ modules:
       - rm -f /app/share/arqstudiocad/python/arqstudiocad/*.so
       - install -m755 target/release/lib_core.so /app/share/arqstudiocad/python/arqstudiocad/_core.abi3.so
       - install -m644 AUTHORS LICENSE /app/share/arqstudiocad/
+      - cp -r resources /app/share/arqstudiocad/
       - install -Dm755 packaging/flatpak/arqstudiocad.sh /app/bin/arqstudiocad
       - install -Dm644 packaging/linux/${FLATPAK_ID}.desktop /app/share/applications/${FLATPAK_ID}.desktop
       - install -Dm644 packaging/linux/${FLATPAK_ID}.metainfo.xml /app/share/metainfo/${FLATPAK_ID}.metainfo.xml
