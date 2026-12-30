@@ -69,8 +69,20 @@ def _say_table(ctx: CommandContext, name: str) -> None:
     ctx.message(text)
 
 
-def plot_styles(ctx: CommandContext) -> CommandScript:
-    """STYLESMANAGER: the plot style table of the layout in front, the same
+def styles_manager(ctx: CommandContext) -> CommandScript:
+    """STYLESMANAGER: the tables there are, in a window; without one, as
+    -STYLESMANAGER."""
+    if ctx.ui is None:
+        yield from plot_styles_typed(ctx)
+        return
+    # Not at start-up, as what plots.
+    from arqstudiocad.commands.plot_tables import manage_tables
+
+    manage_tables(ctx, ctx.ui)
+
+
+def plot_styles_typed(ctx: CommandContext) -> CommandScript:
+    """-STYLESMANAGER: the plot style table of the layout in front, the same
     for every layout, and those of other programs brought in (ADR 0074
     D2)."""
     document = drawing_of(ctx)
@@ -84,15 +96,20 @@ def plot_styles(ctx: CommandContext) -> CommandScript:
         return
     sheet = _sheet_in_front(document)
     if way == "A":
-        ids, name = [each.id for each in document.layouts], sheet.plot_styles
-        ctx.session.edit(document, lambda d: d.set_plot_styles(ids, name))
-        ctx.message(tr("Plot styles of every layout: {name}.", name=table_text(name)))
+        ctx.message(give_every_layout(ctx, document, sheet.plot_styles))
         return
     name = yield from typed_table(ctx, sheet.plot_styles)
     ctx.session.edit(document, lambda d: d.set_plot_styles([sheet.id], name))
     ctx.message(tr("Plot styles: {name}.", name=table_text(name)))
     if sheet.plot_styles_shown:
         _say_table(ctx, name)
+
+
+def give_every_layout(ctx: CommandContext, document: CadDocument, name: str) -> str:
+    """Gives every layout the table ``name``, and says so."""
+    every = [each.id for each in document.layouts]
+    ctx.session.edit(document, lambda d: d.set_plot_styles(every, name))
+    return tr("Plot styles of every layout: {name}.", name=table_text(name))
 
 
 def typed_table(ctx: CommandContext, now: str) -> Asking[str]:
@@ -168,7 +185,8 @@ def outcome_text(name: str, outcome: Outcome) -> str:
 
 PLOT_STYLE_COMMANDS = (
     Command("ASPLOTTED", as_plotted),
-    Command("STYLESMANAGER", plot_styles),
+    Command("STYLESMANAGER", styles_manager),
+    Command("-STYLESMANAGER", plot_styles_typed),
 )
 
-__all__ = ["PLOT_STYLE_COMMANDS", "outcome_text", "typed_table"]
+__all__ = ["PLOT_STYLE_COMMANDS", "give_every_layout", "outcome_text", "typed_table"]

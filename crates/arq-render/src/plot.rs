@@ -13,7 +13,9 @@
 
 use std::sync::Arc;
 
-use arq_core::{Color, DrawItem, GradientFill, Lineweight, Shape, Transparency};
+use arq_core::{
+    Color, DrawItem, GradientFill, Lineweight, PlotEnd, PlotJoin, PlotLine, Shape, Transparency,
+};
 use arq_geometry::{Bounds2, HatchPattern, Point2, Tolerance};
 
 use crate::linetype::{Fit, PatternPart, fit, glyph_segments, split_fitted, too_fine};
@@ -62,6 +64,29 @@ pub enum PlotStep {
     Close,
 }
 
+/// How the lines of a path are drawn.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PlotStroke {
+    /// How wide they are.
+    pub width: f64,
+    /// How they end.
+    pub end: PlotEnd,
+    /// How they meet.
+    pub join: PlotJoin,
+}
+
+impl PlotStroke {
+    /// `width` wide, drawn as `line` says.
+    pub(crate) fn new(width: f64, line: Option<&PlotLine>) -> Self {
+        let line = line.copied().unwrap_or_default();
+        Self {
+            width,
+            end: line.end,
+            join: line.join,
+        }
+    }
+}
+
 /// Which side of a path is inside.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PlotInside {
@@ -93,8 +118,8 @@ pub trait PlotSink {
     fn layer(&mut self, name: Option<&str>);
     /// The area inside `path`.
     fn fill(&mut self, ink: PlotInk, path: &[PlotStep], inside: PlotInside);
-    /// The lines of `path`, `width` wide, their ends square.
-    fn stroke(&mut self, ink: PlotInk, width: f64, path: &[PlotStep]);
+    /// The lines of `path`.
+    fn stroke(&mut self, ink: PlotInk, stroke: PlotStroke, path: &[PlotStep]);
     /// Triangles of a gradient, none over another.
     fn shade(&mut self, opacity: u8, triangles: &[PlotTriangle]);
     /// A picture `columns` by `rows` from `from`, its lower left corner, to
@@ -379,6 +404,15 @@ impl Plotter<'_> {
         }
     }
 
+    /// How the lines of `item`, of `entry`, are drawn.
+    fn stroke_of(&self, entry: &Entry, item: &DrawItem) -> PlotStroke {
+        let (lineweight, line) = match item.linetype.as_deref() {
+            Some(own) => (own.lineweight, own.plotted.as_deref()),
+            None => (entry.style.lineweight, entry.style.plotted.as_deref()),
+        };
+        PlotStroke::new(self.look.width(lineweight), line)
+    }
+
     /// The transparency and the layer of `item`, of `entry`.
     fn style_of<'e>(entry: &'e Entry, item: &'e DrawItem) -> (Transparency, Option<&'e Arc<str>>) {
         match item.linetype.as_deref() {
@@ -449,12 +483,8 @@ impl Plotter<'_> {
                 continue;
             };
             let (transparency, layer) = Self::style_of(entry, item);
-            let lineweight = item
-                .linetype
-                .as_deref()
-                .map_or(entry.style.lineweight, |own| own.lineweight);
             let ink = self.ink(item.color, transparency);
-            self.pattern(layer, ink, self.look.width(lineweight), pattern);
+            self.pattern(layer, ink, self.stroke_of(entry, item), pattern);
         }
     }
 
@@ -462,7 +492,7 @@ impl Plotter<'_> {
         &mut self,
         layer: Option<&Arc<str>>,
         ink: PlotInk,
-        width: f64,
+        stroke: PlotStroke,
         pattern: &HatchPattern,
     ) {
         let level = patterns::level(self.onto.scale / DOT);
@@ -475,7 +505,7 @@ impl Plotter<'_> {
             self.area(layer, tone, &pattern.area);
             self.strokes.end_object();
         }
-        self.strokes.style(layer, ink, width);
+        self.strokes.style(layer, ink, stroke);
         for stroke in strokes {
             match stroke {
                 arq_geometry::PatternStroke::Dash(a, b) => {
@@ -506,13 +536,8 @@ impl Plotter<'_> {
             _ => {}
         }
         let (transparency, layer) = Self::style_of(entry, item);
-        let lineweight = item
-            .linetype
-            .as_deref()
-            .map_or(entry.style.lineweight, |own| own.lineweight);
-        let width = self.look.width(lineweight);
         let ink = self.ink(item.color, transparency);
-        self.strokes.style(layer, ink, width);
+        self.strokes.style(layer, ink, self.stroke_of(entry, item));
         self.dashes.take(scene, &entry.style, item, unit);
         let onto = self.onto;
         match &item.shape {
@@ -534,8 +559,8 @@ impl Plotter<'_> {
             Shape::Marker(marker) => self.marker(marker),
             Shape::Placeholder(around) => {
                 let corners = around.corners().map(|p| onto.of(p));
-                let width = THINNEST * POINTS_PER_MM;
-                self.strokes.style(layer, ink, width);
+                let thin = PlotStroke::new(THINNEST * POINTS_PER_MM, None);
+                self.strokes.style(layer, ink, thin);
                 self.dashes.of = None;
                 self.dashes.glyphs.clear();
                 self.dashes.marked.clear();
@@ -758,6 +783,18 @@ impl Dashes {
         self.pattern.clear();
         self.glyphs.clear();
         self.marked.clear();
+        let plotted = match item.linetype.as_deref() {
+            Some(own) => own.plotted.as_deref(),
+            None => style.plotted.as_deref(),
+        };
+        // A table's own linetype is as long on any paper, at any scale.
+        if let Some(dashes) = plotted.and_then(PlotLine::dashes) {
+            self.scale = POINTS_PER_MM;
+            if !dashes.is_empty() && !too_fine(&dashes, self.scale / DOT) {
+                self.pattern = dashes;
+            }
+            return;
+        }
         let glyphs;
         let (pattern, scale, glyphs) = match item.linetype.as_deref() {
             Some(own) => {

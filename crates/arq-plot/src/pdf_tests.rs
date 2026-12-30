@@ -7,9 +7,15 @@ const RED: PlotInk = PlotInk {
     opacity: 255,
 };
 
+const OWN: PlotStroke = PlotStroke {
+    width: 0.5,
+    end: PlotEnd::Square,
+    join: PlotJoin::Miter,
+};
+
 fn line(page: &mut PdfPage<'_>, ink: PlotInk) {
     let path = [PlotStep::Move([1.0, 2.0]), PlotStep::Line([3.0, 4.0])];
-    page.stroke(ink, 0.5, &path);
+    page.stroke(ink, OWN, &path);
 }
 
 /// `needle` in the file, as text.
@@ -206,4 +212,34 @@ fn a_gradient_is_a_mesh_of_its_triangles() {
     assert!(has(&pdf, "/Decode [0 10 0 20 0 1 0 1 0 1]"));
     let page = texts(&pdf).pop().unwrap();
     assert_eq!(page.matches(" sh\n").count(), 1);
+}
+
+#[test]
+fn how_lines_end_and_meet_is_said_when_it_changes() {
+    let mut file = PdfFile::new("", "");
+    let mut page = file.page((100.0, 100.0), false, true);
+    let path = [PlotStep::Move([1.0, 2.0]), PlotStep::Line([3.0, 4.0])];
+    for (end, join) in [
+        (PlotEnd::Butt, PlotJoin::Miter),
+        (PlotEnd::Round, PlotJoin::Round),
+        (PlotEnd::Round, PlotJoin::Bevel),
+        (PlotEnd::Square, PlotJoin::Miter),
+        (PlotEnd::Square, PlotJoin::Miter),
+    ] {
+        page.stroke(
+            RED,
+            PlotStroke {
+                width: 0.5,
+                end,
+                join,
+            },
+            &path,
+        );
+    }
+    page.finish();
+    let (pdf, _) = file.finish();
+    let path = "1 2 m\n3 4 l\nS\n";
+    let text = &texts(&pdf)[0];
+    let said = format!("0 J\n{path}1 J\n1 j\n{path}2 j\n{path}2 J\n0 j\n{path}{path}");
+    assert!(text.ends_with(&said), "{text}");
 }

@@ -8,7 +8,9 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use arq_core::{Color, DrawItem, GradientFill, LineStyle, Lineweight, PlotStyleTable, Shape};
+use arq_core::{
+    Color, DrawItem, GradientFill, LineStyle, Lineweight, PlotLine, PlotStyleTable, Shape,
+};
 
 use crate::aci::aci_rgb_on;
 use crate::scene::EntryStyle;
@@ -16,23 +18,39 @@ use crate::scene::EntryStyle;
 /// The paper it is plotted on.
 const PAPER: [u8; 3] = [255; 3];
 
+/// How a table draws lines: as wide, when not as the object says, and with
+/// that linetype, ends and corners.
+type Look = (Option<Lineweight>, Option<Arc<PlotLine>>);
+
 /// What a table makes of each color.
 #[derive(Debug)]
-pub(crate) struct Pens(Vec<(Color, Option<Lineweight>)>);
+pub(crate) struct Pens(Vec<(Color, Look)>);
 
 impl Pens {
     pub(crate) fn new(table: &PlotStyleTable) -> Self {
+        // Those that draw lines alike share it.
+        let mut lines: Vec<Arc<PlotLine>> = Vec::new();
+        let mut shared = |line: PlotLine| {
+            if line.is_the_objects() {
+                return None;
+            }
+            let found = lines.iter().find(|kept| ***kept == line).cloned();
+            Some(found.unwrap_or_else(|| {
+                lines.push(Arc::new(line));
+                lines[lines.len() - 1].clone()
+            }))
+        };
         let pen = |index| {
             // What has no color is drawn in 7, as `raster::ink` says.
             let index = if index == 0 { 7 } else { index };
             let pen = table.pen(index);
             let [r, g, b] = pen.ink(aci_rgb_on(index, PAPER));
-            (Color::Rgb { r, g, b }, pen.lineweight)
+            (Color::Rgb { r, g, b }, (pen.lineweight, shared(pen.line)))
         };
         Self((0..=255).map(pen).collect())
     }
 
-    fn of(&self, color: Color) -> Option<&(Color, Option<Lineweight>)> {
+    fn of(&self, color: Color) -> Option<&(Color, Look)> {
         match color {
             Color::Rgb { .. } => None,
             Color::Index(index) => self.0.get(usize::from(index)),
@@ -47,7 +65,13 @@ impl Pens {
 
     /// The width what is of `color` is plotted with, when it is not its own.
     pub(crate) fn width(&self, color: Color) -> Option<Lineweight> {
-        self.of(color).and_then(|(_, width)| *width)
+        self.of(color).and_then(|(_, (width, _))| *width)
+    }
+
+    /// How the lines of `color` are plotted.
+    fn look(&self, color: Color) -> &Look {
+        const OWN: &Look = &(None, None);
+        self.of(color).map_or(OWN, |(_, look)| look)
     }
 }
 
@@ -58,8 +82,9 @@ type OwnAndPlotted = (Arc<EntryStyle>, Arc<EntryStyle>);
 /// sharing their style.
 #[derive(Default)]
 pub(crate) struct Plotted {
-    /// Each style as wide as a pen, by the style it was.
-    styles: HashMap<(*const EntryStyle, Lineweight), OwnAndPlotted>,
+    /// Each style with the width and the lines of a pen, by the style it
+    /// was and them.
+    styles: HashMap<(*const EntryStyle, Lineweight, Option<*const PlotLine>), OwnAndPlotted>,
 }
 
 impl Plotted {
@@ -75,35 +100,37 @@ impl Plotted {
         // The width its objects have, before any pen: a scene turned to
         // another view gives them theirs again.
         let own = style.unplotted.unwrap_or(style.lineweight);
-        let mut widths = items
+        let mut looks = items
             .iter()
             .filter(|item| item.linetype.is_none())
-            .map(|item| pens.width(item.color));
-        let first = widths.next().flatten();
-        let alike = widths.all(|width| width == first);
-        // An entity of several colors: each of its parts, its own width.
-        let mut parts: Vec<(Lineweight, Arc<LineStyle>)> = Vec::new();
+            .map(|item| pens.look(item.color));
+        let first = looks.next();
+        let alike = looks.all(|look| Some(look) == first);
+        // An entity of several colors: each of its parts, its own look.
+        let mut parts: Vec<(&Look, Arc<LineStyle>)> = Vec::new();
         for item in &mut *items {
-            let width = pens.width(item.color);
+            let look = pens.look(item.color);
             if let Some(line) = &item.linetype {
-                if let Some(width) = width.filter(|width| *width != line.lineweight) {
+                let lineweight = look.0.unwrap_or(line.lineweight);
+                if (lineweight, &look.1) != (line.lineweight, &line.plotted) {
                     item.linetype = Some(Arc::new(LineStyle {
-                        lineweight: width,
+                        lineweight,
+                        plotted: look.1.clone(),
                         ..(**line).clone()
                     }));
                 }
             } else if !alike {
-                let width = width.unwrap_or(own);
-                let found = parts.iter().find(|(w, _)| *w == width);
+                let found = parts.iter().find(|(l, _)| *l == look);
                 let line = found.map(|(_, line)| line.clone()).unwrap_or_else(|| {
                     let line = Arc::new(LineStyle {
                         name: style.name.clone(),
                         scale: style.scale / global,
-                        lineweight: width,
+                        lineweight: look.0.unwrap_or(own),
                         transparency: style.transparency,
                         layer: style.layer.clone(),
+                        plotted: look.1.clone(),
                     });
-                    parts.push((width, line.clone()));
+                    parts.push((look, line.clone()));
                     line
                 });
                 item.linetype = Some(line);
@@ -116,17 +143,19 @@ impl Plotted {
                 });
             }
         }
-        let width = first.filter(|_| alike).unwrap_or(own);
-        if width == style.lineweight {
+        let (width, line) = first.filter(|_| alike).cloned().unwrap_or_default();
+        let width = width.unwrap_or(own);
+        if width == style.lineweight && line == style.plotted {
             return style;
         }
         let kept = self
             .styles
-            .entry((Arc::as_ptr(&style), width))
+            .entry((Arc::as_ptr(&style), width, line.as_ref().map(Arc::as_ptr)))
             .or_insert_with(|| {
                 let plotted = Arc::new(EntryStyle {
                     lineweight: width,
                     unplotted: Some(own),
+                    plotted: line,
                     ..(*style).clone()
                 });
                 // The one it was is kept, so nothing else takes its place

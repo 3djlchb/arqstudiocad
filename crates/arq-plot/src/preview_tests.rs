@@ -238,3 +238,31 @@ fn a_picture_goes_in_its_place_its_white_clear_when_bare() {
         assert_eq!(at(5, 6), [255, 0, 0, 255], "around it");
     }
 }
+
+#[test]
+fn a_line_is_seen_to_end_as_its_table_says() {
+    // A green line of 50 mm, 10 wide.
+    let (doc, id) = drawing();
+    let mut cad = arq_core::CadDocument::from_document(doc);
+    cad.bring_to_front(arq_core::Space::Layout(id)).unwrap();
+    let p = |x, y| Point2::new(x, y).unwrap();
+    let (line, _) = cad.add_line(p(150.0, 110.0), p(200.0, 110.0)).unwrap();
+    cad.set_entity_color(&[line], arq_core::Color::Index(3))
+        .unwrap();
+    let page = cad.document().layout(id).unwrap().page;
+    let seen = |end| {
+        let mut table = arq_core::PlotStyleTable::plain();
+        table.set_width(3, Some(1000));
+        assert!(table.set_value(3, arq_core::PlotStyleValue::End, end));
+        let table = Some(std::sync::Arc::new(table));
+        let sheet = SheetScene::build_to_plot(cad.document(), id, &page, table).unwrap();
+        let seen = preview(&sheet, &PlotSetup::default(), &VIEW).unwrap();
+        // 4 mm past its end, in its middle and near its edge.
+        let at = |x: u32, y: u32| dot(&seen, &VIEW, 10 + x, 10 + 127 - y) != WHITE;
+        assert!(at(175, 110));
+        (at(204, 110), at(204, 114))
+    };
+    assert_eq!(seen(4), (true, true), "square, as an object's");
+    assert_eq!(seen(0), (false, false), "butt");
+    assert_eq!(seen(2), (true, false), "round");
+}

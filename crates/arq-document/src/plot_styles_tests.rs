@@ -1,4 +1,5 @@
 use super::*;
+use crate::plot_style_lines::{PlotEnd, PlotJoin};
 
 const RED: [u8; 3] = [255, 0, 0];
 const BLACK: [u8; 3] = [0; 3];
@@ -36,6 +37,7 @@ fn an_offices_table_is_read() {
     let table = PlotStyleTable::read(&file_of(OFFICE)).unwrap();
     assert_eq!(table.description(), "Plans, 1=thin");
     let walls = PlotPen {
+        line: PlotLine::default(),
         color: Some(BLACK),
         grayscale: false,
         screening: 100,
@@ -43,6 +45,7 @@ fn an_offices_table_is_read() {
     };
     assert_eq!(table.pen(1), walls);
     let faint = PlotPen {
+        line: PlotLine::default(),
         color: None,
         grayscale: true,
         screening: 40,
@@ -182,4 +185,137 @@ fn what_is_not_a_table_is_said() {
     );
     let wide = OFFICE.replace("14=0.53", "14=wide");
     assert_eq!(read(&file_of(&wide)), PlotStyleProblem::Damaged);
+}
+
+const VALUES: [(PlotStyleValue, i32, i32); 10] = [
+    // What a plain table says, and another it may.
+    (PlotStyleValue::Grayscale, 0, 1),
+    (PlotStyleValue::Dithering, 1, 0),
+    (PlotStyleValue::Adaptive, 1, 0),
+    (PlotStyleValue::Screening, 100, 40),
+    (PlotStyleValue::Linetype, 31, 13),
+    (PlotStyleValue::End, 4, 2),
+    (PlotStyleValue::Join, 5, 1),
+    (PlotStyleValue::Fill, 73, 66),
+    (PlotStyleValue::Pen, 0, 7),
+    (PlotStyleValue::VirtualPen, 0, 200),
+];
+
+#[test]
+fn everything_a_table_says_is_changed_and_written() {
+    let plain = PlotStyleTable::plain();
+    for (value, own, other) in VALUES {
+        assert_eq!(plain.value(5, value), own, "{value:?}");
+        let mut table = plain.clone();
+        assert!(table.set_value(5, value, other), "{value:?}");
+        let read = PlotStyleTable::read(&table.file()).unwrap();
+        assert_eq!(read.value(5, value), other, "{value:?}");
+        assert_eq!(read.value(6, value), own, "{value:?}");
+        // The others it says are as they were.
+        for (kept, own, _) in VALUES.iter().filter(|(v, ..)| *v != value) {
+            assert_eq!(read.value(5, *kept), *own, "{value:?} {kept:?}");
+        }
+        table.reset(5);
+        assert_eq!(table, plain, "{value:?}");
+    }
+}
+
+#[test]
+fn a_value_a_table_cannot_have_changes_nothing() {
+    let mut table = PlotStyleTable::plain();
+    for (value, wrong) in [
+        (PlotStyleValue::Grayscale, 2),
+        (PlotStyleValue::Screening, 101),
+        (PlotStyleValue::Linetype, 32),
+        (PlotStyleValue::End, 5),
+        (PlotStyleValue::Join, 4),
+        (PlotStyleValue::Fill, 63),
+        (PlotStyleValue::Pen, 33),
+        (PlotStyleValue::VirtualPen, -1),
+    ] {
+        assert!(!table.set_value(5, value, wrong), "{value:?}");
+    }
+    assert!(!table.set_value(0, PlotStyleValue::End, 1));
+    assert_eq!(table, PlotStyleTable::plain());
+}
+
+#[test]
+fn a_reset_color_is_the_objects_again() {
+    let mut table = PlotStyleTable::monochrome();
+    table.set_width(3, Some(70));
+    table.set_screening(3, 20);
+    table.reset(3);
+    let plain = PlotStyleTable::plain();
+    assert_eq!(table.styles[2], plain.styles[2], "nothing more is said");
+    assert_eq!(table.pen(4).color, Some([0; 3]));
+}
+
+#[test]
+fn an_office_plots_in_black_but_for_the_grays() {
+    let table = PlotStyleTable::office();
+    let black = |color| table.pen(color).color == Some([0; 3]);
+    assert!((1..250).all(black));
+    assert!((250..=255).all(|color| table.pen(color).color.is_none()));
+}
+
+#[test]
+fn a_tables_lines_are_as_its_numbers_say() {
+    let mut table = PlotStyleTable::plain();
+    assert!(table.pen(1).line.is_the_objects());
+    assert_eq!(table.pen(1).line.dashes(), None);
+    for (value, number) in [
+        (PlotStyleValue::Linetype, 3),
+        (PlotStyleValue::End, 0),
+        (PlotStyleValue::Join, 2),
+    ] {
+        assert!(table.set_value(1, value, number));
+    }
+    let line = table.pen(1).line;
+    assert_eq!((line.end, line.join), (PlotEnd::Butt, PlotJoin::Round));
+    assert_eq!(line.dashes(), Some(vec![3.0, -1.0, 0.0, -1.0]));
+    assert!(!line.is_the_objects());
+    // Solid is a linetype too: whole, whatever the object's is.
+    assert!(table.set_value(2, PlotStyleValue::Linetype, 0));
+    assert_eq!(table.pen(2).line.dashes(), Some(Vec::new()));
+}
+
+#[test]
+fn a_tables_scale_reaches_the_linetypes_that_are_not_isos() {
+    let mut table = PlotStyleTable::plain();
+    assert!(table.set_value(1, PlotStyleValue::Linetype, 16));
+    assert!(table.set_value(2, PlotStyleValue::Linetype, 17));
+    let dashes = |table: &PlotStyleTable, color| table.pen(color).line.dashes().unwrap();
+    let iso = dashes(&table, 2);
+    assert_eq!(
+        (table.linetype_scale(), dashes(&table, 1)),
+        (None, vec![0.0, -6.0])
+    );
+    table.set_linetype_scale(Some(2.5));
+    let table = PlotStyleTable::read(&table.file()).unwrap();
+    assert_eq!(table.linetype_scale(), Some(2.5));
+    assert_eq!(
+        (dashes(&table, 1), dashes(&table, 2)),
+        (vec![0.0, -15.0], iso)
+    );
+    let mut table = table;
+    table.set_linetype_scale(None);
+    assert_eq!(
+        (table.linetype_scale(), dashes(&table, 1)),
+        (None, vec![0.0, -6.0])
+    );
+}
+
+#[test]
+fn other_widths_leave_each_color_its_own() {
+    let mut table = PlotStyleTable::plain();
+    table.set_width(1, Some(9));
+    table.set_width(2, Some(70));
+    assert!(!table.set_widths(&[9, 50]), "70 is missing");
+    assert_eq!(table.widths(), PlotStyleTable::plain().widths());
+    assert!(table.set_widths(&[70, 33, 9, 33]));
+    let read = PlotStyleTable::read(&table.file()).unwrap();
+    assert_eq!(read.widths(), [9, 33, 70]);
+    let wide = |color| read.pen(color).lineweight;
+    assert_eq!(wide(1), Some(Lineweight::Hundredths(9)));
+    assert_eq!((wide(2), wide(3)), (Some(Lineweight::Hundredths(70)), None));
 }

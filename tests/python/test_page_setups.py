@@ -42,6 +42,7 @@ from arqstudiocad.page_setups import (
     users,
 )
 from arqstudiocad.plot_styles import PlotStyleLibrary
+from arqstudiocad.plot_table_tools import TableTools
 from arqstudiocad.plotting import PlotLook, PlotSettings, draw, page_settings, preview
 from arqstudiocad.ui import page_setups_dialog, page_view
 from arqstudiocad.ui.page_import_dialog import PageImportDialog
@@ -88,15 +89,22 @@ class World:
             self.application.close_document(source.id)
 
         return PageTools(
-            tables=self.tables,
-            look=PlotLook(USUAL),
+            styles=TableTools(
+                self.document,
+                self.first,
+                self.tables,
+                PlotLook(USUAL),
+                told,
+                lambda old, new: None,
+                lambda name: name,
+                None,
+            ),
             usual=USUAL,
             report=report,
             bring_to_front=self.fronts.append,
             show_whole=whole,
             read=self.application.open_document,
             let_go=let_go,
-            tables_changed=told,
         )
 
     def manager(self, qtbot: QtBot) -> PageSetupsDialog:

@@ -25,6 +25,7 @@ from arqstudiocad.plot_asking import (
     size_text,
 )
 from arqstudiocad.plot_styles import PlotStyleLibrary
+from arqstudiocad.plot_table_tools import TableTools
 from arqstudiocad.plotting import PlotLook, PlotSettings, is_kept, keep, page_settings
 from arqstudiocad.ui import plot_dialog
 from arqstudiocad.ui.plot_dialog import PlotDialog
@@ -151,8 +152,10 @@ def test_the_window_may_change_the_drawing_meanwhile(tmp_path: Path) -> None:
     said: list[str] = []
 
     def changing(draft: PlotDraft, tools: PlotTools) -> None:
+        everywhere = tools.styles.use_everywhere
+        assert everywhere is not None
         said.append(tools.keep(replace(draft.settings, upside_down=True)))
-        said.append(tools.use_everywhere("grayscale.ctb"))
+        said.append(everywhere("grayscale.ctb"))
 
     answers(ui, changing)
     h.run("PLOT")
@@ -218,9 +221,10 @@ class Tools:
         self.tables = PlotStyleLibrary(folder)
         self.kept: list[PlotSettings] = []
         self.everywhere: list[str] = []
+        self.renamed: list[tuple[str, str]] = []
         self.told = 0
 
-    def of(self) -> PlotTools:
+    def of(self, document: CadDocument, layout: int) -> PlotTools:
         def keeps(how: PlotSettings) -> str:
             self.kept.append(how)
             return "kept"
@@ -232,7 +236,14 @@ class Tools:
         def told() -> None:
             self.told += 1
 
-        return PlotTools(self.tables, PlotLook(), keeps, everywhere, told)
+        def renamed(old: str, new: str) -> None:
+            self.renamed.append((old, new))
+
+        look = PlotLook()
+        styles = TableTools(
+            document, layout, self.tables, look, told, renamed, lambda name: name, everywhere
+        )
+        return PlotTools(styles, keeps)
 
 
 def window(
@@ -241,7 +252,8 @@ def window(
     _, _, document, layout = made(tmp_path)
     tools = Tools(tmp_path / "mine")
     draft = PlotDraft(replace(PlotSettings(), **settings), tmp_path / "House.pdf", PlotChoices())
-    dialog = PlotDialog(document, of(document, layout), draft, tools.of(), lambda: list(files))
+    told = tools.of(document, layout)
+    dialog = PlotDialog(document, of(document, layout), draft, told, lambda: list(files))
     qtbot.addWidget(dialog)
     dialog.show()
     settle(qtbot, dialog)
@@ -390,7 +402,11 @@ def test_picking_closes_it_with_what_was_chosen(qtbot: QtBot, tmp_path: Path) ->
 
 
 def seen_red(dialog: PlotDialog) -> bool:
-    image = dialog.view.grab().toImage()
+    return has_red(dialog.view)
+
+
+def has_red(view: QWidget) -> bool:
+    image = view.grab().toImage()
     return any(
         color.red() - color.green() > 60 and color.red() - color.blue() > 60
         for y in range(image.height())
@@ -498,9 +514,8 @@ def test_the_file_is_chosen(qtbot: QtBot, tmp_path: Path, monkeypatch: pytest.Mo
 def test_what_went_wrong_is_said_until_something_changes(qtbot: QtBot, tmp_path: Path) -> None:
     _, _, document, layout = made(tmp_path)
     draft = PlotDraft(PlotSettings(paper=A4), tmp_path / "x.pdf", enlarged=True, problem="No room.")
-    dialog = PlotDialog(
-        document, of(document, layout), draft, Tools(tmp_path / "mine").of(), lambda: []
-    )
+    tools = Tools(tmp_path / "mine").of(document, layout)
+    dialog = PlotDialog(document, of(document, layout), draft, tools, lambda: [])
     qtbot.addWidget(dialog)
     dialog.show()
     settle(qtbot, dialog)

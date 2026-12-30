@@ -142,6 +142,7 @@ pub use arq_document::{
 pub use arq_document::{ListValue, ValueChange, ValueList};
 pub use arq_document::{ListedScale, ScaleList, ScaleRow};
 pub use arq_document::{PlotArea, PlotOffset, PlotPlacing, PlotScale};
+pub use arq_document::{PlotEnd, PlotJoin, PlotLine, PlotStyleValue};
 pub use arq_document::{PlotOptions, PlotPen, PlotStyleProblem, PlotStyleTable};
 pub use arq_document::{Thumbnail, ThumbnailFormat};
 pub use arq_document::{sample_scale, unit_millimetres, usual_scales_in};

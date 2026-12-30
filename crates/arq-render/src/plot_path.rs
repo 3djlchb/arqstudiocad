@@ -5,7 +5,9 @@
 
 use std::sync::Arc;
 
-use crate::plot::{PlotInk, PlotInside, PlotSink, PlotStep, cut};
+use arq_core::PlotEnd;
+
+use crate::plot::{PlotInk, PlotInside, PlotSink, PlotStep, PlotStroke, cut};
 
 /// The most steps gathered in a path: a reader takes longer over one path
 /// that is ten times as long than over ten.
@@ -74,7 +76,7 @@ impl Ends {
 
 #[derive(Clone, PartialEq)]
 enum Style {
-    Line { width: f64 },
+    Line(PlotStroke),
     Area,
 }
 
@@ -129,9 +131,9 @@ impl<'a> Strokes<'a> {
         }
     }
 
-    /// What follows is drawn on `layer`, in `ink`, `width` points wide.
-    pub(crate) fn style(&mut self, layer: Option<&Arc<str>>, ink: PlotInk, width: f64) {
-        self.set(layer, ink, Style::Line { width });
+    /// What follows is drawn on `layer`, in `ink`, as `stroke` says.
+    pub(crate) fn style(&mut self, layer: Option<&Arc<str>>, ink: PlotInk, stroke: PlotStroke) {
+        self.set(layer, ink, Style::Line(stroke));
     }
 
     /// A filled triangle.
@@ -199,7 +201,11 @@ impl<'a> Strokes<'a> {
         } else {
             (1.0, 0.0)
         };
-        let half = DOT_LENGTH / 2.0;
+        // A line that ends where it says is as long as its dots are wide.
+        let half = match &self.style {
+            Style::Line(stroke) if stroke.end == PlotEnd::Butt => stroke.width / 2.0,
+            _ => DOT_LENGTH / 2.0,
+        };
         self.line(
             (p.0 - x * half, p.1 - y * half),
             (p.0 + x * half, p.1 + y * half),
@@ -257,7 +263,7 @@ impl<'a> Strokes<'a> {
             return;
         }
         match self.style {
-            Style::Line { width } => self.sink.stroke(self.ink, width, &self.path),
+            Style::Line(stroke) => self.sink.stroke(self.ink, stroke, &self.path),
             Style::Area => self.sink.fill(self.ink, &self.path, PlotInside::Any),
         }
         self.path.clear();

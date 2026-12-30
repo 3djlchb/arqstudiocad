@@ -191,7 +191,7 @@ class PageSetupsDialog(QDialog):
 
     def _seen_group(self) -> Fieldset:
         self.details = group = Fieldset(" ", self)
-        self.view = PlotView(self._tools.look, self)
+        self.view = PlotView(self._tools.styles.look, self)
         self.view.setMinimumSize(*SEEN)
         group.add(self.view)
         grid = QGridLayout()
@@ -278,7 +278,7 @@ class PageSetupsDialog(QDialog):
         self.details.setTitle(name or tr("Own settings of {name}", name=sheet.name))
         margins = ", ".join(f"{side:g}" for side in (round(each, 1) for each in page.paper[1]))
         table = page.how.plot_styles
-        if table and self._tools.tables.state(table) == "missing":
+        if table and self._tools.styles.tables.state(table) == "missing":
             table = tr("{name} (missing)", name=table)
         texts = (
             page_text(page.paper[0]),

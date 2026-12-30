@@ -34,6 +34,7 @@ from arqstudiocad.object_scales import ObjectScalesEdit
 from arqstudiocad.page_setups import PageAsked, PageTools
 from arqstudiocad.pattern_drafts import PatternDraft
 from arqstudiocad.plot_asking import PlotAnswer, PlotDraft, PlotTools
+from arqstudiocad.plot_table_tools import TableTools
 from arqstudiocad.scale_lists import ScaleListEdit
 from arqstudiocad.tables import TableDialogState
 
@@ -139,6 +140,7 @@ class QuietUi:
         lambda _document, _tools, _asked: None
     )
     page_for_new: bool = False
+    tables_answer: Callable[[TableTools], str] = lambda _tools: ""
     #: What the list of scales is left as (None: cancelled).
     scale_list_answer: Callable[[CadDocument], ScaleListEdit | None] = lambda _document: None
     #: What the scales of the objects are left as (None: cancelled).
@@ -418,6 +420,10 @@ class QuietUi:
     ) -> PlotAnswer | None:
         self.asked.append(f"plot {sheet.name}")
         return None
+
+    def manage_plot_styles(self, tools: TableTools) -> str:
+        self.asked.append("plot styles")
+        return self.tables_answer(tools)
 
     def open_file(self, path: Path) -> bool:
         self.asked.append(f"open {path.name}")

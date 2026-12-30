@@ -271,8 +271,8 @@ def help_texts() -> dict[str, str]:
             "styles, while you work on it."
         ),
         "STYLESMANAGER": tr(
-            "Chooses the plot styles of the layout, gives them to every layout, or brings in the "
-            ".ctb files you have."
+            "Keeps the plot style tables: makes, edits, renames and removes them, brings in "
+            ".ctb files, and gives one to the layouts."
         ),
         "MVIEW": tr(
             "Makes a viewport on the layout, by two corners. It shows the whole model at the "

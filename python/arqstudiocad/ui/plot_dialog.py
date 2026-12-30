@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from arqstudiocad.core import CadDocument, CadLayout, CadPlottedSheet
+from arqstudiocad.core import CadDocument, CadLayout, CadPlotStyles, CadPlottedSheet
 from arqstudiocad.i18n import tr
 from arqstudiocad.layout_making import page_text
 from arqstudiocad.plot_asking import (
@@ -33,8 +33,9 @@ from arqstudiocad.plot_asking import (
 )
 from arqstudiocad.plotting import preview, typed_path
 from arqstudiocad.ui.dialog_look import Check, Fieldset, dialog_sheet, small
-from arqstudiocad.ui.plot_fields import BUTTON, MONOCHROME, PlotFields, bring_tables
+from arqstudiocad.ui.plot_fields import BUTTON, MONOCHROME, PlotFields
 from arqstudiocad.ui.plot_side import AROUND, PlotSide, line_across
+from arqstudiocad.ui.plot_table_desk import TableDesk
 
 #: The window as it opens, in pixels.
 SIZE = (1240, 636)
@@ -57,15 +58,14 @@ class PlotDialog(QDialog):
         self.setWindowTitle(tr("Plot - {name}", name=sheet.name))
         self.setStyleSheet(dialog_sheet(self.palette(), self.fontMetrics().height()))
         self._document, self._sheet, self._tools = document, sheet, tools
-        self._choose_tables = choose_tables
         self._path = draft.path
         self._problem = draft.problem
         self._placed: CadPlottedSheet | None = None
         self.answer: PlotAnswer | None = None
         choices = draft.choices or PlotChoices()
-        look = tools.look
+        look = tools.styles.look
         usual = look.given or (sheet.paper_size or (297.0, 210.0), sheet.margins)
-        self.fields = PlotFields(sheet, usual, tools.tables, draft.settings, self)
+        self.fields = PlotFields(sheet, usual, tools.styles.tables, draft.settings, self)
         self.fields.columns[0].insertWidget(0, self._pdf_group(choices))
         self.keeps = Check(tr("Keep the changes when plotting"), self)
         self.keeps.setChecked(choices.keeps)
@@ -73,7 +73,7 @@ class PlotDialog(QDialog):
         self.side = PlotSide(
             look,
             {
-                "find": (tr("Find it…"), self._bring),
+                "find": (tr("Find it…"), lambda: self.desk.bring()),
                 "monochrome": (
                     tr("Use {name}", name=MONOCHROME),
                     lambda: self.fields.change(plot_styles=MONOCHROME),
@@ -89,12 +89,21 @@ class PlotDialog(QDialog):
         self.view = self.side.view
         self._build()
         self._resize_fields()
+        self.desk = TableDesk(
+            self,
+            self.fields,
+            self._body,
+            self.settings_side,
+            (self.apply, self.larger, self.make, self.cancel),
+            tools.styles,
+            choose_tables,
+            self._follow,
+        )
         self.fields.changed.connect(self._changed)
         self.fields.pick_wanted.connect(self._pick)
-        self.fields.bring_wanted.connect(self._bring)
         self.fields.everywhere_wanted.connect(self._use_everywhere)
         self.view.placed.connect(self._came_out)
-        self._table: tuple[str, bool] | None = None
+        self._table: tuple[str, bool, CadPlotStyles | None] | None = None
         self._follow()
         self.fields.say(self.fields.table_note())
         self.enlarge(draft.enlarged)
@@ -134,7 +143,7 @@ class PlotDialog(QDialog):
         rows = QVBoxLayout(self)
         rows.setContentsMargins(0, 0, 0, 0)
         rows.setSpacing(0)
-        body = QHBoxLayout()
+        body = self._body = QHBoxLayout()
         body.setSpacing(0)
         #: The settings, hidden while the view is enlarged.
         self.settings_side = QWidget(self)
@@ -203,12 +212,14 @@ class PlotDialog(QDialog):
 
     def _follow(self) -> None:
         """Has the view show what is chosen."""
-        how = self.fields.settings
-        table = (how.plot_styles.casefold(), how.styled)
+        how, edited = self.fields.settings, self.desk.edited
+        found = edited
+        if edited is None and how.styled:
+            found = self._tools.styles.tables.find(how.plot_styles)
+        table = (how.plot_styles.casefold(), how.styled, found)
         if table != self._table:
             self._table = table
-            found = self._tools.tables.find(how.plot_styles) if how.styled else None
-            document, layout, look = self._document, self._sheet.id, self._tools.look
+            document, layout, look = self._document, self._sheet.id, self._tools.styles.look
             self.view.show_sheet(lambda: preview(document, layout, found, look))
         self.view.show_settings(how, self.fields.page)
         self._say()
@@ -226,7 +237,7 @@ class PlotDialog(QDialog):
             self._document,
             self._sheet,
             self.fields.settings,
-            self._tools.tables,
+            self._tools.styles.tables,
             placed,
             self.fields.plotted_size,
         )
@@ -249,25 +260,10 @@ class PlotDialog(QDialog):
             self.file.setText(str(typed_path(path, self._path)))
             self.file.setToolTip(self.file.text())
 
-    def _bring(self) -> None:
-        files = self._choose_tables()
-        if not files:
-            return
-        first, said = bring_tables(files, self._tools.tables, self)
-        self._tools.tables_changed()
-        self._table = None
-        wanted = self.fields.settings.plot_styles
-        if first is not None and self._tools.tables.state(wanted) != "found":
-            # Looked for the one that was missing, or for any.
-            self.fields.change(plot_styles=first)
-        else:
-            self.fields.refresh()
-            self._follow()
-        if said:
-            self.fields.say(said)
-
     def _use_everywhere(self) -> None:
-        self.fields.say(self._tools.use_everywhere(self.fields.settings.plot_styles))
+        everywhere = self._tools.styles.use_everywhere
+        if everywhere is not None:
+            self.fields.say(everywhere(self.fields.settings.plot_styles))
 
     def _apply(self) -> None:
         self.said.setText(self._tools.keep(self.fields.settings))
@@ -289,7 +285,15 @@ class PlotDialog(QDialog):
         self.answer = "make", draft
         self.accept()
 
+    def reject(self) -> None:
+        """Out of the editor of the table first, when it is open."""
+        if self.desk.editor is not None:
+            self.desk.close_editor()
+            return
+        super().reject()
+
     def done(self, result: int) -> None:
+        self.desk.close_down()
         self.view.close_down()
         super().done(result)
 

@@ -79,6 +79,7 @@ if TYPE_CHECKING:
     from arqstudiocad.page_setups import PageAsked, PageTools
     from arqstudiocad.pattern_drafts import PatternDraft
     from arqstudiocad.plot_asking import PlotAnswer, PlotDraft, PlotTools
+    from arqstudiocad.plot_table_tools import TableTools
     from arqstudiocad.plotting import Glyphs
 
 log = logging.getLogger(__name__)
@@ -656,6 +657,11 @@ class UiServices(Protocol):
         """The Plot window over ``sheet``, filled from ``draft`` (PLOT, ADR 0074
         D1): what it closed for; None if it was cancelled. ``tools`` is what
         it may do in the drawing meanwhile."""
+        ...
+
+    def manage_plot_styles(self, tools: "TableTools") -> str:
+        """The window that keeps the plot style tables (STYLESMANAGER, ADR
+        0074 D3): what to say of what was done, empty for nothing."""
         ...
 
     def open_file(self, path: Path) -> bool:

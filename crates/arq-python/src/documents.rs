@@ -1554,6 +1554,18 @@ impl CadDocument {
         self.change(|cad| cad.remove_page_setup(name))
     }
 
+    /// Whether some layout or page setup names the plot style table `table`.
+    fn names_plot_styles(&self, table: &str) -> PyResult<bool> {
+        self.read(|cad| cad.document().names_plot_styles(table))
+    }
+
+    /// Has every layout and page setup that names the plot style table `old`
+    /// name `new`: the same one called something else. One undo step. Raises
+    /// when none names it, or for a name that cannot be.
+    fn rename_plot_styles(&self, old: &str, new: &str) -> PyResult<CadChangeSet> {
+        self.change(|cad| cad.rename_plot_styles(old, new))
+    }
+
     /// Brings page setups of `source`, another drawing, one whose name is
     /// taken with a number after it. One undo step. Returns what each is
     /// called here.

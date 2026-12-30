@@ -51,6 +51,7 @@ mod shade;
 mod shade_cpu;
 mod shading;
 mod sheet;
+mod sheet_colors;
 mod thumbnail;
 mod turned;
 mod view;
@@ -76,12 +77,14 @@ pub use outline::{
 pub use outline_image::outline_image;
 pub use overlay::{Overlay, OverlayItem, OverlayLabel};
 pub use plot::{
-    POINTS_PER_MM, PlotInk, PlotInside, PlotLook, PlotPlace, PlotSink, PlotStep, PlotTriangle,
+    POINTS_PER_MM, PlotInk, PlotInside, PlotLook, PlotPlace, PlotSink, PlotStep, PlotStroke,
+    PlotTriangle,
 };
 pub use plot_picture::DOTS as PICTURE_DOTS;
 pub use raster::{Image, Style, preview, render, render_hatch, render_over};
 pub use scene::Scene;
 pub use sheet::{Desk, SheetFrame, SheetLayer, SheetScene, SheetWindow, render_sheet};
+pub use sheet_colors::SheetColors;
 pub use thumbnail::{BMP_SIZE, PNG_SIZE, dib, png, thumbnail};
 pub use view::{Direction, Projection, View};
 pub use visual_style::VisualStyle;

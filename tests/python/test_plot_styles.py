@@ -11,6 +11,7 @@ from test_commands import FakeUi, Harness, harness
 from arqstudiocad.core import CadColor, CadDocument, CadPlotStyles, CadView
 from arqstudiocad.events import PlotStylesChanged
 from arqstudiocad.plot_styles import OURS, PlotStyleLibrary, sheet_of, tables_in
+from arqstudiocad.plot_table_tools import TableTools
 
 A4 = ((297.0, 210.0), (5.0, 5.0, 5.0, 5.0))
 BY_NAME = b"PIAFILEVERSION_2.0,STBVER1,compress\r\npmzlibcodec" + b"\0" * 40
@@ -175,7 +176,7 @@ def test_as_plotted_turns_on_and_off(tmp_path: Path) -> None:
 def test_the_model_has_no_plot_styles(tmp_path: Path) -> None:
     h, document = made(tmp_path)
     h.session.show_layout(document, None)
-    for lines in (("ASPLOTTED",), ("STYLESMANAGER", "C")):
+    for lines in (("ASPLOTTED",), ("-STYLESMANAGER", "C")):
         h.run(*lines)
         assert named(document) == ["", ""]
         h.runner.cancel()
@@ -188,17 +189,17 @@ def test_the_model_has_no_plot_styles(tmp_path: Path) -> None:
 def test_a_table_is_chosen_and_given_to_every_layout(tmp_path: Path) -> None:
     h, document = made(tmp_path)
     a_table(tmp_path / "mine", "Office.ctb")
-    h.run("STYLESMANAGER", "", "OFFICE")
+    h.run("-STYLESMANAGER", "", "OFFICE")
     assert named(document) == ["", "Office.ctb"]
     assert any("None, monochrome.ctb" in line for line in h.messages())
-    h.run("STYLESMANAGER", "C", "nothing", "")
+    h.run("-STYLESMANAGER", "C", "nothing", "")
     assert named(document) == ["", "Office.ctb"], "Enter keeps it"
     assert any("nothing is not among" in line for line in h.messages())
-    h.run("STYLESMANAGER", "A")
+    h.run("-STYLESMANAGER", "A")
     assert named(document) == ["Office.ctb"] * 2
     h.session.report(document, document.undo())
     assert named(document) == ["", "Office.ctb"], "one step"
-    h.run("STYLESMANAGER", "C", "none")
+    h.run("-STYLESMANAGER", "C", "none")
     assert named(document) == ["", ""]
 
 
@@ -212,7 +213,7 @@ def test_tables_are_brought_in(tmp_path: Path) -> None:
     wrong.write_bytes(b"")
     chosen: list[Path] = [first, wrong]
     ui.choose_plot_style_files = lambda: chosen  # type: ignore[method-assign]
-    h.run("STYLESMANAGER", "B")
+    h.run("-STYLESMANAGER", "B")
     library = h.runner.context.plot_styles
     assert library.state("office.ctb") == "found" and len(told) == 1
     assert h.messages()[-2:] == [
@@ -220,14 +221,101 @@ def test_tables_are_brought_in(tmp_path: Path) -> None:
         "wrong.ctb is not a plot style table.",
     ]
     chosen[:] = [a_table(tmp_path / "others", "Office.ctb", 80)]
-    h.run("STYLESMANAGER", "B", "")
+    h.run("-STYLESMANAGER", "B", "")
     assert "yours by that name stays" in h.messages()[-1] and len(told) == 1
-    h.run("STYLESMANAGER", "B", "Y")
+    h.run("-STYLESMANAGER", "B", "Y")
     found = library.find("Office.ctb")
     assert found is not None and found.pen(1)[2] == 80 and len(told) == 2
     chosen.clear()
-    h.run("STYLESMANAGER", "B")
+    h.run("-STYLESMANAGER", "B")
     assert h.runner.active is None and len(told) == 2
+
+
+def test_the_manager_does_things_in_the_drawing(tmp_path: Path) -> None:
+    ui = FakeUi()
+    h, document = made(tmp_path, ui)
+    told: list[PlotStylesChanged] = []
+    h.session.bus.subscribe(PlotStylesChanged, told.append)
+    seen: list[TableTools] = []
+
+    def answer(tools: TableTools) -> str:
+        seen.append(tools)
+        assert tools.use_everywhere is not None
+        assert tools.use_everywhere("Old.ctb") == "Plot styles of every layout: Old.ctb."
+        tools.renamed("OLD.ctb", "New.ctb")
+        tools.renamed("Old.ctb", "Other.ctb")
+        tools.tables_changed()
+        return tools.use("grayscale.ctb")
+
+    ui.tables_answer = answer
+    h.run("STYLESMANAGER")
+    assert named(document) == ["New.ctb", "grayscale.ctb"] and len(told) == 1
+    assert h.messages()[-1] == "Plot styles: grayscale.ctb."
+    assert seen[0].layout == document.front_layout
+    for before in (["New.ctb"] * 2, ["Old.ctb"] * 2, ["", ""]):
+        h.session.report(document, document.undo())
+        assert named(document) == before, "a step each, and none for what nothing names"
+    h.session.show_layout(document, None)
+    said: list[str] = []
+
+    def for_the_model(tools: TableTools) -> str:
+        said.append(tools.use("grayscale.ctb"))
+        return ""
+
+    ui.tables_answer = for_the_model
+    h.run("STYLESMANAGER")
+    assert named(document) == ["", ""] and said == [""], "the model has none"
+
+
+def test_without_a_window_it_is_asked(tmp_path: Path) -> None:
+    h, _ = made(tmp_path)
+    h.run("STYLESMANAGER")
+    assert "Enter plot styles option" in h.prompts()[-1]
+
+
+# The files of the user
+
+
+def test_tables_are_kept_named_and_removed(tmp_path: Path) -> None:
+    library = PlotStyleLibrary(tmp_path / "mine")
+    office = CadPlotStyles.office().with_width([1], 50)
+    library.save("Office.ctb", office)
+    assert library.find("office.CTB") == office and library.whose("OFFICE.ctb") == "own"
+    assert library.called("OFFICE.ctb") == "Office.ctb"
+    library.save("OFFICE.ctb", CadPlotStyles.office())
+    assert os.listdir(tmp_path / "mine") == ["Office.ctb"], "the same, by any capitals"
+    assert library.find("Office.ctb") == CadPlotStyles.office()
+    library.rename("office.ctb", "Pens.ctb")
+    assert library.names()[-1] == "Pens.ctb" and library.find("Office.ctb") is None
+    with pytest.raises(OSError, match="could not be moved"):
+        library.remove("Pens.ctb", lambda _path: False)
+    gone: list[Path] = []
+
+    def away(path: Path) -> bool:
+        gone.append(path)
+        path.unlink()
+        return True
+
+    library.remove("Pens.ctb", away)
+    assert gone == [tmp_path / "mine" / "Pens.ctb"] and library.names() == list(OURS)
+    for name in ("Pens.ctb", "monochrome.ctb"):
+        with pytest.raises(FileNotFoundError):
+            library.remove(name, away)
+    assert library.whose("monochrome.ctb") == "ours" and library.whose("x.ctb") == "nobodys"
+    with pytest.raises(OSError, match="no folder"):
+        PlotStyleLibrary().save("x.ctb", office)
+
+
+def test_what_a_table_may_be_called(tmp_path: Path) -> None:
+    library = PlotStyleLibrary(tmp_path)
+    library.save("Office.ctb", CadPlotStyles.office())
+    for wrong in ("", "  ", ".ctb", "a/b", "a:b", "x" * 300, "con", "LPT1", "a.", "a\tb"):
+        assert library.name_problem(wrong), wrong
+    for taken in ("office", "Office.CTB", "Monochrome"):
+        assert library.name_problem(taken) == "There is another by that name."
+    assert library.name_problem("OFFICE", "Office.ctb") == "", "itself, in capitals"
+    assert library.name_problem("Plumas del estudio 1.5") == ""
+    assert library.free_name("Office") == "Office 2.ctb" and library.free_name("A") == "A.ctb"
 
 
 def test_a_folder_is_brought_in_from_the_model_without_a_window(tmp_path: Path) -> None:
@@ -235,5 +323,5 @@ def test_a_folder_is_brought_in_from_the_model_without_a_window(tmp_path: Path) 
     h.session.show_layout(document, None)
     a_table(tmp_path / "theirs", "One.ctb")
     a_table(tmp_path / "theirs", "Two.ctb")
-    h.run("STYLESMANAGER", "", f'"{tmp_path / "theirs"}"')
+    h.run("-STYLESMANAGER", "", f'"{tmp_path / "theirs"}"')
     assert h.runner.context.plot_styles.names()[-2:] == ["One.ctb", "Two.ctb"]

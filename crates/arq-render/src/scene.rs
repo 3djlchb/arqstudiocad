@@ -16,9 +16,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use arq_core::{
-    CadChangeSet, Document, DrawItem, EntityId, EntityStyle, Lineweight, LineweightSetting, Shape,
-    Sight, SpaceConic, SpaceItem, SpacePath, Transparency, TransparencySetting, pick_among,
-    select_among,
+    CadChangeSet, Document, DrawItem, EntityId, EntityStyle, Lineweight, LineweightSetting,
+    PlotLine, Shape, Sight, SpaceConic, SpaceItem, SpacePath, Transparency, TransparencySetting,
+    pick_among, select_among,
 };
 use arq_geometry::{Bounds2, Line, Point2};
 
@@ -81,6 +81,8 @@ pub(crate) struct EntryStyle {
     /// The layer it is on, said only of what is seen to be plotted
     /// ([`Sight::plotted`]).
     pub(crate) layer: Option<Arc<str>>,
+    /// How a plot style table draws its lines on paper; `None`: as it says.
+    pub(crate) plotted: Option<Arc<PlotLine>>,
 }
 
 impl EntryStyle {
@@ -96,6 +98,7 @@ impl EntryStyle {
             transparency: Transparency::OPAQUE,
             items_vary: false,
             layer: None,
+            plotted: None,
         })
     }
 }
@@ -974,6 +977,7 @@ impl<'a> LineStyles<'a> {
                     transparency,
                     items_vary: false,
                     layer,
+                    plotted: None,
                 })
             })
             .clone()

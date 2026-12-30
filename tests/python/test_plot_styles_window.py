@@ -121,7 +121,7 @@ def test_a_table_brought_in_is_seen_at_once(qtbot: QtBot, tmp_path: Path) -> Non
     path.write_bytes(CadPlotStyles.monochrome().file())
     ui: Any = window.ui
     ui.choose_plot_style_files = lambda: [path]
-    window.runner.execute("STYLESMANAGER")
+    window.runner.execute("-STYLESMANAGER")
     window.runner.execute("B")
     assert not red(pane)
     assert row(window, document).value == "Office.ctb"
