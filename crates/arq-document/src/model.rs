@@ -4,8 +4,8 @@
 //! The model owns the layers (name, color, linetype, lineweight, transparency, description,
 //! on, frozen, locked, plotted), the current layer, and every LINE, CIRCLE
 //! and ARC drawn in plan (geometry, elevation, layer, color): stage 1; and
-//! every LWPOLYLINE drawn in plan ([`OwnedPolyline`], layer, color), the
-//! first of stage 2. Reads of those come from here.
+//! every LWPOLYLINE and INSERT drawn in plan ([`OwnedPolyline`],
+//! [`OwnedInsert`], layer, color), of stage 2. Reads of those come from here.
 //!
 //! The model and the engine's database are written together (write-through):
 //! every operation that changes an owned thing updates both in the same
@@ -24,8 +24,11 @@ use acadrust::tables::normalize_name;
 use crate::document::Document;
 use crate::entity::{Color, Entity, EntityId, PlanGeometry};
 use crate::layers::{Layer, LayerId, read_layer};
+use crate::owned_insert::OwnedInsert;
 use crate::owned_polyline::OwnedPolyline;
-use crate::translate::{color_from_codec, handle, plan_of, read_entity_with, read_polyline};
+use crate::translate::{
+    color_from_codec, handle, plan_of, read_entity_with, read_insert, read_polyline,
+};
 
 /// The geometry the model owns of an entity.
 #[derive(Clone, Debug, PartialEq)]
@@ -34,6 +37,8 @@ pub(crate) enum OwnedShape {
     Plan(PlanGeometry),
     /// An LWPOLYLINE.
     Polyline(OwnedPolyline),
+    /// An INSERT.
+    Insert(OwnedInsert),
 }
 
 /// What the model owns of an entity.
@@ -58,6 +63,25 @@ pub(crate) struct OwnModel {
     pub(crate) entities: Shared<BTreeMap<EntityId, OwnedEntity>>,
 }
 
+/// What the model owns of `e`, if it is of a kind it owns, drawn in plan on
+/// a layer of the table, which `layer` finds by its name.
+fn owned_of<'e>(
+    e: &'e EntityType,
+    layer: impl FnOnce(&'e str) -> Option<LayerId>,
+) -> Option<OwnedEntity> {
+    let shape = match e {
+        EntityType::LwPolyline(p) => OwnedShape::Polyline(OwnedPolyline::read(p).ok()?),
+        EntityType::Insert(i) => OwnedShape::Insert(OwnedInsert::read(i).ok()?),
+        _ => OwnedShape::Plan(plan_of(e)?),
+    };
+    let common = e.common();
+    Some(OwnedEntity {
+        layer: layer(&common.layer)?,
+        color: color_from_codec(common.color),
+        shape,
+    })
+}
+
 impl Document {
     /// The model as the engine's database describes it now.
     fn model_from_engine(&self) -> OwnModel {
@@ -71,11 +95,22 @@ impl Document {
             ..OwnModel::default()
         };
         model.current = self.current_layer_from_engine();
+        // An entity's layer is most often that of the one before: looked up
+        // again only when it is another.
+        let mut last: Option<(&str, LayerId)> = None;
+        let mut layer_named = |name| match last {
+            Some((known, layer)) if known == name => Some(layer),
+            _ => {
+                let layer = self.layer_in_engine(name)?;
+                last = Some((name, layer));
+                Some(layer)
+            }
+        };
         // Collected, the map is built at once, not one insertion at a time.
-        let owned = self
-            .cad()
-            .entities()
-            .filter_map(|e| Some((e.as_entity().handle().value(), self.owned_from_engine(e)?)));
+        let owned = self.cad().entities().filter_map(|e| {
+            let owned = owned_of(e, &mut layer_named)?;
+            Some((e.as_entity().handle().value(), owned))
+        });
         model.entities = Shared::new(owned.collect());
         model
     }
@@ -89,20 +124,8 @@ impl Document {
             .expect("layer 0 always exists")
     }
 
-    /// What the model owns of `e`, if it is of a kind it owns, drawn in
-    /// plan on a layer of the table.
-    fn owned_from_engine(&self, e: &EntityType) -> Option<OwnedEntity> {
-        let shape = match e {
-            EntityType::LwPolyline(p) => OwnedShape::Polyline(OwnedPolyline::read(p).ok()?),
-            _ => OwnedShape::Plan(plan_of(e)?),
-        };
-        let common = e.as_entity();
-        let layer = self.cad().layers.get(common.layer())?.handle.value();
-        Some(OwnedEntity {
-            layer,
-            color: color_from_codec(common.color()),
-            shape,
-        })
+    fn layer_in_engine(&self, name: &str) -> Option<LayerId> {
+        Some(self.cad().layers.get(name)?.handle.value())
     }
 
     /// Builds the whole model from the engine (opening a drawing).
@@ -117,7 +140,7 @@ impl Document {
         let owned = self
             .cad()
             .get_entity(handle(id))
-            .and_then(|e| self.owned_from_engine(e));
+            .and_then(|e| owned_of(e, |name| self.layer_in_engine(name)));
         match owned {
             Some(o) => {
                 Shared::make_mut(&mut self.model.entities).insert(id, o);
@@ -157,6 +180,7 @@ impl Document {
                 entity
             }
             OwnedShape::Polyline(polyline) => read_polyline(codec, polyline),
+            OwnedShape::Insert(insert) => read_insert(codec, insert, self.block_extent(codec)),
         };
         entity.layer = layer.name().to_owned();
         entity.color = owned.color;
@@ -167,7 +191,15 @@ impl Document {
     pub(crate) fn owned_polyline(&self, id: EntityId) -> Option<&OwnedPolyline> {
         match &self.model.entities.get(&id)?.shape {
             OwnedShape::Polyline(polyline) => Some(polyline),
-            OwnedShape::Plan(_) => None,
+            _ => None,
+        }
+    }
+
+    /// The block reference `id` as the model keeps it, if it owns it.
+    pub(crate) fn owned_insert(&self, id: EntityId) -> Option<&OwnedInsert> {
+        match &self.model.entities.get(&id)?.shape {
+            OwnedShape::Insert(insert) => Some(insert),
+            _ => None,
         }
     }
 

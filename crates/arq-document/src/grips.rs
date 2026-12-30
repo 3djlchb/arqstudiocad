@@ -7,6 +7,8 @@
 //! 0059 D5); a table its insertion point, the ends of its columns and rows,
 //! and its corner (ADR 0069 D5).
 
+use std::borrow::Cow;
+
 use arq_geometry::{Geometry2, Point2, Tolerance};
 
 use crate::document::Document;
@@ -88,6 +90,20 @@ impl Document {
         let mut out = Vec::new();
         for &id in ids {
             if !seen.insert(id) {
+                continue;
+            }
+            // A block reference where the model has it: reading it whole
+            // draws its block, for its box. Not one seen elsewhere, at the
+            // annotation scale in use.
+            if let Some(insert) = self.owned_insert(id)
+                && matches!(self.entity_where_seen(id), Some(Cow::Borrowed(_)))
+            {
+                out.push(Grip {
+                    entity: id,
+                    kind: GripKind::Insertion,
+                    point: insert.plan_point(),
+                    vertex_index: None,
+                });
                 continue;
             }
             let Some(e) = self.entity(id) else {

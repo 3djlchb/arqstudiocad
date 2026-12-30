@@ -9,6 +9,7 @@ use crate::cell_text::emphasis_of;
 use crate::entity::{Color, Entity, EntityId, PlanGeometry, TextData};
 use crate::error::{DocumentError, DocumentResult};
 use crate::ocs::{PlanNormal, plan_normal};
+use crate::owned_insert::OwnedInsert;
 use crate::owned_polyline::OwnedPolyline;
 use crate::text_layout::{HAlign, Layout, TextFrame, VAlign, layout, mtext_paragraphs};
 
@@ -54,6 +55,24 @@ pub(crate) fn read_polyline(e: &EntityType, polyline: &OwnedPolyline) -> Entity 
     }
 }
 
+/// Our view of the block reference `e`, which the own model keeps as
+/// `insert`: its details are the model's; its box, `extent`, is that of what
+/// its block draws.
+pub(crate) fn read_insert(e: &EntityType, insert: &OwnedInsert, extent: Option<Bounds2>) -> Entity {
+    let attributes = match e {
+        EntityType::Insert(i) => i.attributes.len(),
+        _ => 0,
+    };
+    Entity {
+        transformable: true,
+        ..read_common(
+            e,
+            extent.or_else(|| codec_bounds(e)),
+            insert.details(attributes),
+        )
+    }
+}
+
 /// What every entity has, with the box and the details given.
 fn read_common(e: &EntityType, bounds: Option<Bounds2>, details: Vec<(String, String)>) -> Entity {
     let common = e.common();
@@ -90,32 +109,7 @@ fn lineweight_text(weight: acadrust::types::LineWeight) -> String {
 
 fn details(e: &EntityType) -> Vec<(String, String)> {
     match e {
-        EntityType::Insert(insert) => vec![
-            ("Block name".to_owned(), insert.block_name.clone()),
-            (
-                "Insertion point".to_owned(),
-                format!(
-                    "{:.6}, {:.6}, {:.6}",
-                    insert.insert_point.x, insert.insert_point.y, insert.insert_point.z
-                ),
-            ),
-            (
-                "Scale".to_owned(),
-                format!(
-                    "{:.6}, {:.6}, {:.6}",
-                    insert.x_scale(),
-                    insert.y_scale(),
-                    insert.z_scale()
-                ),
-            ),
-            (
-                "Rotation".to_owned(),
-                format!("{:.6}", insert.rotation.to_degrees()),
-            ),
-            ("Attributes".to_owned(), insert.attributes.len().to_string()),
-            ("Columns".to_owned(), insert.column_count.to_string()),
-            ("Rows".to_owned(), insert.row_count.to_string()),
-        ],
+        EntityType::Insert(insert) => crate::owned_insert::details_of(insert),
         EntityType::Table(table) => {
             let (at, along) = (table.insertion_point, table.horizontal_direction);
             vec![
