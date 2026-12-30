@@ -4,16 +4,19 @@ color of the other theme, and previews drawn by hand follow the text color."""
 
 import re
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
-from PySide6.QtCore import QPoint, Qt
+from PySide6.QtCore import QEvent, QPoint, Qt
 from PySide6.QtGui import QColor, QImage, QPalette
 from PySide6.QtWidgets import QApplication, QDockWidget, QToolButton
 from pytestqt.qtbot import QtBot
 from ui_fakes import QuietUi
 
+from arqstudiocad.ui.crosshair import Crosshair
 from arqstudiocad.ui.linetype_preview import linetype_preview
 from arqstudiocad.ui.main_window import MainWindow
+from arqstudiocad.ui.overlay import Stroke
 from arqstudiocad.ui.ribbon import NamePanel
 from arqstudiocad.ui.theme import DARK, DARK_DISABLED, LIGHT, LIGHT_DISABLED, Theme, apply_theme
 
@@ -138,3 +141,37 @@ def test_linetype_previews_are_drawn_in_the_theme_s_text_color(
             strict=True,
         )
         assert all(abs(a - b) <= 2 for a, b in channels), (color.name(), text.name())
+
+
+@pytest.mark.parametrize("theme", ["dark", "light"])
+@pytest.mark.parametrize("background", [(33, 40, 48), (255, 255, 255)], ids=["dark", "white"])
+def test_the_rubber_band_is_seen_in_both_themes(
+    qtbot: QtBot,
+    app: QApplication,
+    tmp_path: Path,
+    theme: Theme,
+    background: tuple[int, int, int],
+) -> None:
+    """It took the text's color of the light theme over a drawing that stays
+    dark (maintainer, 2026-12-28)."""
+    from test_point_input import mouse, plan
+
+    apply_theme(app, theme)
+    window = MainWindow(ui=QuietUi())
+    qtbot.addWidget(window)
+    viewport = plan(window, tmp_path)
+    window.session.drafting.set_osnap(False)
+    window.session.drafting.set_polar(False)
+    viewport.set_crosshair(Crosshair(type="arrow"))
+    viewport.set_background(background)
+    viewport.ask_point((10.0, 20.0))
+    mouse(viewport, QEvent.Type.MouseMove, (35.0, 20.0))
+    start = viewport.screen_point((10.0, 20.0))
+    bands = [
+        item.color
+        for item in viewport.overlay().items
+        if isinstance(item, Stroke) and (start.x(), start.y()) in item.points
+    ]
+    assert bands
+    seen = QColor(*background).lightness()
+    assert all(abs(QColor(*color).lightness() - seen) > 100 for color in bands)
