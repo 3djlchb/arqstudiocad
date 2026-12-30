@@ -122,11 +122,7 @@ impl Document {
     /// The name of block `name` as the drawing spells it, if INSERT could
     /// place it and it is not dynamic.
     pub(crate) fn editable_block(&self, name: &str) -> DocumentResult<String> {
-        let block = self
-            .block_names()
-            .into_iter()
-            .find(|n| n.eq_ignore_ascii_case(name))
-            .ok_or_else(|| DocumentError::InvalidBlockName(format!("no block named {name:?}")))?;
+        let block = self.placeable_block(name)?.1.name().to_owned();
         if self.is_dynamic_block(&block) {
             return Err(DocumentError::InvalidBlockName(format!(
                 "{block} is a dynamic block"

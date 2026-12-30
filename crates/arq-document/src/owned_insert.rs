@@ -3,15 +3,14 @@
 //! An INSERT placed in plan is read once into an [`OwnedInsert`]: the block
 //! it draws, where, how large and how turned, and the rows and columns of
 //! an array (MINSERT). The model keeps it, and what asks for a reference by
-//! its id reads it from there. Its attributes, texts of their own, stay in
-//! the engine's record with everything else the model does not own (XDATA,
-//! the linetype…), and so do the block definitions, for now: the reference
-//! names its block, as DWG's does, and what it draws is read from them.
+//! its id reads it from there. It names its block by the definition's id, so
+//! renaming one changes no reference. Its attributes, texts of their own,
+//! stay in the engine's record with everything else the model does not own
+//! (XDATA, the linetype…), and what it draws is read from what its block
+//! holds.
 //!
-//! One on a tilted plane, or with a value that is not finite, is not owned:
-//! the engine keeps it whole, as any other kind.
-
-use std::sync::Arc as Shared;
+//! One on a tilted plane, with a value that is not finite, or whose block is
+//! not there, is not owned: the engine keeps it whole, as any other kind.
 
 use acadrust::entities::Insert;
 use acadrust::{EntityType, Handle};
@@ -20,12 +19,14 @@ use arq_geometry::{GeometryError, Point2, Point3};
 use crate::document::Document;
 use crate::error::{DocumentError, DocumentResult};
 use crate::ocs::{PlanNormal, plan_normal};
+use crate::owned_block::BlockId;
+use crate::translate::handle;
 
 /// A block reference in plan.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct OwnedInsert {
-    /// The block it draws, as the reference spells it.
-    block: Shared<str>,
+    /// The definition it draws.
+    block: BlockId,
     /// Where it is, in the world.
     point: Point3,
     scale: [f64; 3],
@@ -40,9 +41,9 @@ pub(crate) struct OwnedInsert {
 }
 
 impl OwnedInsert {
-    /// `insert` as the model keeps it; refused on a tilted plane and with a
-    /// value that is not finite.
-    pub(crate) fn read(insert: &Insert) -> DocumentResult<Self> {
+    /// `insert`, a reference to `block`, as the model keeps it; refused on a
+    /// tilted plane and with a value that is not finite.
+    pub(crate) fn read(insert: &Insert, block: BlockId) -> DocumentResult<Self> {
         let n = insert.normal;
         let normal = plan_normal(n.x, n.y, n.z).ok_or(DocumentError::NotEditable {
             id: insert.common.handle.value(),
@@ -58,7 +59,7 @@ impl OwnedInsert {
         let at = insert.insert_point;
         let (x, y, z) = normal.map_point(at.x, at.y, at.z);
         Ok(Self {
-            block: Shared::from(insert.block_name.as_str()),
+            block,
             point: Point3::new(x, y, z)?,
             scale: [
                 finite("scale", insert.x_scale())?,
@@ -74,9 +75,9 @@ impl OwnedInsert {
         })
     }
 
-    /// The name of the block it draws.
-    pub(crate) fn block(&self) -> &str {
-        &self.block
+    /// The definition it draws.
+    pub(crate) fn block(&self) -> BlockId {
+        self.block
     }
 
     /// Where it is in the world's plan: its grip.
@@ -89,13 +90,14 @@ impl OwnedInsert {
         copies(self.rows, self.columns)
     }
 
-    /// What Properties lists of it, with its `attributes` counted.
-    pub(crate) fn details(&self, attributes: usize) -> Vec<(String, String)> {
+    /// What Properties lists of it, with its block's name and its
+    /// `attributes` counted.
+    pub(crate) fn details(&self, block: &str, attributes: usize) -> Vec<(String, String)> {
         let p = self.point;
         // Shown in its own coordinates, as the reference holds them.
         let (x, y, z) = self.normal.map_point(p.x(), p.y(), p.z());
         insert_details(
-            &self.block,
+            block,
             [x, y, z],
             self.scale,
             self.rotation,
@@ -149,15 +151,18 @@ pub(crate) fn details_of(insert: &Insert) -> Vec<(String, String)> {
 }
 
 impl Document {
-    /// The block that the reference `h` draws, and how many copies of it:
+    /// The block record that the reference `h` draws, and how many copies of it:
     /// from the own model, or from the engine when the model does not own
-    /// the reference. `None` for anything else.
-    pub(crate) fn placed_block(&self, h: Handle) -> Option<(&str, u64)> {
+    /// the reference. `None` for anything else, and without its block.
+    pub(crate) fn placed_block(&self, h: Handle) -> Option<(Handle, u64)> {
         if let Some(insert) = self.owned_insert(h.value()) {
-            return Some((insert.block(), insert.copies()));
+            return Some((handle(insert.block()), insert.copies()));
         }
         match self.cad().get_entity(h)? {
-            EntityType::Insert(i) => Some((&i.block_name, copies(i.row_count, i.column_count))),
+            EntityType::Insert(i) => {
+                let block = self.cad().block_records.get(&i.block_name)?;
+                Some((block.handle, copies(i.row_count, i.column_count)))
+            }
             _ => None,
         }
     }

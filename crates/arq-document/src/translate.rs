@@ -56,9 +56,14 @@ pub(crate) fn read_polyline(e: &EntityType, polyline: &OwnedPolyline) -> Entity 
 }
 
 /// Our view of the block reference `e`, which the own model keeps as
-/// `insert`: its details are the model's; its box, `extent`, is that of what
-/// its block draws.
-pub(crate) fn read_insert(e: &EntityType, insert: &OwnedInsert, extent: Option<Bounds2>) -> Entity {
+/// `insert`, to the block named `block`: its details are the model's; its
+/// box, `extent`, is that of what its block draws.
+pub(crate) fn read_insert(
+    e: &EntityType,
+    insert: &OwnedInsert,
+    block: &str,
+    extent: Option<Bounds2>,
+) -> Entity {
     let attributes = match e {
         EntityType::Insert(i) => i.attributes.len(),
         _ => 0,
@@ -68,7 +73,7 @@ pub(crate) fn read_insert(e: &EntityType, insert: &OwnedInsert, extent: Option<B
         ..read_common(
             e,
             extent.or_else(|| codec_bounds(e)),
-            insert.details(attributes),
+            insert.details(block, attributes),
         )
     }
 }

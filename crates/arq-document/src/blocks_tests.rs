@@ -209,6 +209,7 @@ fn block_info_tells_what_the_palette_shows() {
     let record = doc.cad_mut().block_records.get_mut("PUERTA").unwrap();
     record.units = 5;
     record.description = "Puerta de 90 cm".to_owned();
+    doc.sync_block("PUERTA");
     let info = doc.block_info("puerta").expect("found ignoring case");
     assert_eq!(info.name, "PUERTA", "spelled as the table spells it");
     assert_eq!(
