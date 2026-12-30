@@ -316,6 +316,11 @@ def help_texts() -> dict[str, str]:
         "TOOLBAR": tr("Shows, hides and customizes the toolbars."),
         "UNITS": tr("Sets the format and the precision of lengths and angles."),
         "SCALELISTEDIT": tr("Adds, changes and removes the scales the drawing offers."),
+        "OBJECTSCALE": tr("Shows and changes the scales of the selected annotations."),
+        "AIOBJECTSCALEADD": tr(
+            "Gives the selected annotations the current scale: they show at it, with its size."
+        ),
+        "AIOBJECTSCALEREMOVE": tr("Takes the current scale from the selected annotations."),
         "RENAME": tr("Renames layers, blocks, styles and other named items."),
         "PURGE": tr("Removes the items the drawing does not use, such as layers and blocks."),
         "OPTIONS": tr("Customizes the program's preferences."),
