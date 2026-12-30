@@ -12,7 +12,7 @@
 //! plan laid square on its paper is; AutoCAD's free orbit, which makes one
 //! in model space, comes with Free Geometry (phase 05).
 
-use arq_core::{Document, KeptView};
+use arq_core::{Document, KeptView, view_axes};
 use arq_geometry::Point3;
 
 /// A direction toward the viewer that is none of the preset views: of
@@ -136,6 +136,15 @@ impl View {
         )
     }
 
+    /// Where the target of a kept view is on this view's plane through the
+    /// origin: files measure from there what of the plane is plotted.
+    pub fn target_of(self, kept: KeptView) -> (f64, f64) {
+        self.middle_of(KeptView {
+            center: (0.0, 0.0),
+            ..kept
+        })
+    }
+
     /// How far the plan is turned, when this is the plan seen from above:
     /// 0 for the plan itself. `None` for any other direction.
     pub fn plan_turn(self) -> Option<f64> {
@@ -255,31 +264,11 @@ impl View {
     /// "from above or below" within 1/64 of the vertical, so a kept center
     /// means the same here and there.
     pub fn axes(self) -> ([f64; 3], [f64; 3]) {
-        let d = unit(self.direction());
-        let hint = if d[0].abs() < ARBITRARY_AXIS && d[1].abs() < ARBITRARY_AXIS {
-            [0.0, 1.0, 0.0]
-        } else {
-            [0.0, 0.0, 1.0]
+        let twist = match self {
+            View::Turned(turned) => turned.twist,
+            _ => 0.0,
         };
-        let along = dot(hint, d);
-        let up = unit([
-            hint[0] - along * d[0],
-            hint[1] - along * d[1],
-            hint[2] - along * d[2],
-        ]);
-        let right = [
-            up[1] * d[2] - up[2] * d[1],
-            up[2] * d[0] - up[0] * d[2],
-            up[0] * d[1] - up[1] * d[0],
-        ];
-        let View::Turned(Turned { twist, .. }) = self else {
-            return (right, up);
-        };
-        // The view turns what is seen counterclockwise: its own axes turn
-        // the other way.
-        let (sin, cos) = twist.sin_cos();
-        let mix = |a: f64, b: f64| [0, 1, 2].map(|i| a * right[i] + b * up[i]);
-        (mix(cos, -sin), mix(sin, cos))
+        view_axes(self.direction(), twist).expect("a direction of some length")
     }
 
     /// The point of the XY plane (z = 0) seen at `(across, up)` on the
@@ -326,10 +315,6 @@ impl Projection {
         (dot(p, self.right), dot(p, self.up))
     }
 }
-
-/// How near the vertical a direction is taken as from above or below by
-/// AutoCAD's arbitrary axis algorithm.
-const ARBITRARY_AXIS: f64 = 1.0 / 64.0;
 
 fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]

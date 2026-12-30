@@ -1,0 +1,29 @@
+The viewports of a sheet painted at once on the CPU, on the reference
+machine, 2026-12-28
+
+LMDE 7, Linux 6.12.122, Intel Core i7-2600 (4 cores, 8 threads), 16 GB.
+Desktop idle but for the code editor.
+
+The compiled module of 18ed9872 and that with this change, in turns, three
+rounds, the order turned round in the second. vw_cpu.py: 1200 x 650, no
+window, 25 frames panned; ms, medians of the rounds' medians.
+
+                                             before    after   ratio
+    over 100,000 lines
+      one viewport                             14.7     14.4    0.98
+      four                                     48.4     25.5    0.53
+      one clipped by a circle                  14.9     15.2    1.02
+      the model alone                          15.2     14.3    0.94
+    over 1,000 lines
+      10 viewports clipped by circles           5.4      4.6    0.85
+      50                                       11.9      6.7    0.56
+      200                                      28.6     12.0    0.42
+
+The first picture of each of the eight is the same to the byte (SHA-256).
+
+Each viewport was painted after the one before. Those that share no pixel of
+the picture are now painted at the same time, each on its own part as before,
+and put back in order. One over another waits for it.
+
+Script (kept on this machine), sha256:
+  vw_cpu.py  6b3b1ba57e78ccfdff6a4f267995451ddb467b07b28e989aab1ed472b2888711

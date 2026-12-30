@@ -27,7 +27,7 @@ from arqstudiocad.object_scales import (
 )
 
 
-def _annotations(
+def annotations_selected(
     ctx: CommandContext, document: CadDocument
 ) -> Generator[Any, Any, CadObjectScales | None]:
     """What the objects selected, or those the user selects now, have; None
@@ -47,6 +47,14 @@ def _annotations(
     return held
 
 
+def check_scale_there(document: CadDocument) -> None:
+    """Refuses to go on where no scale is current: the paper of a sheet."""
+    if document.annotations.of_objects([]).current is None:
+        raise CommandCancelledError(
+            tr("On the paper there is no current scale: enter a viewport, or go to the Model tab.")
+        )
+
+
 def _change(
     ctx: CommandContext,
     document: CadDocument,
@@ -62,11 +70,8 @@ def _change(
 
 def _current(ctx: CommandContext, *, add: bool) -> CommandScript:
     document = ctx.document()
-    if document.annotations.of_objects([]).current is None:
-        raise CommandCancelledError(
-            tr("On the paper there is no current scale: enter a viewport, or go to the Model tab.")
-        )
-    held = yield from _annotations(ctx, document)
+    check_scale_there(document)
+    held = yield from annotations_selected(ctx, document)
     if held is None or held.current is None:
         return
     scale = held.current
@@ -95,7 +100,7 @@ def object_scale(ctx: CommandContext) -> CommandScript:
         yield from object_scale_prompts(ctx)
         return
     document = ctx.document()
-    held = yield from _annotations(ctx, document)
+    held = yield from annotations_selected(ctx, document)
     if held is None:
         return
     edited = ctx.ui.edit_object_scales(document, held)
@@ -108,7 +113,7 @@ def object_scale_prompts(ctx: CommandContext) -> CommandScript:
     """-OBJECTSCALE: lists their scales, adds and removes them by their names
     until it is left. Cancelled, nothing changes."""
     document = ctx.document()
-    held = yield from _annotations(ctx, document)
+    held = yield from annotations_selected(ctx, document)
     if held is None:
         return
     edited = ObjectScalesEdit(held)

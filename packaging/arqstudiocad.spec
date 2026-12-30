@@ -25,9 +25,8 @@ TARGET_ARCH = os.environ.get("ARQ_TARGET_ARCH")  # e.g. universal2 on macOS
 # arqstudiocad.paths resolves it identically frozen or not.
 datas = [
     (str(PACKAGE / "locales"), "arqstudiocad/locales"),
-    (str(ROOT / "resources" / "icons" / "icons_layers"), "resources/icons/icons_layers"),
-    (str(ROOT / "resources" / "icons" / "icons_actions"), "resources/icons/icons_actions"),
-    (str(ROOT / "resources" / "icons" / "icons_draw"), "resources/icons/icons_draw"),
+    # Every folder of it: named one by one, those added later were left out.
+    (str(ROOT / "resources" / "icons"), "resources/icons"),
     (str(ROOT / "resources" / "templates"), "resources/templates"),
     (str(ROOT / "resources" / "linetypes"), "resources/linetypes"),
     (str(ROOT / "resources" / "patterns"), "resources/patterns"),

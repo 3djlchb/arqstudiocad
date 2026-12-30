@@ -790,7 +790,13 @@ CAD = Discipline(
                 RibbonGroup(
                     "annotation_scaling",
                     lambda: tr("Annotation Scaling"),
-                    ("AIOBJECTSCALEADD", "AIOBJECTSCALEREMOVE", "OBJECTSCALE", "SCALELISTEDIT"),
+                    (
+                        "AIOBJECTSCALEADD",
+                        "AIOBJECTSCALEREMOVE",
+                        "OBJECTSCALE",
+                        "SCALELISTEDIT",
+                        "ANNORESET",
+                    ),
                     large=frozenset({"AIOBJECTSCALEADD", "AIOBJECTSCALEREMOVE"}),
                 ),
             ),
@@ -1293,12 +1299,14 @@ CAD = Discipline(
                 ),
                 RibbonGroup(
                     "layout_plotting",
-                    lambda: tr("Plot Styles"),
-                    ("ASPLOTTED", "STYLESMANAGER"),
-                    large=frozenset({"ASPLOTTED", "STYLESMANAGER"}),
+                    lambda: tr("Plot"),
+                    ("PLOT", "PREVIEW", "ASPLOTTED", "STYLESMANAGER"),
+                    large=frozenset({"PLOT", "PREVIEW", "ASPLOTTED", "STYLESMANAGER"}),
                     titles=(
+                        ("PLOT", lambda: tr("Plot PDF")),
+                        ("PREVIEW", lambda: tr("Preview")),
                         ("ASPLOTTED", lambda: tr("As Plotted")),
-                        ("STYLESMANAGER", lambda: tr("Choose Table")),
+                        ("STYLESMANAGER", lambda: tr("Manage Tables")),
                     ),
                 ),
                 RibbonGroup(

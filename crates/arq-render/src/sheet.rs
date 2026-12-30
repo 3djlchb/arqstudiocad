@@ -111,6 +111,22 @@ impl SheetWindow {
         self.view_showing(whole.center(), whole.scale() / sheet.scale())
     }
 
+    /// The middle of what it shows on its view's plane, and how many units of
+    /// the sheet a unit of that is.
+    pub(crate) fn view_plane(&self) -> ((f64, f64), f64) {
+        (self.middle, self.factor)
+    }
+
+    /// What it is clipped to, when that is not its rectangle.
+    pub(crate) fn shape(&self) -> Option<&HatchArea> {
+        self.shape.as_deref()
+    }
+
+    /// How many times longer the linetypes are through it.
+    pub(crate) fn linetypes(&self) -> f64 {
+        self.linetypes
+    }
+
     /// Its edge in pixels when the sheet is seen through `sheet`, as closed
     /// paths: its rectangle, or the shape it is clipped to.
     pub fn edge(&self, sheet: &Camera) -> Vec<Vec<(f64, f64)>> {
@@ -154,6 +170,8 @@ pub struct SheetScene {
     windows: Vec<SheetWindow>,
     /// The table it is seen with, as it will be plotted (ADR 0074 D4).
     plot_styles: Option<Arc<PlotStyleTable>>,
+    /// Whether it shows only what is plotted ([`Sight::plotted`]).
+    plotted: bool,
 }
 
 /// How a window sees the model.
@@ -174,8 +192,67 @@ impl SheetScene {
         page: &Page,
         plot_styles: Option<Arc<PlotStyleTable>>,
     ) -> Option<Self> {
+        Self::build_with(doc, layout, page, plot_styles, false)
+    }
+
+    /// The sheet to be plotted ([`SheetScene::plot`]): without what is on a
+    /// layer that is not, and knowing the layer of each thing.
+    pub fn build_to_plot(
+        doc: &Document,
+        layout: LayoutId,
+        page: &Page,
+        plot_styles: Option<Arc<PlotStyleTable>>,
+    ) -> Option<Self> {
+        Self::build_with(doc, layout, page, plot_styles, true)
+    }
+
+    /// Model space to be plotted, as if it were on a sheet of its own, as
+    /// large as it is: seen as the drawing keeps it, from where and in its
+    /// visual style. `given` is the paper it goes on when the drawing says
+    /// none.
+    pub fn build_model_to_plot(
+        doc: &Document,
+        given: &Page,
+        plot_styles: Option<Arc<PlotStyleTable>>,
+    ) -> Self {
+        let style = doc
+            .current_viewport()
+            .and_then(|viewport| doc.visual_style_of(viewport))
+            .and_then(VisualStyle::from_name)
+            .unwrap_or_default();
+        // Lit faces are a picture: they keep their colors, as in a viewport.
+        let plot_styles = plot_styles.filter(|_| !style.lit());
         let sight = Sight {
             plot_styles: plot_styles.clone(),
+            plotted: true,
+            ..doc.model_sight()
+        };
+        let model = doc.model_layout();
+        let mut page = model.page;
+        if page.size.is_none() {
+            (page.size, page.margins) = (given.size, given.margins);
+        }
+        Self {
+            layout: model.id,
+            page,
+            paper: Scene::build_seen(doc, View::kept_in(doc), style, sight),
+            scenes: Vec::new(),
+            windows: Vec::new(),
+            plot_styles,
+            plotted: true,
+        }
+    }
+
+    fn build_with(
+        doc: &Document,
+        layout: LayoutId,
+        page: &Page,
+        plot_styles: Option<Arc<PlotStyleTable>>,
+        plotted: bool,
+    ) -> Option<Self> {
+        let sight = Sight {
+            plot_styles: plot_styles.clone(),
+            plotted,
             ..doc.sheet_sight(layout)?
         };
         let paper = Scene::build_seen(doc, View::Top, VisualStyle::Wireframe, sight);
@@ -186,6 +263,7 @@ impl SheetScene {
             scenes: Vec::new(),
             windows: Vec::new(),
             plot_styles,
+            plotted,
         };
         sheet.look_again(doc, Vec::new());
         Some(sheet)
@@ -235,6 +313,7 @@ impl SheetScene {
     fn see_paper(&mut self, doc: &Document, sight: Sight) -> bool {
         let sight = Sight {
             plot_styles: self.plot_styles.clone(),
+            plotted: self.plotted,
             ..sight
         };
         if *self.paper.sight() == sight {
@@ -281,10 +360,11 @@ impl SheetScene {
             .map(|(mut window, mut look)| {
                 // Lit faces are a picture: they keep their colors, as every
                 // program plots them. A table of blacks would leave a blot.
-                if let Some((_, style, sight)) = &mut look
-                    && !style.lit()
-                {
-                    sight.plot_styles.clone_from(&self.plot_styles);
+                if let Some((_, style, sight)) = &mut look {
+                    sight.plotted = self.plotted;
+                    if !style.lit() {
+                        sight.plot_styles.clone_from(&self.plot_styles);
+                    }
                 }
                 window.scene = look.map(|look| {
                     let alike = |s: &Scene| {
@@ -335,7 +415,7 @@ impl SheetScene {
         &self.page
     }
 
-    /// The scene of the paper's own objects.
+    /// The scene of the paper's own objects; of model space, all of it.
     pub fn paper(&self) -> &Scene {
         &self.paper
     }
@@ -353,6 +433,11 @@ impl SheetScene {
     /// The scene the viewport `id` shows; `None` when it shows none.
     pub fn scene_of(&self, id: u64) -> Option<&Scene> {
         self.scenes.get(self.window(id)?.scene?)
+    }
+
+    /// What `window`, one of its own, shows.
+    pub(crate) fn scene_shown(&self, window: &SheetWindow) -> Option<&Scene> {
+        self.scenes.get(window.scene?)
     }
 
     /// How many scenes of the model it keeps.
@@ -662,6 +747,18 @@ pub struct SheetLayer<'a> {
     pub(crate) cut: Option<Cut>,
 }
 
+impl SheetLayer<'_> {
+    /// Whether some pixel of the picture is of both.
+    fn overlaps(&self, other: &SheetLayer<'_>) -> bool {
+        let sides = |l: &SheetLayer<'_>| {
+            let ((x, y), (width, height)) = (l.at, l.camera.size());
+            (x, y, x + width, y + height)
+        };
+        let (a, b) = (sides(self), sides(other));
+        a.0 < b.2 && b.0 < a.2 && a.1 < b.3 && b.1 < a.3
+    }
+}
+
 /// An outline to clip to, in pixels of the picture.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Cut {
@@ -685,7 +782,24 @@ pub struct SheetFrame<'a> {
     pub(crate) paper: SheetLayer<'a>,
 }
 
-impl SheetFrame<'_> {
+impl<'a> SheetFrame<'a> {
+    /// The windows in runs, in their order, none of a run over another of
+    /// it: a run is painted in any order, or all of it at once.
+    pub(crate) fn runs_apart(&self) -> Vec<&[SheetLayer<'a>]> {
+        let mut runs = Vec::new();
+        let mut start = 0;
+        for (i, layer) in self.windows.iter().enumerate() {
+            if self.windows[start..i].iter().any(|l| l.overlaps(layer)) {
+                runs.push(&self.windows[start..i]);
+                start = i;
+            }
+        }
+        if start < self.windows.len() {
+            runs.push(&self.windows[start..]);
+        }
+        runs
+    }
+
     /// How many viewports it shows something of.
     pub fn window_count(&self) -> usize {
         self.windows.len()

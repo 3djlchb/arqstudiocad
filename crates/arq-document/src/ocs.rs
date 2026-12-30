@@ -51,6 +51,15 @@ impl PlanNormal {
         }
     }
 
+    /// What a bulge is multiplied by between OCS and world, and back: a
+    /// mirrored OCS turns arcs the other way.
+    pub(crate) fn turn(self) -> f64 {
+        match self {
+            Self::Up => 1.0,
+            Self::Down => -1.0,
+        }
+    }
+
     /// An OCS angle to world, and back (its own inverse too).
     pub(crate) fn map_angle(self, a: f64) -> f64 {
         match self {

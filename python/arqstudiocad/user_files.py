@@ -7,9 +7,33 @@ import logging
 import os
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, Final
+
+from arqstudiocad.i18n import tr
 
 _log = logging.getLogger(__name__)
+
+#: What the name of a file cannot have, and how long it may be.
+FORBIDDEN: Final = '\\/:*?"<>|'
+LONGEST_NAME: Final = 255
+#: The names Windows keeps for itself, whatever their ending.
+RESERVED: Final = frozenset(
+    ["con", "prn", "aux", "nul", *(f"{each}{n}" for each in ("com", "lpt") for n in range(1, 10))]
+)
+
+
+def file_name_problem(name: str, suffix: str) -> str:
+    """Why a file of the user's cannot be called ``name``, its ending
+    ``suffix`` apart; empty when it can."""
+    if not name:
+        return tr("Give it a name.")
+    if len(name) + len(suffix) > LONGEST_NAME or any(
+        each in FORBIDDEN or ord(each) < 32 for each in name
+    ):
+        return tr("A name cannot be so long, nor have any of {characters}", characters=FORBIDDEN)
+    if name.endswith(".") or name.casefold() in RESERVED:
+        return tr("Windows does not let a file be called that.")
+    return ""
 
 
 def write_whole(path: Path, contents: Mapping[str, Any]) -> None:

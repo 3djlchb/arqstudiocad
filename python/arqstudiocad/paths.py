@@ -71,6 +71,13 @@ def sheet_template(language: str) -> Path:
     return file if file.is_file() else templates_dir() / "arqstudiocad-sheets.en.dwt"
 
 
+def title_blocks_template(language: str) -> Path:
+    """Our title blocks (ADR 0074 D13) in ``language``, or in English: public
+    domain (CC0 1.0), made by `tools/make_sheet_templates.py`."""
+    file = templates_dir() / f"arqstudiocad-title-blocks.{language}.dwt"
+    return file if file.is_file() else templates_dir() / "arqstudiocad-title-blocks.en.dwt"
+
+
 PORTABLE_MARKER = "portable.txt"
 
 

@@ -1,14 +1,17 @@
 import os
+import shutil
 from pathlib import Path
 
+import pytest
 from pytestqt.qtbot import QtBot
 from ui_fakes import QuietUi
 
 from arqstudiocad import _core
 from arqstudiocad.__main__ import main
 from arqstudiocad.application import choose_language, desktop_file_name
-from arqstudiocad.check import run_checks
+from arqstudiocad.check import check_resources, run_checks
 from arqstudiocad.i18n import current_language
+from arqstudiocad.paths import icons_dir
 from arqstudiocad.product import APP_ID
 from arqstudiocad.ui.main_window import MainWindow
 
@@ -21,9 +24,28 @@ def test_check_passes_from_source_tree(qtbot: QtBot) -> None:
         "language packs",
         "credits (AUTHORS)",
         "Qt",
+        "resources",
         "settings",
     ]
     assert not failed, failed
+
+
+def test_check_fails_without_every_icon(
+    qtbot: QtBot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The packages carried three of the icons' seventeen folders, and the
+    self-check passed (reference machine, 2026-12-28)."""
+    kept = ("icons_actions", "icons_draw", "icons_layers")
+    for folder in kept:
+        shutil.copytree(icons_dir() / folder, tmp_path / folder)
+    monkeypatch.setattr("arqstudiocad.ui.command_icons.icons_dir", lambda: tmp_path)
+    result = check_resources()
+    assert not result.ok and "icons missing" in result.detail
+
+
+def test_the_packages_take_the_icons_whole() -> None:
+    spec = Path(__file__).resolve().parents[2] / "packaging" / "arqstudiocad.spec"
+    assert '(str(ROOT / "resources" / "icons"), "resources/icons")' in spec.read_text("utf-8")
 
 
 def test_check_command_exit_code(qtbot: QtBot) -> None:

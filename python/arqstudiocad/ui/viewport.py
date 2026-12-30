@@ -132,6 +132,7 @@ from arqstudiocad.core import (
     CadError,
     CadGridSnap,
     CadGrip,
+    CadOtherPlaces,
     CadPlotStyles,
     CadRectangle,
     CadSnap,
@@ -175,12 +176,14 @@ from arqstudiocad.ui.crosshair import (
     crosshair_color,
     crosshair_rects,
     crosshair_strokes,
+    ink_on,
 )
 from arqstudiocad.ui.custom_mark import palette_theme
 from arqstudiocad.ui.grid import grid_colors
 from arqstudiocad.ui.help_popup import Side, help_popups
 from arqstudiocad.ui.layout_paper import PAPER_COLOR
 from arqstudiocad.ui.linetype_render import linetype_shape_glyphs
+from arqstudiocad.ui.other_places import other_places_items
 from arqstudiocad.ui.overlay import (
     RGBA,
     AffineMap,
@@ -239,6 +242,7 @@ from arqstudiocad.ui.world_axes import world_axes_overlay
 
 if TYPE_CHECKING:
     from arqstudiocad.ui.hatch_preview import HatchPreview
+    from arqstudiocad.ui.missing_scales_notice import Pointed
 
 #: LWDEFAULT at first: the width of a lineweight ``Default``, in millimetres
 #: (ADR 0047 D2).
@@ -696,6 +700,7 @@ class Viewport(QWidget):
         self._segment: tuple[Point, Point] | None = None
         # Grips of the selection, and the one being edited.
         self._grips: tuple[CadGrip, ...] = ()
+        self._other_places: CadOtherPlaces | None = None
         self._hot: CadGrip | None = None
         # The view cube and the navigation bar (ADR 0050): whether each
         # shows, the control under the cursor, whether the left button pans
@@ -736,6 +741,8 @@ class Viewport(QWidget):
         self.cells = TableCells(self, document, self.view)
         #: The hatch being made, shown before it is (ADR 0070 D4).
         self.hatching: HatchPreview | None = None
+        #: The annotations pointed at, to be given a scale (ADR 0073 D4).
+        self.pointed: Pointed | None = None
         #: Whether the pointer is being dragged over the cells of a table.
         self._cell_drag = False
         self.cells.pan = self._pan_pixels
@@ -1606,6 +1613,13 @@ class Viewport(QWidget):
             self._grips, self._hot = grips, hot
             self.update()
 
+    def show_other_places(self, places: CadOtherPlaces | None) -> None:
+        """Shows, dashed, what the selection draws at its other scales (ADR
+        0073 D6)."""
+        if places is not self._other_places:
+            self._other_places = places
+            self.update()
+
     def grip_at(self, position: QPointF) -> CadGrip | None:
         """The grip under ``position`` (logical pixels), the closest."""
         ratio = self.devicePixelRatioF()
@@ -1805,6 +1819,10 @@ class Viewport(QWidget):
             event.accept()
             return
         if event.button() == Qt.MouseButton.LeftButton:
+            if self.pointed is not None:
+                self.pointed.press(event.position())
+                event.accept()
+                return
             if self._asking:
                 self._aim(event.position())
                 if self._target is not None:
@@ -2079,6 +2097,11 @@ class Viewport(QWidget):
                 self.grip_double_clicked.emit(grip)
                 event.accept()
                 return
+        if event.button() == Qt.MouseButton.LeftButton and self.pointed is not None:
+            # Two clicks, however quick.
+            self.pointed.press(event.position())
+            event.accept()
+            return
         if event.button() == Qt.MouseButton.LeftButton and not self._asking:
             picked = self.pick_at(event.position())
             if self._asks_space(event.position(), picked):
@@ -2135,6 +2158,10 @@ class Viewport(QWidget):
             at = LASSO_KINDS.index(self._lasso_kind)
             self._lasso_kind = LASSO_KINDS[(at + 1) % len(LASSO_KINDS)]
             self.update()
+            event.accept()
+            return
+        if event.key() == Qt.Key.Key_Escape and self.pointed is not None:
+            self.pointed.leave()
             event.accept()
             return
         if event.key() == Qt.Key.Key_Escape:
@@ -2842,10 +2869,11 @@ class Viewport(QWidget):
             )
         else:
             out = Overlay()
-        text = rgba(self.palette().text().color())
+        background = QColor(*self.view.background)
+        text = rgba(ink_on(background, self.palette().text().color()))
         if self.on_sheet:
             # On the paper, not on the window's colors.
-            text = rgba(crosshair_color(Crosshair(), QColor(*self.view.background)))
+            text = rgba(crosshair_color(Crosshair(), background))
             self._sheet_words(out, text)
             for path in self.view.entered_edge():
                 # The viewport entered, its border thick, as AutoCAD's.
@@ -2858,6 +2886,11 @@ class Viewport(QWidget):
                 scale_tags(self, out, {*self._selected, *(() if entered is None else (entered,))})
         if self.hatching is not None:
             self.hatching.draw(self, out)
+        if self._other_places is not None:
+            logical = partial(_logical, ratio=self.devicePixelRatioF())
+            other_places_items(out, self.view, self._other_places, rgba(SELECTED), logical)
+        if self.pointed is not None:
+            self.pointed.draw(out)
         if self._selected:
             self._outline_strokes(out, self._selected, rgba(SELECTED), 2.0)
         if self._hover is not None:

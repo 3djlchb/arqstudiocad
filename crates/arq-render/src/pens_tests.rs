@@ -42,6 +42,8 @@ fn style(lineweight: Lineweight) -> Arc<EntryStyle> {
         unplotted: None,
         transparency: Transparency::OPAQUE,
         items_vary: false,
+        layer: None,
+        plotted: None,
     })
 }
 
@@ -107,6 +109,8 @@ fn a_blocks_part_keeps_its_linetype_and_takes_its_pens_width() {
         scale: 4.0,
         lineweight: THIN,
         transparency: Transparency::OPAQUE,
+        layer: None,
+        plotted: None,
     }));
     let mut items = vec![part];
     Plotted::default().apply(&pens(), &mut items, style(THIN), 2.0);

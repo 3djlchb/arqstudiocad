@@ -110,6 +110,10 @@ pub struct Sight {
     /// The table whose colors and widths it is seen with, as it will be
     /// plotted (ADR 0074 D4); `None`: with the drawing's own.
     pub plot_styles: Option<Arc<PlotStyleTable>>,
+    /// Whether it is seen as it reaches the paper (ADR 0074 D8): without
+    /// what is on a layer that is not plotted, and each thing saying its
+    /// layer ([`crate::LineStyle::layer`]).
+    pub plotted: bool,
 }
 
 impl Default for Sight {
@@ -120,6 +124,7 @@ impl Default for Sight {
             annotations: None,
             linetypes: 1.0,
             plot_styles: None,
+            plotted: false,
         }
     }
 }

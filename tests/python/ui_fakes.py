@@ -1,7 +1,7 @@
 """Interface services for tests: answers decided by the test, never a
 dialog (a modal dialog in a test would wait forever)."""
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Literal
@@ -29,9 +29,12 @@ from arqstudiocad.core import (
 from arqstudiocad.currencies import CurrencyRegister
 from arqstudiocad.hatch_patterns import HatchPattern
 from arqstudiocad.hatch_settings import Filling
-from arqstudiocad.layout_making import ChosenLayouts, GivenPaper, Picture
+from arqstudiocad.layout_making import ChosenLayouts, DrawLayout
 from arqstudiocad.object_scales import ObjectScalesEdit
+from arqstudiocad.page_setups import PageAsked, PageTools
 from arqstudiocad.pattern_drafts import PatternDraft
+from arqstudiocad.plot_asking import PlotAnswer, PlotDraft, PlotTools
+from arqstudiocad.plot_table_tools import TableTools
 from arqstudiocad.scale_lists import ScaleListEdit
 from arqstudiocad.tables import TableDialogState
 
@@ -130,10 +133,14 @@ class QuietUi:
     #: What a unit of the model is, for the scales (None: cancelled).
     scale_unit_answer: int | Literal["units"] | None = None
     layout_template: Path | None = None
-    layouts_answer: Callable[[CadDocument, Mapping[int, Picture]], ChosenLayouts | None] = (
-        lambda _source, _pictures: None
+    layouts_answer: Callable[[CadDocument, DrawLayout], ChosenLayouts | None] = (
+        lambda _source, _draw: None
     )
-    page_answer: Callable[[Callable[[GivenPaper], None]], bool] = lambda _show: False
+    page_answer: Callable[[CadDocument, PageTools, PageAsked | None], PageAsked | None] = (
+        lambda _document, _tools, _asked: None
+    )
+    page_for_new: bool = False
+    tables_answer: Callable[[TableTools], str] = lambda _tools: ""
     #: What the list of scales is left as (None: cancelled).
     scale_list_answer: Callable[[CadDocument], ScaleListEdit | None] = lambda _document: None
     #: What the scales of the objects are left as (None: cancelled).
@@ -392,20 +399,37 @@ class QuietUi:
         return self.layout_template
 
     def choose_layouts(
-        self, source: CadDocument, pictures: Mapping[int, Picture]
+        self, source: CadDocument, own: Sequence[Path], draw: DrawLayout
     ) -> ChosenLayouts | None:
         self.asked.append("layouts")
-        return self.layouts_answer(source, pictures)
+        return self.layouts_answer(source, draw)
 
-    def set_page(
+    def page_setups(
         self,
         document: CadDocument,
-        layout: CadLayout,
-        usual: GivenPaper,
-        show: Callable[[GivenPaper], None],
-    ) -> bool:
-        self.asked.append(f"page of {layout.name}")
-        return self.page_answer(show)
+        sheet: CadLayout,
+        tools: PageTools,
+        asked: PageAsked | None,
+    ) -> PageAsked | None:
+        self.asked.append(f"page of {sheet.name}")
+        return self.page_answer(document, tools, asked)
+
+    def wants_page_setup(self) -> bool:
+        return self.page_for_new
+
+    def plot(
+        self, document: CadDocument, sheet: CadLayout, draft: PlotDraft, tools: PlotTools
+    ) -> PlotAnswer | None:
+        self.asked.append(f"plot {sheet.name}")
+        return None
+
+    def manage_plot_styles(self, tools: TableTools) -> str:
+        self.asked.append("plot styles")
+        return self.tables_answer(tools)
+
+    def open_file(self, path: Path) -> bool:
+        self.asked.append(f"open {path.name}")
+        return True
 
     def ask_scale_unit(self, document: CadDocument) -> int | Literal["units"] | None:
         self.asked.append("scale unit")

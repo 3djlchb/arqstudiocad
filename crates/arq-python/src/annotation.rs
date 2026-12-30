@@ -8,7 +8,10 @@ use pyo3::prelude::*;
 use crate::changes::CadChangeSet;
 use crate::documents::CadDocument;
 use crate::errors::IntoPy;
+use crate::missing_scales::CadScalesThrough;
 use crate::object_scales::{CadObjectScales, CadScalesChange};
+use crate::scale_places::{CadOtherPlaces, CadPlacesReset};
+use crate::values::PyVector;
 
 /// A scale annotations are seen at.
 #[pyclass(frozen, eq, skip_from_py_object, module = "arqstudiocad._core")]
@@ -131,6 +134,39 @@ impl CadAnnotations {
         })
     }
 
+    /// What the viewport `id` of a layout shows of them, and which it leaves
+    /// out because they lack its scale (ADR 0073 D4). ``CadError`` when there
+    /// is no such viewport.
+    fn through(&self, id: u64) -> PyResult<CadScalesThrough> {
+        let read = |cad: &arq_core::CadDocument| cad.document().scales_through(id);
+        let seen = self.0.get().read(read)?;
+        seen.map(CadScalesThrough)
+            .map_err(arq_core::CadError::from)
+            .py()
+    }
+
+    /// The ids of the model's annotations, on layers that show and wherever
+    /// they are, that lack the scale the viewport `id` shows them at, or with
+    /// None the model's current one; and that scale, 50 for 1:50, to be given
+    /// them. ``CadError`` when there is no such viewport.
+    #[pyo3(signature = (id = None))]
+    fn without(&self, id: Option<u64>) -> PyResult<(f64, Vec<EntityId>)> {
+        let read = |cad: &arq_core::CadDocument| cad.document().annotations_without(id);
+        let found = self.0.get().read(read)?;
+        found.map_err(arq_core::CadError::from).py()
+    }
+
+    /// What each of the annotations `ids` would draw through the viewport
+    /// `id` with its scale, for `CadView.other_places_outlines`, its texts
+    /// with their letters unless there are many; false for one that cannot be
+    /// given it. Changes nothing.
+    fn places_given(&self, id: u64, ids: Vec<EntityId>) -> PyResult<Vec<CadOtherPlaces>> {
+        let read = |cad: &arq_core::CadDocument| cad.document().places_given(id, &ids);
+        let places = self.0.get().read(read)?;
+        let places = places.map_err(arq_core::CadError::from).py()?;
+        Ok(places.into_iter().map(CadOtherPlaces).collect())
+    }
+
     // The objects' own (ADR 0073 D6)
 
     /// What the objects `ids` have of annotation scales, together. One that
@@ -180,6 +216,30 @@ impl CadAnnotations {
         let set =
             |cad: &mut arq_core::CadDocument| cad.set_annotative_height(&ids, height, on_paper);
         self.0.get().edit(set).map(CadChangeSet)
+    }
+
+    /// Moves the objects `ids` by `offset` as their grips do: an annotative
+    /// one only at the scale it is seen at where one works, staying where it
+    /// is at its others; any other as `CadDocument.move_entities`.
+    fn move_where_seen(&self, ids: Vec<EntityId>, offset: PyVector) -> PyResult<CadChangeSet> {
+        let moved = |cad: &mut arq_core::CadDocument| cad.move_where_seen(&ids, offset.0);
+        self.0.get().edit(moved).map(CadChangeSet)
+    }
+
+    /// Puts the objects `ids`, at each of their scales, where they are at the
+    /// one they are seen at, in one undo step (ANNORESET). One on a locked
+    /// layer stays as it is.
+    fn reset_places(&self, ids: Vec<EntityId>) -> PyResult<CadPlacesReset> {
+        let reset = |cad: &mut arq_core::CadDocument| cad.reset_places(&ids);
+        let (count, changes) = self.0.get().edit(reset)?;
+        Ok(CadPlacesReset { count, changes })
+    }
+
+    /// What the objects `ids` draw at the scales they are not seen at where
+    /// one works, for `CadView.other_places_outlines`.
+    fn other_places(&self, ids: Vec<EntityId>) -> PyResult<CadOtherPlaces> {
+        let read = |cad: &arq_core::CadDocument| cad.other_places(&ids);
+        self.0.get().read(read).map(CadOtherPlaces)
     }
 }
 

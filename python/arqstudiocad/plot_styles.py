@@ -14,7 +14,7 @@ from typing import Literal
 
 from arqstudiocad.core import CadDocument, CadLayout, CadPlotStyles
 from arqstudiocad.i18n import tr
-from arqstudiocad.user_files import write_bytes_whole
+from arqstudiocad.user_files import file_name_problem, write_bytes_whole
 
 _log = logging.getLogger(__name__)
 
@@ -45,6 +45,8 @@ _KNOWN: dict[str, Callable[[], CadPlotStyles]] = {
 #: What a sheet's table is: none named, one we have, one we do not, or one by
 #: names.
 type State = Literal["none", "found", "missing", "by_name"]
+#: Whose a table is: it came with the application, it is the user's, or none.
+type Whose = Literal["ours", "own", "nobodys"]
 #: What came of bringing a file: in the folder now, there already, one by its
 #: name but not the same, or why it cannot be used.
 type Outcome = Literal[
@@ -97,6 +99,69 @@ class PlotStyleLibrary:
         ours = {key.casefold(): make for key, make in OURS.items()} | _KNOWN
         make = ours.get(wanted)
         return None if make is None else make()
+
+    def called(self, name: str) -> str:
+        """``name`` as the table is called, its capitals and all; ``name``
+        itself when it is none of those there are."""
+        wanted = name.strip().casefold()
+        return next((each for each in self.names() if each.casefold() == wanted), name)
+
+    def whose(self, name: str) -> Whose:
+        """A file of the user's by the name of one of ours goes before it."""
+        if name.strip().casefold() in self._files():
+            return "own"
+        return "nobodys" if self.find(name) is None else "ours"
+
+    def name_problem(self, typed: str, now: str = "") -> str:
+        """Why a table, now called ``now``, cannot be called as is ``typed``;
+        empty when it can."""
+        name = stem_of(typed)
+        problem = file_name_problem(name, SUFFIX)
+        if problem:
+            return problem
+        full = f"{name}{SUFFIX}".casefold()
+        if full != now.casefold() and self.find(full) is not None:
+            return tr("There is another by that name.")
+        return ""
+
+    def free_name(self, stem: str) -> str:
+        """``stem``, with a number after it when there is a table by it."""
+        name, number = f"{stem}{SUFFIX}", 1
+        while self.find(name) is not None:
+            number += 1
+            name = f"{stem} {number}{SUFFIX}"
+        return name
+
+    def save(self, name: str, table: CadPlotStyles) -> None:
+        """Keeps ``table`` as the user's own ``name``, in the place of the one
+        by that name. Raises ``OSError``."""
+        if self.folder is None:
+            raise OSError("there is no folder for the plot style tables")
+        path = self._files().get(name.casefold()) or self.folder / name
+        self.folder.mkdir(parents=True, exist_ok=True)
+        try:
+            write_bytes_whole(path, table.file())
+        except OSError:
+            path.with_name(path.name + ".tmp").unlink(missing_ok=True)
+            raise
+
+    def rename(self, name: str, to: str) -> None:
+        """Calls the user's ``name`` something else. Raises ``OSError``."""
+        path = self._path(name)
+        path.rename(path.with_name(to))
+
+    def remove(self, name: str, bin_it: Callable[[Path], bool]) -> None:
+        """Has ``bin_it`` take the user's ``name`` away, which says whether it
+        did. Raises ``OSError`` when it did not."""
+        path = self._path(name)
+        if not bin_it(path):
+            raise OSError(f"{path.name} could not be moved to the bin")
+
+    def _path(self, name: str) -> Path:
+        path = self._files().get(name.strip().casefold())
+        if path is None:
+            raise FileNotFoundError(f"{name} is none of the user's")
+        return path
 
     def _table(self, path: Path) -> CadPlotStyles | None:
         """What ``path`` holds, read again only when it changed."""
@@ -180,13 +245,22 @@ def _table_of(path: Path) -> CadPlotStyles | None:
         return None
 
 
+def stem_of(name: str) -> str:
+    """The name of a table as the user says it: without its ending."""
+    name = name.strip()
+    return name[: -len(SUFFIX)].rstrip() if name.casefold().endswith(SUFFIX) else name
+
+
 def table_text(name: str) -> str:
     """The table a sheet names, as it is said."""
     return name or tr("None")
 
 
 def sheet_of(document: CadDocument, layout: int) -> CadLayout | None:
-    return next((each for each in document.layouts if each.id == layout), None)
+    """The layout ``layout``, or the model for its own."""
+    found = next((each for each in document.layouts if each.id == layout), None)
+    model = document.model_layout if found is None else None
+    return model if model is not None and model.id == layout else found
 
 
 def tables_in(path: Path) -> list[Path]:

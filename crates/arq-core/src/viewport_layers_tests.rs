@@ -102,6 +102,11 @@ fn moving_either_moves_both_with_what_is_shown() {
         assert_eq!(sheet.seen(), before);
         sheet.cad.redo().unwrap();
         assert_eq!(sheet.seen(), after);
+        // So do its grips, which move annotations where they are seen.
+        sheet.cad.undo().unwrap();
+        let by = Vector2::new(30.0, -10.0).unwrap();
+        sheet.cad.move_where_seen(&[id], by).unwrap();
+        assert_eq!(sheet.seen(), after);
     }
 }
 

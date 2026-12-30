@@ -9,7 +9,8 @@ from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QApplication, QStyleOption
 
 from arqstudiocad.paths import icons_dir
-from arqstudiocad.ui.theme import Theme
+from arqstudiocad.product import APP_ID
+from arqstudiocad.ui.theme import THEMES, Theme
 from arqstudiocad.workspaces import BLOCK_DATA
 
 _ACTION_ICONS = {
@@ -143,6 +144,9 @@ _OTHER_ICONS = {
     "LAYOUTNEW": ("icons_layouts", "layout-new"),
     "LAYOUT T": ("icons_layouts", "layout-template"),
     "PAGESETUP": ("icons_layouts", "layout-page"),
+    "PLOT": ("icons_layouts", "layout-plot"),
+    "PREVIEW": ("icons_layouts", "layout-preview"),
+    "PUBLISH": ("icons_layouts", "layout-plot"),
     "ASPLOTTED": ("icons_layouts", "layout-plotted"),
     "STYLESMANAGER": ("icons_layouts", "layout-plot-styles"),
     "MVIEW": ("icons_layouts", "viewport-rectangular"),
@@ -168,6 +172,7 @@ _OTHER_ICONS = {
     "AIOBJECTSCALEADD": ("icons_annotate", "object-scale-add"),
     "AIOBJECTSCALEREMOVE": ("icons_annotate", "object-scale-remove"),
     "OBJECTSCALE": ("icons_annotate", "object-scales"),
+    "ANNORESET": ("icons_annotate", "object-scale-places"),
     "RIBBONTABS": ("icons_manage", "ribbon-tab-order"),
     # Interface Settings (ADR 0055) and its pages' commands, their own
     # drawings (maintainer, 2026-12-14, proposal A of each).
@@ -381,6 +386,7 @@ _DRAFTING_ICONS = {
     "LWT": "lineweight-18.svg",
     "TRANSPARENCY": "transparency-18.svg",
     "ANNOALL": "annotations-18.svg",
+    "ANNOAUTO": "annotations-automatic-18.svg",
 }
 #: The icons' sides: small buttons, menus and classic toolbars; large ribbon
 #: buttons (Open CAD Studio's ``SMALL_ICON`` and ``LARGE_ICON``).
@@ -833,3 +839,28 @@ def drafting_icon(switch: str, theme: Theme) -> QIcon:
         return QIcon()
     theme_directory = "dark-themes" if theme == "dark" else "clear-themes"
     return QIcon(str(icons_dir() / "icons_snaps" / theme_directory / name))
+
+
+def missing_icons() -> list[Path]:
+    """The drawings the interface asks for that are not where they should: a
+    package must carry them all (``--check``)."""
+    files = [
+        path
+        for find, names in (
+            (draw_icon_files, _DRAW_ICONS),
+            (modify_icon_files, _MODIFY_ICONS),
+            (home_icon_files, _HOME_ICONS),
+            (other_icon_files, _OTHER_ICONS),
+            (viewport_icon_files, _VIEWPORT_ICONS),
+            (table_icon_files, _TABLE_ICONS),
+            (hatch_icon_files, _HATCH_ICONS),
+            (control_icon_files, _CONTROL_ICONS),
+            (view_icon_files, _VIEWS),
+        )
+        for name in names
+        for theme in THEMES
+        for path in find(name, theme).values()
+    ]
+    files += [icons_dir() / "cursors" / name for name in ("orbit.svg", "zoom.svg")]
+    files.append(icons_dir() / f"{APP_ID}.svg")
+    return [path for path in files if not path.is_file()]

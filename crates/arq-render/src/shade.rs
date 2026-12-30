@@ -91,6 +91,8 @@ pub(crate) struct LineRun {
     /// follows ([`silhouette_shift`]), where its own faces, seen edge-on
     /// there, cannot hide it whatever way a rasterizer rounds.
     pub(crate) outward: Option<(f64, f64)>,
+    /// Its entity's layer, said only of what is seen to be plotted.
+    pub(crate) layer: Option<Arc<str>>,
 }
 
 /// How many pixels a silhouette `px` pixels wide is drawn out of the
@@ -571,6 +573,7 @@ impl Shade {
                 points,
                 bounds: bounds.bounds(),
                 outward: None,
+                layer: entry.style.layer.clone(),
             }
         };
         let faces = each_part(&face_items, face_parts, face_work, |part| {
@@ -647,6 +650,7 @@ impl Shade {
                 points,
                 bounds: bounds.bounds(),
                 outward,
+                layer: entry.style.layer.clone(),
             }
         }));
         Shade {

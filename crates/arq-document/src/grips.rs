@@ -7,11 +7,13 @@
 //! 0059 D5); a table its insertion point, the ends of its columns and rows,
 //! and its corner (ADR 0069 D5).
 
+use std::borrow::Cow;
+
 use arq_geometry::{Geometry2, Point2, Tolerance};
 
 use crate::document::Document;
 use crate::entity::EntityId;
-use crate::translate::{handle, whole_grip};
+use crate::translate::whole_grip;
 
 /// What a grip stands for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -90,6 +92,20 @@ impl Document {
             if !seen.insert(id) {
                 continue;
             }
+            // A block reference where the model has it: reading it whole
+            // draws its block, for its box. Not one seen elsewhere, at the
+            // annotation scale in use.
+            if let Some(insert) = self.owned_insert(id)
+                && matches!(self.entity_where_seen(id), Some(Cow::Borrowed(_)))
+            {
+                out.push(Grip {
+                    entity: id,
+                    kind: GripKind::Insertion,
+                    point: insert.plan_point(),
+                    vertex_index: None,
+                });
+                continue;
+            }
             let Some(e) = self.entity(id) else {
                 continue;
             };
@@ -160,31 +176,17 @@ impl Document {
                         }
                         add(GripKind::Center, middle, None);
                         add(GripKind::Viewport, middle, None);
-                    } else if let Some(points) = self.dimension_grip_points(id) {
+                    } else if let Some(points) = self.dimension_grips_seen(id) {
                         for (i, point) in points {
                             add(GripKind::Dimension, point, Some(i));
                         }
-                    } else if let Some(acadrust::EntityType::LwPolyline(polyline)) =
-                        self.cad().get_entity(handle(id))
-                    {
-                        if let Some(normal) = crate::ocs::plan_normal(
-                            polyline.normal.x,
-                            polyline.normal.y,
-                            polyline.normal.z,
-                        ) {
-                            for (index, vertex) in polyline.vertices.iter().enumerate() {
-                                let (x, y, _) = normal.map_point(
-                                    vertex.location.x,
-                                    vertex.location.y,
-                                    polyline.elevation,
-                                );
-                                if let Ok(point) = Point2::new(x, y) {
-                                    add(GripKind::Vertex, point, Some(index));
-                                }
-                            }
+                    } else if let Ok(polyline) = self.polyline(id) {
+                        for (index, vertex) in polyline.vertices().iter().enumerate() {
+                            add(GripKind::Vertex, vertex.point, Some(index));
                         }
                     } else if let Some((insertion, point)) =
-                        self.cad().get_entity(handle(id)).and_then(whole_grip)
+                        // An annotative object, at the scale it is seen at.
+                        self.entity_where_seen(id).and_then(|e| whole_grip(&e))
                     {
                         let kind = if insertion {
                             GripKind::Insertion

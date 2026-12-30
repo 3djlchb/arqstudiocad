@@ -179,12 +179,15 @@ def test_in_the_block_editor_there_are_none(tmp_path: Path) -> None:
 
 def test_what_could_not_be_done_is_said_too() -> None:
     def change(**counts: int) -> CadScalesChange:
-        given = {"added": 0, "removed": 0, "last": 0, "unable": 0, **counts}
+        given = {"added": 0, "removed": 0, "last": 0, "unable": 0, "locked": 0, **counts}
         return cast("CadScalesChange", SimpleNamespace(**given))
 
     unable = "Not given to 2: leaders, tolerances and some dimensions do not take scales yet."
     assert added_text(change(unable=2), "1:50") == unable
     assert added_text(change(added=3, unable=2), "1:50") == f"Scale 1:50 added to 3. {unable}"
+    locked = "Scale 1:50 added to 3. {} on a locked layer."
+    assert added_text(change(added=3, locked=1), "1:50") == locked.format("1 was")
+    assert added_text(change(added=3, locked=2), "1:50") == locked.format("2 were")
     assert changed_text(change(unable=2), 5).endswith(f": 5. {unable}")
     last = "Kept by 1: it is their only scale."
     assert removed_text(change(removed=2, last=1), "1:50") == f"Scale 1:50 removed from 2. {last}"
@@ -409,10 +412,11 @@ def test_its_scales_open_the_dialog(qtbot: QtBot, tmp_path: Path) -> None:
 def test_the_ribbon_and_the_menu_have_them(qtbot: QtBot) -> None:
     window = make_window(qtbot)
     window.session.new_document()
-    names = ("AIOBJECTSCALEADD", "AIOBJECTSCALEREMOVE", "OBJECTSCALE")
+    names = ("AIOBJECTSCALEADD", "AIOBJECTSCALEREMOVE", "OBJECTSCALE", "ANNORESET")
     groups = {g.group.name: g.group for g in ribbon_groups(window)}
     scaling = groups["annotation_scaling"]
-    assert scaling.commands == (*names, "SCALELISTEDIT") and scaling.large == set(names[:2])
+    assert scaling.commands == (*names[:3], "SCALELISTEDIT", "ANNORESET")
+    assert scaling.large == set(names[:2])
     actions = [window.command_actions[name] for name in names]
     assert window._object_scale_menu.actions() == actions
     assert all(not action.icon().isNull() for action in actions)

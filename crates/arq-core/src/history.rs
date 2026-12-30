@@ -10,9 +10,11 @@
 use std::path::Path;
 
 use arq_document::{
-    Brought, Change, ChangeSet, Document, EntityId, GridSnap, LayerId, LayoutId, NewViewport,
-    PageSetup, ScaleRow, Space, TiledViewport, ViewportChange, ViewportLayout,
+    Brought, Change, ChangeSet, Document, DocumentResult, EntityId, GivenSetup, GridSnap, LayerId,
+    LayoutId, NewViewport, PageSetup, PlotOptions, PlotPlacing, ScaleRow, SheetKind, Space,
+    TiledViewport, ViewportChange, ViewportLayout,
 };
+use arq_geometry::Bounds2;
 
 use crate::error::{CadError, CadResult};
 use crate::spatial_index::SpatialIndex;
@@ -476,6 +478,102 @@ impl CadDocument {
         Ok(summary)
     }
 
+    /// Has what names the plot style table `old` name `new`
+    /// (`Document::rename_plot_styles`), one undo step.
+    pub fn rename_plot_styles(&mut self, old: &str, new: &str) -> CadResult<ChangeSet> {
+        let ((), summary) =
+            self.transact("STYLESMANAGER", |doc| Ok(doc.rename_plot_styles(old, new)?))?;
+        Ok(summary)
+    }
+
+    /// Keeps in the page of the layout `id` how it is plotted
+    /// (`Document::set_plot_setup`), one undo step.
+    pub fn set_plot_setup(
+        &mut self,
+        id: LayoutId,
+        plot_styles: &str,
+        options: PlotOptions,
+        placing: Option<&PlotPlacing>,
+    ) -> CadResult<ChangeSet> {
+        let ((), summary) = self.transact("PAGESETUP", |doc| {
+            Ok(doc.set_plot_setup(id, plot_styles, options, placing)?)
+        })?;
+        Ok(summary)
+    }
+
+    /// Gives `layouts` a page of their own and how it is plotted
+    /// (`Document::change_setup`), one undo step.
+    pub fn change_setup(
+        &mut self,
+        layouts: &[LayoutId],
+        given: &GivenSetup,
+    ) -> CadResult<ChangeSet> {
+        self.page_setup(|doc| doc.change_setup(layouts, given))
+    }
+
+    /// Keeps a page setup with a name, or changes one and the sheets that
+    /// use it (`Document::put_page_setup`), one undo step.
+    pub fn put_page_setup(
+        &mut self,
+        name: &str,
+        given: &GivenSetup,
+        instead_of: Option<&str>,
+    ) -> CadResult<ChangeSet> {
+        self.page_setup(|doc| doc.put_page_setup(name, given, instead_of))
+    }
+
+    /// Gives `layouts` a page setup with a name (`Document::use_page_setup`),
+    /// one undo step.
+    pub fn use_page_setup(&mut self, layouts: &[LayoutId], name: &str) -> CadResult<ChangeSet> {
+        self.page_setup(|doc| doc.use_page_setup(layouts, name))
+    }
+
+    /// Gives model space a page (`Document::set_model_page`), one undo step.
+    pub fn set_model_page(&mut self, given: &GivenSetup) -> CadResult<ChangeSet> {
+        self.page_setup(|doc| doc.set_model_page(given))
+    }
+
+    /// Keeps a page setup with a name for model space
+    /// (`Document::put_model_page_setup`), one undo step.
+    pub fn put_model_page_setup(&mut self, name: &str, given: &GivenSetup) -> CadResult<ChangeSet> {
+        self.page_setup(|doc| doc.put_model_page_setup(name, given))
+    }
+
+    /// Removes a page setup with a name (`Document::remove_page_setup`), one
+    /// undo step.
+    pub fn remove_page_setup(&mut self, name: &str) -> CadResult<ChangeSet> {
+        self.page_setup(|doc| doc.remove_page_setup(name))
+    }
+
+    /// Puts the viewports of the layout `id` on its paper as they were on
+    /// another (`Document::fit_viewports`), one undo step.
+    pub fn fit_viewports(
+        &mut self,
+        id: LayoutId,
+        before: Bounds2,
+        into: Option<Bounds2>,
+    ) -> CadResult<ChangeSet> {
+        self.page_setup(|doc| doc.fit_viewports(id, before, into))
+    }
+
+    fn page_setup(
+        &mut self,
+        change: impl FnOnce(&mut Document) -> DocumentResult<()>,
+    ) -> CadResult<ChangeSet> {
+        let ((), summary) = self.transact("PAGESETUP", |doc| Ok(change(doc)?))?;
+        Ok(summary)
+    }
+
+    /// Brings page setups of another drawing (`Document::bring_page_setups`),
+    /// one undo step; what each is called here.
+    pub fn bring_page_setups(
+        &mut self,
+        source: &Document,
+        names: &[&str],
+    ) -> CadResult<(Vec<String>, ChangeSet)> {
+        self.transact("PAGESETUP", |doc| Ok(doc.bring_page_setups(source, names)?))
+    }
+
     /// Shows the layout `id` as it will be plotted, or as it is drawn
     /// (`Document::show_plot_styles`), one undo step.
     pub fn show_plot_styles(&mut self, id: LayoutId, shown: bool) -> CadResult<ChangeSet> {
@@ -488,6 +586,57 @@ impl CadDocument {
     /// (`Document::set_scale_unit`): one undo step.
     pub fn set_scale_unit(&mut self, unit: Option<i16>) -> CadResult<ChangeSet> {
         let ((), summary) = self.transact("UNITS", |doc| Ok(doc.set_scale_unit(unit)?))?;
+        Ok(summary)
+    }
+
+    /// Says which template each sheet of `layouts` was made with, or none
+    /// (`Document::set_sheet_template`): one undo step.
+    pub fn set_sheet_template(
+        &mut self,
+        layouts: &[LayoutId],
+        name: Option<&str>,
+    ) -> CadResult<ChangeSet> {
+        let ((), summary) = self.transact("LAYOUT", |doc| {
+            for &id in layouts {
+                doc.set_sheet_template(id, name)?;
+            }
+            Ok(())
+        })?;
+        Ok(summary)
+    }
+
+    /// Says `said` of the title block of the sheet `layout`, or nothing
+    /// (`Document::set_sheet_title`): one undo step.
+    pub fn set_sheet_title(
+        &mut self,
+        layout: LayoutId,
+        said: Option<&str>,
+    ) -> CadResult<ChangeSet> {
+        let ((), summary) =
+            self.transact("LAYOUT", |doc| Ok(doc.set_sheet_title(layout, said)?))?;
+        Ok(summary)
+    }
+
+    /// Says which kind of plan each sheet of `layouts` is, or that it is none
+    /// (`Document::set_sheet_kind`): one undo step.
+    pub fn set_sheet_kind(
+        &mut self,
+        layouts: &[LayoutId],
+        kind: Option<&SheetKind>,
+    ) -> CadResult<ChangeSet> {
+        let ((), summary) = self.transact("LAYOUT", |doc| {
+            for &id in layouts {
+                doc.set_sheet_kind(id, kind)?;
+            }
+            Ok(())
+        })?;
+        Ok(summary)
+    }
+
+    /// Renames several layouts at once (`Document::rename_layouts`): one undo
+    /// step.
+    pub fn rename_layouts(&mut self, names: &[(LayoutId, String)]) -> CadResult<ChangeSet> {
+        let ((), summary) = self.transact("LAYOUT", |doc| Ok(doc.rename_layouts(names)?))?;
         Ok(summary)
     }
 

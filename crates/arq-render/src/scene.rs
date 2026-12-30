@@ -16,9 +16,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use arq_core::{
-    CadChangeSet, Document, DrawItem, EntityId, EntityStyle, Lineweight, LineweightSetting, Shape,
-    Sight, SpaceConic, SpaceItem, SpacePath, Transparency, TransparencySetting, pick_among,
-    select_among,
+    CadChangeSet, Document, DrawItem, EntityId, EntityStyle, Lineweight, LineweightSetting,
+    PlotLine, Shape, Sight, SpaceConic, SpaceItem, SpacePath, Transparency, TransparencySetting,
+    pick_among, select_among,
 };
 use arq_geometry::{Bounds2, Line, Point2};
 
@@ -78,6 +78,11 @@ pub(crate) struct EntryStyle {
     /// placeholder, always one pixel wide. Kept here, not in the entry, so
     /// an entry stays as small as the renderers' walk wants it.
     pub(crate) items_vary: bool,
+    /// The layer it is on, said only of what is seen to be plotted
+    /// ([`Sight::plotted`]).
+    pub(crate) layer: Option<Arc<str>>,
+    /// How a plot style table draws its lines on paper; `None`: as it says.
+    pub(crate) plotted: Option<Arc<PlotLine>>,
 }
 
 impl EntryStyle {
@@ -92,6 +97,8 @@ impl EntryStyle {
             unplotted: None,
             transparency: Transparency::OPAQUE,
             items_vary: false,
+            layer: None,
+            plotted: None,
         })
     }
 }
@@ -862,6 +869,9 @@ fn projected_conic(conic: &SpaceConic, projection: &Projection) -> Option<arq_ge
     .ok()
 }
 
+/// What entities drawn alike have in common ([`LineStyles::styles`]).
+type StyleKey = (Arc<str>, u64, Lineweight, Transparency, Option<Arc<str>>);
+
 /// The linetypes a scene draws its entities in, each name and pattern
 /// shared by every entity drawn in it: resolved once a layer and a name,
 /// not once an entity.
@@ -881,8 +891,8 @@ struct LineStyles<'a> {
     /// A resolved name and its pattern, by that name as written.
     named: HashMap<String, (Arc<str>, Arc<[f64]>)>,
     /// One style for every entity drawn alike: by name, scale, lineweight
-    /// and transparency.
-    styles: HashMap<(Arc<str>, u64, Lineweight, Transparency), Arc<EntryStyle>>,
+    /// transparency and, when it is said, layer.
+    styles: HashMap<StyleKey, Arc<EntryStyle>>,
     continuous: Arc<EntryStyle>,
 }
 
@@ -946,8 +956,16 @@ impl<'a> LineStyles<'a> {
         if annotations.is_some_and(|sight| self.doc.is_annotation_dimmed(id, &sight)) {
             transparency = transparency.dimmed();
         }
+        let layer: Option<Arc<str>> = self.sight.plotted.then(|| layer.into());
+        let alike = (
+            name.clone(),
+            scale.to_bits(),
+            lineweight,
+            transparency,
+            layer.clone(),
+        );
         self.styles
-            .entry((name.clone(), scale.to_bits(), lineweight, transparency))
+            .entry(alike)
             .or_insert_with(|| {
                 Arc::new(EntryStyle {
                     name,
@@ -958,6 +976,8 @@ impl<'a> LineStyles<'a> {
                     unplotted: None,
                     transparency,
                     items_vary: false,
+                    layer,
+                    plotted: None,
                 })
             })
             .clone()

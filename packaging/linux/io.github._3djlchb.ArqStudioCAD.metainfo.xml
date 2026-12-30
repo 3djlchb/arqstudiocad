@@ -20,8 +20,8 @@
       nativo y DXF como alternativa abierta. Su núcleo está escrito en Rust, su
       capa de aplicación en Python y su interfaz en Qt.
     </p>
-    <p>This is a pre-alpha version: it cannot draw yet.</p>
-    <p xml:lang="es">Esta es una versión pre-alfa: todavía no permite dibujar.</p>
+    <p>This is a pre-alpha version, not for production work yet.</p>
+    <p xml:lang="es">Esta es una versión pre-alfa, todavía no apta para trabajos de producción.</p>
   </description>
   <launchable type="desktop-id">io.github._3djlchb.ArqStudioCAD.desktop</launchable>
   <url type="homepage">https://github.com/3djlchb/arqstudiocad</url>
