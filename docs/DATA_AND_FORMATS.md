@@ -16,7 +16,7 @@ one is for, its adapter and its state. Master plan §5–§6; decisions in
   as a `ChangeSet` (contract §6).
 - **Ownership** is staged (ADR 0018 D2): the own model is authoritative for
   the kinds it owns (layers, LINE, CIRCLE, ARC, an ELLIPSE or SPLINE lying
-  in the plan, LWPOLYLINE); everything else lives in the DWG engine's
+  in the plan, LWPOLYLINE, INSERT); everything else lives in the DWG engine's
   database and is preserved.
 - **Coordinates** are `f64` model units; angles are radians in the core and
   degrees in commands and the interface (ADR 0010).

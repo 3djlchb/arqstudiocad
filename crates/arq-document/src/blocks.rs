@@ -471,6 +471,7 @@ impl Document {
             if let Some(EntityType::Insert(insert)) = self.cad_mut().get_entity_mut(h) {
                 insert.block_name = new_name.to_owned();
             }
+            self.sync_entity(h.value());
         }
         self.rename_in_block_tables(&block, new_name);
         self.rename_in_formulas(&block, new_name);
