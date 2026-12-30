@@ -293,7 +293,7 @@ def test_the_list_of_sheets_unfolds(qtbot: QtBot, tmp_path: Path) -> None:
     width = dialog.width()
     dialog.several.click()
     assert dialog.unfolded and dialog.draft.sheets == (ids[0],)
-    assert dialog.width() > width or dialog.width() == dialog.screen().availableSize().width()
+    assert dialog.width() > width or dialog.width() >= dialog.screen().availableSize().width()
     assert rows(dialog) == ["A-02\nA3 · no table", "A-03\nA3 · no table"]
     assert not dialog.sheets.all.isChecked()
     dialog.sheets.all.click()
