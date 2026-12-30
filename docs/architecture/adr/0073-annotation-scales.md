@@ -373,7 +373,9 @@ What each delivery settled as it was made.
   by ProgeCAD and read again here, each keeps its unit, and so does the one
   whose unit was only said.
 - **Start-up** takes what it took on the development machine: 1.00 times, by the
-  best of twelve starts each. The reference machine is still to measure it.
+  best of twelve starts each. On the
+  [reference machine](../../testing/reference-machine/2026-12-28/annotation-scales.txt)
+  the two deliveries, with the dialogs read later, start in 0.97 times.
 
 **Delivery 3, the list of scales.**
 
@@ -419,7 +421,9 @@ What each delivery settled as it was made.
   its name and both numbers, and every viewport its scale.
 - **Reading a list** takes at most 0.33 ms in the 24 real drawings tried.
   Start-up takes what it took on the development machine: 1.00 times, by the
-  best of twelve starts each. The reference machine is still to measure it.
+  best of twelve starts each. On the
+  [reference machine](../../testing/reference-machine/2026-12-28/annotation-scales.txt)
+  the two deliveries, with the dialogs read later, start in 0.97 times.
 
 ### Seeing the scales (delivery 4)
 
@@ -469,7 +473,11 @@ What each delivery settled as it was made.
 - **Measured** on the development machine against the version before it, by the
   best of twelve, in two of them: opening takes 1.01 to 1.04 times as long, the model's scene
   1.00 to 1.05, a sheet's 1.00 to 1.06 and picking 0.99. What the status bar
-  asks takes 0.1 ms. The reference machine is still to measure it.
+  asks takes 0.1 ms. On the
+  [reference machine](../../testing/reference-machine/2026-12-28/annotation-scales.txt):
+  opening 18 real drawings 0.99, their models' scene 1.04, their sheets' 1.03,
+  picking 0.99 to 1.00 and start-up 1.01. 5,000 texts with three scales each
+  open in 1.23 times (50 ms more), and the same picture is drawn in 1.05.
 - **Not checked yet:** these drawings beside ProgeCAD's own picture of them, and
   one saved here opened there. It is done with delivery 9 at the latest.
 
@@ -537,7 +545,11 @@ What each delivery settled as it was made.
   had lost no scale. The width ProgeCAD tells for a paragraph is its frame's,
   not its text's, at any scale but the object's own; it does the same with those
   saved by AutoCAD.
-- **Not checked yet:** the reference machine.
+- **Measured on the
+  [reference machine](../../testing/reference-machine/2026-12-28/annotation-scales.txt)**
+  with the same 5,000 texts: 90 ms to make them annotative, 131 to give a scale,
+  96 to take one away, 18 for what Properties asks, or 0.5 with none annotative,
+  and 114 to move them.
 
 ## Sources
 

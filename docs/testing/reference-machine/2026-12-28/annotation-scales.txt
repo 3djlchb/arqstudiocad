@@ -1,0 +1,56 @@
+Annotation scales (ADR 0073), on the reference machine, 2026-12-28
+
+LMDE 7, Linux 6.12.122, Intel Core i7-2600 (4 cores, 8 threads), 16 GB,
+Mesa 25.0.7. Desktop idle but for the code editor.
+
+Seeing the scales (delivery 4): 1fe34bb1 (before) and b5d6c249 (with it), in
+turns, three rounds, the order turned round in the second; no window,
+1200 x 650; ms, medians of the rounds' medians.
+
+  The 18 DWG drawings among Autodesk's public samples, read in place, added
+  up (sc_real.py)                          before    with it   ratio
+    opening them                            2,395      2,372    0.99
+    the model's scene made                    122        127    1.04
+    a frame of the model                      115        113    0.99
+    300 picks in the model                    224        224    1.00
+    the scene of their first two sheets       201        208    1.03
+    a frame of the sheets                     168        166    0.99
+    300 picks in the sheets                    58         57    0.99
+
+  5,000 texts, each with three scales (sc_core.py)
+    opening it                                216        266    1.23
+    the model's scene made                     43         64    1.48
+    the scene of a sheet                       43         57    1.31
+    a frame of the sheet                      3.4        3.3    0.97
+    a frame of the model at 1:10, the same
+      picture to the byte (sc_same.py)       19.2       20.1    1.05
+  Before, each text was drawn at its own scale, 1:10, whatever the current
+  one. Now it is drawn at the current one, so at 1:1, which no text has, the
+  frame is another picture, with all of them faded: 27.7.
+
+Objects' scales (delivery 5), with 32c4ff19: 5,000 texts, three rounds
+(sc_objects.py)
+    made annotative                            90
+    given a scale                             131
+    a scale taken away                         96
+    moved                                     114
+    what Properties asks                       18, or 0.5 with none annotative
+
+Start-up (deliveries 2 to 5): tools/startup_marks.py, 15 starts of each, in
+turns, on the card, ms until the window is shown:
+    67d44819   792   before the unit's button and the list of scales
+    1fe34bb1   765   with both, and the dialogs read later            0.97
+    b5d6c249   769   with the scales seen too                         0.97
+    32c4ff19   782   with the objects' scales, the plot styles and
+                     the fixes of 2026-12-28                          0.99
+The rounds of one same version differ by up to 26. What the button and the
+list cost is not told apart from what reading the dialogs later saves.
+
+The real drawings cost what they did. 15,000 looks take 50 ms more to read
+and 20 more to show, once.
+
+Scripts (kept on this machine), sha256:
+  sc_core.py     647b16867934455c3f1fb44c34dccafbf4f2571a438258c84bc8e6fe873a2676
+  sc_real.py     5a793f046332eda27b5381ad049cc39c250e10e0af8513e74b07c96e06e977d0
+  sc_objects.py  c730966c24d2e15bdc35a4083340ce9d0ef3bc6b43dbcf19017e5ce7aca5ce65
+  sc_same.py     3b3d76dd99acac6deea49555b2c42e4a87382e6fcd7cf1564034833614f442b8
