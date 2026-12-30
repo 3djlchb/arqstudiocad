@@ -242,6 +242,12 @@ class Choice(Dropdown):
         painter.end()
 
 
+def row_of(choice: QComboBox, data: object) -> int:
+    """The row whose data is ``data``, or the first one. ``findData`` finds an
+    object only when it is the same one, not when it is equal."""
+    return next((row for row in range(choice.count()) if choice.itemData(row) == data), 0)
+
+
 class Check(QCheckBox):
     """A check box whose filled square has its tick: a style sheet draws
     the square alone."""

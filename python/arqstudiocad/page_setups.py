@@ -189,6 +189,18 @@ def summary(sheet: CadLayout) -> str:
     return f"{page} · {sheet.plot_styles}" if sheet.plot_styles else page
 
 
+def tools_apart(tools: PageTools, document: CadDocument, sheet: CadLayout) -> PageTools:
+    """The same for ``sheet`` of ``document``, which nobody else sees."""
+    styles = replace(tools.styles, document=document, layout=sheet.id, use_everywhere=None)
+    return replace(
+        tools,
+        styles=styles,
+        report=lambda changes: changes,
+        bring_to_front=lambda _layout: None,
+        show_whole=lambda: None,
+    )
+
+
 __all__ = [
     "FILING",
     "FORBIDDEN",

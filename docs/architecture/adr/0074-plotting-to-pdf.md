@@ -383,9 +383,9 @@ As programmed (delivery 8):
 - One of ours is never changed: a copy of the user's is.
 - Which template a sheet was made with is said in the drawing, in our record of
   its layouts. Other programs keep it and do not read it.
-- Changing the sheets made with one gives them its page and nothing else: what
-  is drawn on them, and their viewports, stay. The frame of the sheet can follow
-  its paper once it is apart from the title block (D13).
+- Changing the sheets made with one gives them its page and its title block
+  (D13), whose frame follows the paper. What else is drawn on them, and their
+  viewports, stay.
 - A template removed goes to the system's bin.
 - On the development machine, the manager opens in 15 ms with twenty templates
   (8 without them), and their pictures come after, 2 ms each, without stopping
@@ -423,6 +423,34 @@ As programmed (the kinds of plan and the numbers):
 - **When** (K4): chosen, made and edited with the templates, as a common block
   with its texts written by hand. What fills itself in waits for the attributes
   (04.10) and the fields; a dynamic one, for 04.11.
+
+As programmed (delivery 9):
+
+- A title block is a drawing with one sheet, whose paper is as large as it is,
+  in a folder beside the templates. Its window draws lines and rectangles,
+  writes texts and data, and has the measures of what is chosen beside it. It
+  starts from nothing, from another title block or from a block of the drawing.
+- It goes in the corner of the frame that is seen when the sheet is folded, or
+  is a strip along the foot, as wide as the frame of each paper: its lines are
+  stretched, its letters are not.
+- On a sheet, the frame is a block, what is fixed of the title block another,
+  and each of its data a loose text over it, until there are attributes. The
+  sheet says in the drawing, in our record of its layouts, which title block it
+  has and where its data are.
+- Changing one, or giving another, keeps what was written in the data that both
+  have, by their name, and what somebody else drew on it. It is one undo step.
+- The title block follows its sheet: with another paper or other margins it
+  goes to its corner again, in the same step.
+- The viewports of a sheet have the room that the frame and the title block
+  leave. Those that do not fit are told of, and fitted when that is asked.
+- A sheet where somebody drew something, and whose title block is not one of
+  these, is not given one: it would go over what is there. A notice says so.
+- Ours are two, one for the corner and a strip, shipped as templates apart from
+  the sheets. They are not changed: a copy of the user's is.
+- On the development machine, its window opens in 20 ms, and that of a template
+  in 26 (21 before); the manager and start-up take what they did. A title block
+  given to a hundred sheets of a drawing of 60,000 lines takes 0.6 s. To be
+  measured on the reference machine, not in use until the end of January 2027.
 
 ### What it costs
 

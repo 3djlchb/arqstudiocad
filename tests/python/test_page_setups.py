@@ -41,7 +41,7 @@ from arqstudiocad.page_setups import (
     plotted_text,
     users,
 )
-from arqstudiocad.paths import sheet_template
+from arqstudiocad.paths import sheet_template, title_blocks_template
 from arqstudiocad.plot_styles import PlotStyleLibrary
 from arqstudiocad.plot_table_tools import TableTools
 from arqstudiocad.plotting import PlotLook, PlotSettings, draw, page_settings, preview
@@ -108,7 +108,12 @@ class World:
             show_whole=whole,
             read=self.application.open_document,
             let_go=let_go,
-            templates=TemplateTools(self.application, self.templates, sheet_template("en")),
+            templates=TemplateTools(
+                self.application,
+                self.templates,
+                sheet_template("en"),
+                title_blocks_template("en"),
+            ),
         )
 
     def manager(self, qtbot: QtBot) -> PageSetupsDialog:

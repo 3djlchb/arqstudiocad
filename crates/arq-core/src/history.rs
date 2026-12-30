@@ -547,8 +547,13 @@ impl CadDocument {
 
     /// Puts the viewports of the layout `id` on its paper as they were on
     /// another (`Document::fit_viewports`), one undo step.
-    pub fn fit_viewports(&mut self, id: LayoutId, before: Bounds2) -> CadResult<ChangeSet> {
-        self.page_setup(|doc| doc.fit_viewports(id, before))
+    pub fn fit_viewports(
+        &mut self,
+        id: LayoutId,
+        before: Bounds2,
+        into: Option<Bounds2>,
+    ) -> CadResult<ChangeSet> {
+        self.page_setup(|doc| doc.fit_viewports(id, before, into))
     }
 
     fn page_setup(
@@ -597,6 +602,18 @@ impl CadDocument {
             }
             Ok(())
         })?;
+        Ok(summary)
+    }
+
+    /// Says `said` of the title block of the sheet `layout`, or nothing
+    /// (`Document::set_sheet_title`): one undo step.
+    pub fn set_sheet_title(
+        &mut self,
+        layout: LayoutId,
+        said: Option<&str>,
+    ) -> CadResult<ChangeSet> {
+        let ((), summary) =
+            self.transact("LAYOUT", |doc| Ok(doc.set_sheet_title(layout, said)?))?;
         Ok(summary)
     }
 

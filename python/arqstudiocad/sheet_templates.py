@@ -14,7 +14,6 @@ from typing import Final
 
 from arqstudiocad.core import (
     CadApplication,
-    CadBounds2,
     CadChangeSet,
     CadDocument,
     CadError,
@@ -22,7 +21,7 @@ from arqstudiocad.core import (
 )
 from arqstudiocad.i18n import tr
 from arqstudiocad.layout_making import GivenPaper
-from arqstudiocad.layout_viewports import Box, printable
+from arqstudiocad.layout_viewports import Box
 from arqstudiocad.page_setups import FORBIDDEN, SheetPage, find_setup, page_of, users
 from arqstudiocad.plan_kinds import KindsFile, PlanKind, kind_of, name_with
 from arqstudiocad.user_files import file_name_problem
@@ -36,6 +35,8 @@ GAP: Final = 10.0
 WINDOWS: Final = range(4)
 
 type Change = Callable[[CadDocument], CadChangeSet]
+#: The same, with several changes in it.
+type Changes = Callable[[CadDocument], object]
 
 
 @dataclass(frozen=True, slots=True)
@@ -140,6 +141,8 @@ class TemplateTools:
     library: SheetTemplates
     #: The drawing with ours.
     ours: Path
+    #: That with our title blocks.
+    titles: Path | None = None
 
     @property
     def kinds(self) -> KindsFile:
@@ -226,86 +229,6 @@ def windows_in(box: Box, count: int, gap: float = GAP) -> list[Box]:
                 ((middle + half, height + half), (x1, y1)),
                 ((middle + half, y0), (x1, height - half)),
             ]
-
-
-class TemplateDraft:
-    """A template being written: a drawing of its own with its sheet, made
-    from the layout ``layout`` of ``source``, or from nothing on ``usual``.
-    ``windows`` is how many viewports were asked for; None for those the
-    sheet came with."""
-
-    def __init__(
-        self,
-        app: CadApplication,
-        name: str,
-        usual: GivenPaper,
-        source: CadDocument | None = None,
-        layout: int = 0,
-    ) -> None:
-        self._app, self._usual = app, usual
-        self.windows: int | None = None
-        if source is None:
-            self.document = blank_sheet(app, usual, name)
-            self.set_windows(1)
-        else:
-            self.document, _ = sheet_alone(app, source, layout, name)
-
-    @property
-    def sheet(self) -> CadLayout:
-        return self.document.layouts[0]
-
-    @property
-    def page(self) -> SheetPage:
-        return page_of(self.sheet, self._usual)
-
-    def set_page(self, page: SheetPage) -> None:
-        """Gives the sheet ``page``; its viewports fill it when they were
-        asked for, and else are moved and trimmed when another paper cuts
-        them. Raises ``CadError``."""
-        before = self.sheet.printable
-        self.document.change_page([self.sheet.id], page.core())
-        now = self.sheet.printable
-        if self.windows is not None:
-            self.set_windows(self.windows)
-        elif before is not None and now is not None and _differ(before, now):
-            self.document.fit_viewports(self.sheet.id, before)
-
-    def set_windows(self, count: int) -> None:
-        """Has ``count`` viewports instead of those there are."""
-        self.windows = count
-        there = [each.id for each in self.document.layout_viewports(self.sheet.id)]
-        if there:
-            self.document.delete_entities(there)
-        box = printable(self.sheet)
-        if box is not None and count:
-            self.document.add_viewports(windows_in(box, count, GAP / self.sheet.unit))
-
-    def call(self, name: str) -> None:
-        """Calls its sheet ``name``."""
-        if self.sheet.name != name:
-            self.document.rename_layout(self.sheet.id, name)
-
-    @property
-    def kind(self) -> PlanKind | None:
-        """The kind of plan its sheets are."""
-        return kind_of(self.document, self.sheet.id)
-
-    def set_kind(self, kind: PlanKind | None) -> None:
-        self.document.set_sheet_kind(self.sheet.id, None if kind is None else kind.core())
-
-    @property
-    def drawn(self) -> bool:
-        """Whether something is drawn on its sheet, beside its viewports."""
-        views = len(self.document.layout_viewports(self.sheet.id))
-        return len(self.document.get_entities()) > views
-
-    def close(self) -> None:
-        self._app.close_document(self.document.id)
-
-
-def _differ(one: CadBounds2, other: CadBounds2) -> bool:
-    pairs = zip((*one.min, *one.max), (*other.min, *other.max), strict=True)
-    return any(abs(a - b) > 1e-6 for a, b in pairs)
 
 
 def kinds_kept(tools: TemplateTools) -> dict[str, PlanKind]:
@@ -404,10 +327,10 @@ __all__ = [
     "FOLDER",
     "WINDOWS",
     "Change",
+    "Changes",
     "SheetAsked",
     "SheetTemplate",
     "SheetTemplates",
-    "TemplateDraft",
     "TemplateTools",
     "blank_sheet",
     "change_kinds",

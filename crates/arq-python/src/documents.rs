@@ -1659,9 +1659,16 @@ impl CadDocument {
 
     /// Puts the viewports of a layout on its paper as they were in `before`,
     /// what was printed of another (`CadLayout.printable`): moved and
-    /// trimmed, at the scale they had. One undo step.
-    fn fit_viewports(&self, layout: u64, before: CadBounds2) -> PyResult<CadChangeSet> {
-        self.change(|cad| cad.fit_viewports(layout, before.0))
+    /// trimmed, at the scale they had. ``into`` is the part of the paper
+    /// they fill, when it is not all that is printed. One undo step.
+    #[pyo3(signature = (layout, before, into = None))]
+    fn fit_viewports(
+        &self,
+        layout: u64,
+        before: CadBounds2,
+        into: Option<CadBounds2>,
+    ) -> PyResult<CadChangeSet> {
+        self.change(|cad| cad.fit_viewports(layout, before.0, into.map(|room| room.0)))
     }
 
     /// Shows a layout as it will be plotted, with the plot styles it names,
@@ -1724,6 +1731,18 @@ impl CadDocument {
     /// layout.
     fn set_sheet_template(&self, layouts: Vec<u64>, name: Option<&str>) -> PyResult<CadChangeSet> {
         self.change(|cad| cad.set_sheet_template(&layouts, name))
+    }
+
+    /// What is said of the title block of the sheet of ``layout``, a text of
+    /// the application's; `None` when nothing is.
+    fn sheet_title(&self, layout: u64) -> PyResult<Option<String>> {
+        self.read(|cad| cad.document().sheet_title(layout))
+    }
+
+    /// Says ``said`` of the title block of the sheet of ``layout``, or
+    /// nothing: one undo step. Raises when there is no such layout.
+    fn set_sheet_title(&self, layout: u64, said: Option<&str>) -> PyResult<CadChangeSet> {
+        self.change(|cad| cad.set_sheet_title(layout, said))
     }
 
     /// The kind of plan the sheet of ``layout`` is: its name, what its

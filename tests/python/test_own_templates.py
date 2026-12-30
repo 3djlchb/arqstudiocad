@@ -28,7 +28,7 @@ from arqstudiocad.sheet_templates import (
     SheetAsked,
     SheetTemplate,
     SheetTemplates,
-    TemplateDraft,
+    TemplateTools,
     blank_sheet,
     made_with,
     opened,
@@ -37,6 +37,7 @@ from arqstudiocad.sheet_templates import (
     wearing,
     windows_in,
 )
+from arqstudiocad.template_draft import TemplateDraft
 from arqstudiocad.ui.page_import_dialog import ImportDialog
 from arqstudiocad.ui.page_setup_editor import PageSetupEditor
 from arqstudiocad.ui.page_setups_dialog import PageSetupsDialog
@@ -45,6 +46,11 @@ from arqstudiocad.ui.template_dialog import TemplateDialog
 
 A2: tuple[float, float] = (594.0, 420.0)
 A3: tuple[float, float] = (420.0, 297.0)
+
+
+def drafting(app: CadApplication) -> TemplateTools:
+    """What writing a template needs."""
+    return TemplateTools(app, SheetTemplates(), Path())
 
 
 def frames(document: CadDocument, layout: int) -> list[tuple[float, float]]:
@@ -119,7 +125,7 @@ def test_viewports_fill_what_is_printed() -> None:
 
 def test_one_from_nothing(tmp_path: Path) -> None:
     app = CadApplication()
-    draft = TemplateDraft(app, "Mine", DEFAULT_PAPER)
+    draft = TemplateDraft(drafting(app), "Mine", DEFAULT_PAPER)
     assert [each.name for each in draft.document.layouts] == ["Mine"]
     assert draft.windows == 1 and frames(draft.document, draft.sheet.id) == [(287.0, 200.0)]
     assert not draft.drawn
@@ -141,7 +147,7 @@ def test_one_from_a_sheet_leaves_the_drawing(tmp_path: Path) -> None:
     world = World(tmp_path)
     app, document = world.application, world.document
     before = document.undo_history
-    draft = TemplateDraft(app, "Mine", USUAL, document, world.first)
+    draft = TemplateDraft(drafting(app), "Mine", USUAL, document, world.first)
     assert draft.windows is None
     was = frames(document, world.first)
     assert frames(draft.document, draft.sheet.id) == was
@@ -161,7 +167,11 @@ def test_what_is_drawn_comes_with_it() -> None:
     app = CadApplication()
     source = app.open_document(sheet_template("en"))
     titled = next(each for each in source.layouts if "A3" in each.name)
-    draft = TemplateDraft(app, "Mine", DEFAULT_PAPER, source, titled.id)
+    draft = TemplateDraft(drafting(app), "Mine", DEFAULT_PAPER, source, titled.id)
+    assert not draft.drawn, "its title block is known"
+    source.bring_to_front(titled.id)
+    source.add_line((0.0, 0.0), (9.0, 9.0))
+    draft = TemplateDraft(drafting(app), "Mine", DEFAULT_PAPER, source, titled.id)
     assert draft.drawn
     alone, left_out = sheet_alone(app, source, titled.id, "Alone")
     assert not left_out and [each.name for each in alone.layouts] == ["Alone"]
@@ -223,7 +233,7 @@ def test_a_new_sheet_is_made_with_one(tmp_path: Path) -> None:
     document = h.session.new_document()
     document.set_scale_unit(6)
     document.add_line((0.0, 0.0), (20.0, 10.0))
-    draft = TemplateDraft(h.session.app, "Office", DEFAULT_PAPER)
+    draft = TemplateDraft(drafting(h.session.app), "Office", DEFAULT_PAPER)
     draft.set_page(replace(draft.page, paper=(A3, (10.0,) * 4)))
     template = SheetTemplates(tmp_path / "mine").save(draft.document, "Office")
     draft.close()
@@ -326,7 +336,7 @@ def edits(
 
 
 def office(world: World) -> SheetTemplate:
-    draft = TemplateDraft(world.application, "Office", USUAL)
+    draft = TemplateDraft(drafting(world.application), "Office", USUAL)
     draft.set_page(replace(draft.page, paper=(A2, (10.0,) * 4)))
     try:
         return world.templates.save(draft.document, "Office")
@@ -410,7 +420,8 @@ def test_what_it_starts_as(qtbot: QtBot, tmp_path: Path, monkeypatch: pytest.Mon
         assert editor.side.notice_bar.isHidden(), "nothing is drawn on it"
         editor.base.setCurrentIndex(editor.base.findText(titled.name))
         editor.base.activated.emit(editor.base.currentIndex())
-        assert editor.draft.drawn and editor.draft.sheet.paper_size == A2
+        assert not editor.draft.drawn and editor.draft.sheet.paper_size == A2
+        editor.draft.document.add_line((0.0, 0.0), (9.0, 9.0))
         assert editor.side.notice_bar.isHidden()
         choose(editor.paper, "A3")
         assert "stays as it was" in editor.side.notice.text()

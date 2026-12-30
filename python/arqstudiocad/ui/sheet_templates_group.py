@@ -28,7 +28,7 @@ from arqstudiocad.layout_making import Picture, layout_picture, page_text, paper
 from arqstudiocad.page_setups import PageTools, page_of
 from arqstudiocad.plan_kinds import PlanKind, kind_of, kinds_for
 from arqstudiocad.sheet_templates import (
-    Change,
+    Changes,
     SheetAsked,
     SheetTemplate,
     made_with,
@@ -38,6 +38,8 @@ from arqstudiocad.sheet_templates import (
     templates_of,
     wearing,
 )
+from arqstudiocad.title_blocks import Said, find_title, said_of
+from arqstudiocad.title_placing import can_take, put_everywhere, read
 from arqstudiocad.ui.background import QtWorker
 from arqstudiocad.ui.dialog_look import Fieldset
 from arqstudiocad.ui.page_import_dialog import ImportDialog
@@ -55,7 +57,7 @@ class Host(Protocol):
 
     @property
     def sheet(self) -> CadLayout: ...
-    def do(self, chosen: str, said: str, *changes: Change) -> None: ...
+    def do(self, chosen: str, said: str, *changes: Changes) -> None: ...
     def say(self, text: str, warned: bool = True) -> None: ...
     def read(self, path: Path, then: Callable[[str, CadDocument], None]) -> None: ...
     def leave_for(self, asked: SheetAsked) -> None: ...
@@ -227,22 +229,52 @@ class SheetTemplatesGroup(Fieldset):
         try:
             with opened(tools.templates.app, template) as (source, made):
                 page, kind = page_of(made, tools.usual), kind_of(source, made.id)
+                title = said_of(source, made.id)
         except CadError as error:
             self._cannot(template.name, error)
             return
-        called, changes = wearing(self._document, layouts, template, page, tools.usual)
+        called, worn = wearing(self._document, layouts, template, page, tools.usual)
+        changes: list[Changes] = list(worn)
         names = {each.id: each.name for each in self._document.layouts}
         if kind is not None:
             # One after another: each takes the number after the last.
             known = kinds_for(self._document, tools.templates.kinds.load())
             changes.extend(partial(_number, layout, kind, known) for layout in layouts)
             names[layouts[0]] = of_its_kind(self._document, layouts[0], kind, known)[0]
-        if len(layouts) == 1:
+        put, left = self._title(title, layouts)
+        changes.extend(put)
+        if left:
+            said = left
+        elif len(layouts) == 1:
             name = names[layouts[0]]
             said = tr("{layout} uses {name}.", layout=name, name=called)
         else:
             said = tr("{count} layouts use {name}.", count=len(layouts), name=called)
         self._host.do(called, said, *changes)
+
+    def _title(self, said: Said | None, layouts: list[int]) -> tuple[list[Changes], str]:
+        """What gives ``layouts`` the title block that ``said`` tells of, and
+        what to know when it is not given."""
+        tools, document = self._tools.templates, self._document
+        if said is None:
+            return [], ""
+        title = find_title(tools, said)
+        if title is None:
+            return [], tr("The title block {name} is not among yours.", name=said.name)
+        taking = [each for each in layouts if can_take(document, each)]
+        others = [each.name for each in document.layouts if each.id in set(layouts) - set(taking)]
+        note = ""
+        if others:
+            names = ", ".join(others)
+            note = tr("Without its title block, over what is drawn: {names}.", names=names)
+        if not taking:
+            return [], note
+
+        def change(document: CadDocument) -> None:
+            with read(tools.app, title) as found:
+                put_everywhere(tools.app, document, taking, found)
+
+        return [change], note
 
     def _cannot(self, name: str, error: Exception) -> None:
         self._host.say(tr("{name} cannot be read: {reason}", name=name, reason=error))
@@ -279,9 +311,12 @@ class SheetTemplatesGroup(Fieldset):
             name,
             now,
             start or "sheet",
+            lambda said, change: self._host.do("", said, change),
             self._window,
         )
         if editor.exec() != QDialog.DialogCode.Accepted or editor.made is None:
+            # A title block may have changed all the same.
+            self.fill("" if now is None else now.name)
             return
         made = editor.made
         self.fill(made.name)
@@ -301,7 +336,10 @@ class SheetTemplatesGroup(Fieldset):
         asked.setWindowTitle(tr("Modify Template: {name}", name=made.name))
         asked.setText(tr("These sheets were made with it: {names}.", names=names))
         asked.setInformativeText(
-            tr("Changing them gives them its page; what is on them stays, viewports too.")
+            tr(
+                "Changing them gives them its page and its title block; what else is on them "
+                "stays, viewports too."
+            )
         )
         change = asked.addButton(tr("Change the Sheets"), QMessageBox.ButtonRole.AcceptRole)
         leave = asked.addButton(tr("Only the Template"), QMessageBox.ButtonRole.RejectRole)

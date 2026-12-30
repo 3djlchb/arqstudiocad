@@ -53,7 +53,7 @@ fn viewports_go_to_a_smaller_paper_at_their_scale() {
 
     doc.set_page(id, A4).unwrap();
     assert_eq!(doc.viewports_cut(id).unwrap(), [plain, round]);
-    doc.fit_viewports(id, before).unwrap();
+    doc.fit_viewports(id, before, None).unwrap();
     assert_eq!(doc.viewports_cut(id).unwrap(), [] as [EntityId; 0]);
     let now = doc.layout_viewports(id).unwrap();
     let find = |all: &[crate::LayoutViewport], id| all.iter().find(|v| v.id == id).unwrap().clone();
@@ -78,13 +78,31 @@ fn viewports_go_to_a_smaller_paper_at_their_scale() {
 }
 
 #[test]
+fn they_may_fill_a_part_of_the_paper() {
+    let mut doc = Document::new();
+    let id = doc.add_layout("A", Some(A4)).unwrap();
+    doc.bring_to_front(Space::Layout(id)).unwrap();
+    let before = doc.layout(id).unwrap().page.printable().unwrap();
+    doc.add_viewport(&view(ViewportEdge::Frame(before)))
+        .unwrap();
+    let room = Bounds2::new(p(25.0, 57.0), p(272.0, 185.0));
+    doc.fit_viewports(id, before, Some(room)).unwrap();
+    let now = &doc.layout_viewports(id).unwrap()[0];
+    let near = |a: f64, b: f64| assert!((a - b).abs() < 1e-9, "{a} {b}");
+    near(now.width, room.width());
+    near(now.height, room.height());
+    near(now.center.0, room.center().x());
+    near(now.center.1, room.center().y());
+}
+
+#[test]
 fn what_cannot_be_fitted_is_refused_or_left() {
     let mut doc = Document::new();
     let none = Bounds2::new(p(1.0, 1.0), p(1.0, 5.0));
     let id = doc.add_layout("A", Some(A4)).unwrap();
-    assert!(doc.fit_viewports(id, none).is_err());
+    assert!(doc.fit_viewports(id, none, None).is_err());
     assert!(doc.viewports_cut(99_999).is_err());
-    assert!(doc.fit_viewports(99_999, none).is_err());
+    assert!(doc.fit_viewports(99_999, none, None).is_err());
     let blank = doc.add_layout("B", None).unwrap();
     assert_eq!(doc.layout(blank).unwrap().page.printable(), None);
     assert!(doc.viewports_cut(blank).unwrap().is_empty());

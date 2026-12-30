@@ -63,6 +63,7 @@ from arqstudiocad.ui.subtotals_dialog import function_titles
 from arqstudiocad.ui.table_format import number_formats
 from arqstudiocad.ui.table_properties import alignment_name
 from arqstudiocad.ui.theme import THEMES, theme_title
+from arqstudiocad.ui.title_block_editor import text_kinds, thickness_names
 from arqstudiocad.ui.units_dialog import INSERTION_UNITS, angle_type_names, length_type_names
 from arqstudiocad.ui.viewport import LINEWEIGHT_DEFAULT_MM, LINEWEIGHTS_MM
 from arqstudiocad.ui.viewport_menus import style_icon
@@ -323,6 +324,10 @@ def predefined_lists() -> tuple[ListGroup, ...]:
             one("template.paper", tr("Paper"), FIXED, _plot_papers),
             one("template.viewports", tr("Viewports"), FIXED, _template_viewports),
             one("template.kind", tr("Kind of plan"), COMPUTER, _plan_kinds),
+            one("template.title", tr("Title block"), COMPUTER, _titles),
+            one("title.base", tr("Starts as"), DRAWING, _title_starts),
+            one("title.text", tr("Text"), FIXED, _title_texts),
+            one("title.line", tr("Line"), FIXED, _title_lines),
         ),
         of(tr("New Plot Style Table"), one("plot.copied", tr("Table to copy"), COMPUTER, _tables)),
         of(tr("Edit Lineweights"), one("plot.width_unit", tr("Unit"), FIXED, _width_units)),
@@ -620,6 +625,10 @@ _template_starts = _these(
 )
 _template_viewports = _these(window_names)
 _plan_kinds = _these(lambda: [tr("No kind"), *(each.name for each in usual_kinds())])
+_title_texts = _these(text_kinds)
+_title_lines = _these(thickness_names)
+_titles = _these(lambda: [tr("None"), tr("My title block")])
+_title_starts = _these(lambda: [tr("Nothing"), tr("My title block")])
 _plan_figures = _these(lambda: [str(each) for each in FIGURES])
 _width_units = _these(lambda: [tr("mm"), tr("inches")])
 _plot_areas = _these(lambda: list(area_names().values()))

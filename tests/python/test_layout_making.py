@@ -329,10 +329,10 @@ def test_our_sheets_are_offered_first_and_show_the_model() -> None:
     assert viewport.view_center == pytest.approx(middle)
     scale = document.scale_name(viewport.reduction)
     assert h.messages()[-1].endswith(f"420 x 297 mm, a viewport at {scale}.")
-    # The title block is one object, and each of its data another.
-    assert "Title block A3" in document.block_names
+    # The frame and the title block are an object each, and so are its data.
+    assert {"Frame A3", "Title block"} <= set(document.block_names)
     kinds = Counter(each.kind for each in document.get_entities())
-    assert (kinds["INSERT"], kinds["TEXT"]) == (1, 6)
+    assert (kinds["INSERT"], kinds["TEXT"]) == (2, 6)
     undone(h, document, 1)
     assert names(document) == ["Layout1"]
 
