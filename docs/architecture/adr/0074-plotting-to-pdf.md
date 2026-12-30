@@ -264,6 +264,26 @@ there, several sheets in the same window, and a missing table said beforehand.
 - It has the same settings as the window that plots, made once and used by
   both (C6).
 
+As programmed (delivery 4):
+
+- They are PLOTSETTINGS objects in the drawing's `ACAD_PLOTSETTINGS`, as
+  AutoCAD's, read and written with DWG and DXF. What we do not offer goes with
+  them untouched: the printer, its paper's name, shaded viewports.
+- What is done in the manager is done in the drawing at once, each thing one
+  undo step; a new one that is made and used is one.
+- The name of a new one, and what it starts from, are in the window that writes
+  it: one window fewer than the mockup's.
+- Changing a sheet by any other way (its table, its paper, a plot that keeps
+  its settings) leaves the page setup it used: it is not that one any more.
+- The sheet is seen with a page before it has it, by the same code that plots
+  it.
+- On the development machine, start-up takes what it did, and seeing a sheet of
+  60,000 lines with another page takes the 23 ms of painting it: what the sheet
+  would be is worked out without drawing it again. To be measured on the
+  reference machine, not in use until the end of January 2027.
+- Those of model space come with it (delivery 7), and the templates with
+  theirs (delivery 8); until then they are kept as read and not listed.
+
 ### D12 — One's own templates of sheets (P1 to P4)
 
 - **They are in the user's folder** (P1), each in a `.dwg` that other programs
@@ -314,7 +334,7 @@ Each its own pull request, with its tests.
    the settings in the layout.
 4. **Page Setup** (D11).
 5. **Making and changing tables** (D3).
-6. **Several sheets, and page setups with a name.**
+6. **Several sheets, and page setups with a name** in the window that plots.
 7. **Model space.**
 8. **One's own templates** (D12).
 9. **One's own title blocks** (D13).

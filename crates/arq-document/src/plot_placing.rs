@@ -17,7 +17,7 @@ use crate::plot_options::PlotOptions;
 
 /// What is plotted (code 74).
 const EXTENTS: i16 = 1;
-const WINDOW: i16 = 4;
+pub(crate) const WINDOW: i16 = 4;
 pub(crate) const LAYOUT: i16 = 5;
 /// The scales with a number of their own (code 75): to fit, none, 1:1.
 const TO_FIT: i16 = 0;
@@ -100,7 +100,17 @@ impl PlotPlacing {
             }
     }
 
-    /// Whether every number in it is one.
+    /// Refuses one with a number that is none.
+    pub(crate) fn check(&self) -> DocumentResult<()> {
+        if self.is_possible() {
+            return Ok(());
+        }
+        Err(arq_geometry::GeometryError::OutOfRange {
+            what: "plot area, scale and offset",
+        }
+        .into())
+    }
+
     fn is_possible(&self) -> bool {
         let scale = match self.scale {
             PlotScale::Fit => true,
@@ -205,29 +215,24 @@ impl Document {
             .layout(id)
             .ok_or(DocumentError::LayoutNotFound(id))?
             .page;
-        if placing.is_some_and(|placing| !placing.is_possible()) {
-            return Err(arq_geometry::GeometryError::OutOfRange {
-                what: "plot area, scale and offset",
-            }
-            .into());
+        if let Some(placing) = placing {
+            placing.check()?;
         }
         self.set_plot_styles(&[id], plot_styles)?;
-        if let Some(on) = options
-            .transparency
-            .filter(|_| options.transparency != page.options.transparency)
-        {
-            self.put_plot_transparency(Handle::new(id), on)?;
+        if options.transparency != page.options.transparency {
+            self.put_plot_transparency(Handle::new(id), options.transparency)?;
         }
         self.change_plotting(&[id], |layout| {
             put_options(layout, options);
             if let Some(placing) = placing.filter(|placing| **placing != page.placing) {
                 put_placing(layout, &page, placing);
             }
-        })
+        })?;
+        self.leave_setup(id, &page)
     }
 }
 
-fn put_options(layout: &mut CodecLayout, options: PlotOptions) {
+pub(crate) fn put_options(layout: &mut CodecLayout, options: PlotOptions) {
     let flags = &mut layout.plot_flags;
     flags.print_lineweights = options.lineweights;
     flags.scale_lineweights = options.scale_lineweights;
@@ -236,7 +241,7 @@ fn put_options(layout: &mut CodecLayout, options: PlotOptions) {
 }
 
 /// Writes `placing` in the page setup of `layout`, whose page is `page`.
-fn put_placing(layout: &mut CodecLayout, page: &Page, placing: &PlotPlacing) {
+pub(crate) fn put_placing(layout: &mut CodecLayout, page: &Page, placing: &PlotPlacing) {
     let before = layout.clone();
     put_area(layout, page, placing);
     // Its sheet is the same, or it is not written.

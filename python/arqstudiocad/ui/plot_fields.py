@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QRadioButton,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -25,7 +26,7 @@ from arqstudiocad.i18n import tr
 from arqstudiocad.layout_making import GivenPaper, paper_name
 from arqstudiocad.plot_styles import PlotStyleLibrary
 from arqstudiocad.plotting import PlotSettings, scale_text
-from arqstudiocad.ui.dialog_look import Check, Choice, Fieldset, NumberField, small
+from arqstudiocad.ui.dialog_look import Check, Choice, Fieldset, NumberField, align, small
 from arqstudiocad.ui.number_format import format_number, parse_number
 
 #: Our table that plots everything black.
@@ -80,8 +81,7 @@ class PlotFields(QWidget):
         self.settings = settings
         #: The sheet's own paper.
         self.own = sheet.paper_size or usual[0]
-        self._sheet_box = _box_of(sheet, self.own)
-        self._unit = sheet.unit
+        self.place(sheet)
         self._extents: Box | None = None
         self._scale = settings.scale or 1.0
         self._papers = dict(CadDocument.papers())
@@ -109,13 +109,38 @@ class PlotFields(QWidget):
         right.addStretch(1)
         self.refresh()
 
+    def place(self, sheet: CadLayout) -> None:
+        """Where the paper of ``sheet`` is on it, and its unit."""
+        self._sheet_box = _box_of(sheet, self.own)
+        self._unit = sheet.unit
+
+    def fit_widths(self, window: QWidget, *more: QWidget) -> None:
+        """Gives the groups of ``window`` one column of labels, and the fields
+        their widths; the lists with long names, and ``more``, take what there
+        is."""
+        align(window, label_width=LABELS)
+        for field in window.findChildren(NumberField):
+            field.setFixedWidth(NUMBER)
+        for wide in (self.table, self.paper, *more):
+            wide.setMinimumWidth(120)
+            wide.setMaximumWidth(16_777_215)
+            wide.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+
     # The groups
 
     def _paper_group(self) -> Fieldset:
         group = Fieldset(tr("Paper"), self)
+        self._add_paper(group)
+        self._add_ways(group)
+        return group
+
+    def _add_paper(self, group: Fieldset) -> None:
         self.paper = Choice("plot.paper", self)
         self.paper.activated.connect(self._choose_paper)
         group.field(tr("Size"), self.paper)
+
+    def _add_ways(self, group: Fieldset) -> None:
+        """Which way it lies."""
         self.portrait = QRadioButton(tr("Portrait"), self)
         self.landscape = QRadioButton(tr("Landscape"), self)
         ways = QButtonGroup(self)
@@ -125,7 +150,6 @@ class PlotFields(QWidget):
         group.line(self.portrait, self.landscape)
         self.upside_down = self._check(tr("Turn 180°"), "upside_down")
         group.line(self.upside_down)
-        return group
 
     def _table_group(self) -> Fieldset:
         group = Fieldset(tr("Plot style table"), self)
@@ -362,13 +386,13 @@ class PlotFields(QWidget):
         self.area.setCurrentIndex(self.area.findData("window" if window else how.area))
         box = self.plotted_box
         for number, field in enumerate(self.box):
-            _show(field, None if box is None else box[number])
+            show_number(field, None if box is None else box[number])
             field.setEnabled(window)
         self._fill_scales()
         self.fit.setChecked(how.scale is None)
         self.center.setChecked(how.offset is None)
         for field, value in zip(self.offset, how.offset or (0.0, 0.0), strict=True):
-            _show(field, value)
+            show_number(field, value)
             field.setEnabled(how.offset is not None)
         # As AutoCAD: a table says how wide its lines are.
         self.lineweights.setChecked(how.lineweights or how.styled)
@@ -440,7 +464,7 @@ class PlotFields(QWidget):
         for scale in SCALES:
             self.scale.addItem(scale_text(scale), scale)
         self.scale.setCurrentIndex(self.scale.findData(listed[0]) if listed else 0)
-        _show(self.each, 1.0 / now)
+        show_number(self.each, 1.0 / now)
 
 
 def bring_tables(
@@ -466,7 +490,7 @@ def bring_tables(
     return first, " ".join(said)
 
 
-def _show(field: NumberField, value: float | None) -> None:
+def show_number(field: NumberField, value: float | None) -> None:
     """``value`` in ``field``, unless the user is writing there."""
     text = "" if value is None else format_number(round(value, 4))
     line = field.lineEdit()

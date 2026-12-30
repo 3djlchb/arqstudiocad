@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 from layout_samples import sheet_file
-from test_commands import FakeUi, FakeView, Harness, harness
+from test_commands import FakeUi, Harness, harness
 
 from arqstudiocad.core import CadApplication, CadDocument, CadLayout
 from arqstudiocad.events import ViewportsChanged
@@ -428,33 +428,6 @@ def test_a_page_typed() -> None:
     h.session.enter_viewport(document, viewport.id)
     h.run("PAGESETUP", "A2", "")
     assert document.entered_viewport is None
-
-
-def test_the_page_changes_as_it_is_chosen_and_cancel_gives_it_back() -> None:
-    seen: list[tuple[float, float] | None] = []
-    view = FakeView()
-    ui = FakeUi(the_view=view)
-    h, document = model(ui)
-    h.run("LAYOUTNEW")
-    steps = len(document.undo_history)
-
-    def try_two(show: Any) -> bool:
-        for size in ((420.0, 297.0), (594.0, 420.0)):
-            show((size, (5.0, 5.0, 5.0, 5.0)))
-            seen.append(front(document).paper_size)
-        return answer
-
-    ui.page_answer = try_two
-    answer = False
-    h.run("PAGESETUP")
-    assert seen == [pytest.approx((420, 297)), pytest.approx((594, 420))]
-    assert front(document).paper_size == pytest.approx((297, 210))
-    assert len(document.undo_history) == steps and not document.in_group
-    answer = True
-    h.run("PAGESETUP")
-    assert front(document).paper_size == pytest.approx((594, 420))
-    assert len(document.undo_history) == steps + 1, "one step, however many were tried"
-    assert h.messages()[-1] == "Page: A2, landscape, 594 x 420 mm."
 
 
 def test_a_block_has_no_layouts() -> None:

@@ -185,6 +185,20 @@ impl CadApplication {
             .bring_layout(snapshot.document(), layout, name)
     }
 
+    /// Brings page setups of document `source` into document `id`, as one
+    /// undo step there (ADR 0074 D11); what each is called there.
+    pub fn bring_page_setups(
+        &self,
+        source: DocumentId,
+        id: DocumentId,
+        names: &[&str],
+    ) -> CadResult<(Vec<String>, ChangeSet)> {
+        let snapshot = self.other_snapshot(source, id)?;
+        lock(id, &self.shared(id)?)?
+            .cad
+            .bring_page_setups(snapshot.document(), names)
+    }
+
     /// A copy of document `source`, which must not be `id`.
     fn other_snapshot(&self, source: DocumentId, id: DocumentId) -> CadResult<Snapshot> {
         if source == id {

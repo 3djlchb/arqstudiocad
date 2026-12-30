@@ -12,7 +12,7 @@ use arq_geometry::Point2;
 use crate::document::Document;
 use crate::entity::EntityId;
 use crate::error::{DocumentError, DocumentResult};
-use crate::layouts::{Layout, LayoutId, Space};
+use crate::layouts::{Layout, LayoutId, Page, Space};
 use crate::plot_placing::{self, stored_margins};
 
 /// The block a drawing always has, of the layout last used.
@@ -142,7 +142,7 @@ impl Document {
             give_first_page(layout, inches);
         }
         put_page(layout, &kept, page);
-        Ok(())
+        self.leave_setup(id, &kept.page)
     }
 
     /// Gives `layouts` the plot style table `name`, a file's name without
@@ -150,14 +150,24 @@ impl Document {
     /// a drawing names tables other machines have (ADR 0074 D2).
     pub fn set_plot_styles(&mut self, layouts: &[LayoutId], name: &str) -> DocumentResult<()> {
         let name = name.trim();
-        if name.chars().count() > LONGEST_TABLE_NAME
-            || name.contains(|c: char| c.is_control() || FORBIDDEN_IN_FILES.contains(&c))
-        {
-            return Err(DocumentError::InvalidTableName(name.to_owned()));
-        }
+        check_table_name(name)?;
+        let before: Vec<Layout> = layouts.iter().filter_map(|id| self.layout(*id)).collect();
         self.change_plotting(layouts, |layout| {
             name.clone_into(&mut layout.plot_style_sheet)
-        })
+        })?;
+        for kept in before {
+            self.leave_setup(kept.id, &kept.page)?;
+        }
+        Ok(())
+    }
+
+    /// Has the layout `id` use no page setup with a name when its page is
+    /// not what it was, which was `before`: it is not that one any more.
+    pub(crate) fn leave_setup(&mut self, id: LayoutId, before: &Page) -> DocumentResult<()> {
+        if before.setup.is_empty() || self.layout(id).is_none_or(|now| now.page == *before) {
+            return Ok(());
+        }
+        self.change_plotting(&[id], |layout| layout.plot_page_name.clear())
     }
 
     /// Shows the layout `id` with the plot styles it names, as it will be
@@ -448,7 +458,7 @@ impl Document {
 
 /// Refuses a page that is not one: with no size, or whose margins leave
 /// nothing to print on.
-fn check_page(page: PageSetup) -> DocumentResult<()> {
+pub(crate) fn check_page(page: PageSetup) -> DocumentResult<()> {
     let (width, height) = page.size;
     let [left, bottom, right, top] = page.margins;
     let side = |s: f64| s.is_finite() && s > 0.0 && s <= LARGEST_PAPER;
@@ -468,8 +478,18 @@ fn check_page(page: PageSetup) -> DocumentResult<()> {
     }
 }
 
+/// Refuses what cannot be the name of a plot style table's file.
+pub(crate) fn check_table_name(name: &str) -> DocumentResult<()> {
+    if name.chars().count() > LONGEST_TABLE_NAME
+        || name.contains(|c: char| c.is_control() || FORBIDDEN_IN_FILES.contains(&c))
+    {
+        return Err(DocumentError::InvalidTableName(name.to_owned()));
+    }
+    Ok(())
+}
+
 /// What AutoCAD's new layouts say of how they are plotted.
-fn give_first_page(layout: &mut CodecLayout, inches: bool) {
+pub(crate) fn give_first_page(layout: &mut CodecLayout, inches: bool) {
     layout.plot_flags = PlotFlags {
         show_plot_styles: layout.plot_flags.show_plot_styles,
         ..PlotFlags::from_bits(PLOT_FLAGS)
@@ -487,7 +507,7 @@ fn give_first_page(layout: &mut CodecLayout, inches: bool) {
 
 /// Writes `page` as a page setup says it: the paper upright, and the
 /// drawing turned on it when it lies down.
-fn put_page(layout: &mut CodecLayout, kept: &Layout, page: PageSetup) {
+pub(crate) fn put_page(layout: &mut CodecLayout, kept: &Layout, page: PageSetup) {
     // As it is before its paper is another, which tells it.
     let unit = crate::layouts::sheet_unit(layout);
     let (width, height) = page.size;

@@ -6,8 +6,7 @@ from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, Qt
-from PySide6.QtGui import QPainter, QPainterPath, QPalette
+from PySide6.QtCore import QEvent
 from PySide6.QtWidgets import (
     QDialog,
     QFileDialog,
@@ -29,33 +28,16 @@ from arqstudiocad.plot_asking import (
     PlotChoices,
     PlotDraft,
     PlotTools,
-    Remedy,
     notice,
     size_text,
 )
 from arqstudiocad.plotting import preview, typed_path
-from arqstudiocad.ui.dialog_look import (
-    Check,
-    Fieldset,
-    NumberField,
-    accent,
-    align,
-    dialog_sheet,
-    small,
-)
-from arqstudiocad.ui.plot_fields import (
-    BUTTON,
-    LABELS,
-    MONOCHROME,
-    NUMBER,
-    PlotFields,
-    bring_tables,
-)
-from arqstudiocad.ui.plot_view import NOTCH, PlotView
+from arqstudiocad.ui.dialog_look import Check, Fieldset, dialog_sheet, small
+from arqstudiocad.ui.plot_fields import BUTTON, MONOCHROME, PlotFields, bring_tables
+from arqstudiocad.ui.plot_side import AROUND, PlotSide, line_across
 
-#: The window as it opens, in pixels, its bars and what is around its groups.
+#: The window as it opens, in pixels.
 SIZE = (1240, 636)
-HEADER, AROUND = 34, 10
 
 
 class PlotDialog(QDialog):
@@ -88,7 +70,23 @@ class PlotDialog(QDialog):
         self.keeps = Check(tr("Keep the changes when plotting"), self)
         self.keeps.setChecked(choices.keeps)
         self.fields.options.line(self.keeps)
-        self.view = PlotView(look, self)
+        self.side = PlotSide(
+            look,
+            {
+                "find": (tr("Find it…"), self._bring),
+                "monochrome": (
+                    tr("Use {name}", name=MONOCHROME),
+                    lambda: self.fields.change(plot_styles=MONOCHROME),
+                ),
+                "fit": (
+                    tr("Fit to the paper"),
+                    lambda: self.fields.change(scale=None, offset=None),
+                ),
+                "center": (tr("Center"), lambda: self.fields.change(offset=None)),
+            },
+            self,
+        )
+        self.view = self.side.view
         self._build()
         self._resize_fields()
         self.fields.changed.connect(self._changed)
@@ -144,73 +142,11 @@ class PlotDialog(QDialog):
         inside.setContentsMargins(AROUND, 4, AROUND, 4)
         inside.addWidget(self.fields)
         body.addWidget(self.settings_side)
-        right = QVBoxLayout()
-        right.setSpacing(0)
-        header = QHBoxLayout()
-        header.setContentsMargins(AROUND, 4, AROUND, 4)
-        header.setSpacing(6)
-        #: The paper, and how large the sheet comes out on it.
-        self.header = QLabel(self)
-        self.header.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        self.header.setMinimumHeight(HEADER - 8)
-        header.addWidget(self.header, 1)
-        for text, tip, does in (
-            ("\u2212", tr("Zoom out"), lambda: self.view.zoom_by(1.0 / NOTCH)),
-            ("+", tr("Zoom in"), lambda: self.view.zoom_by(NOTCH)),
-            (tr("Whole"), tr("The whole paper"), self.view.zoom_whole),
-        ):
-            button = QPushButton(text, self)
-            button.setToolTip(tip)
-            button.setAccessibleName(tip)
-            button.setAutoDefault(False)
-            small(button, max(BUTTON, button.fontMetrics().horizontalAdvance(text) + 18), BUTTON)
-            button.clicked.connect(lambda _on=False, does=does: does())
-            header.addWidget(button)
-        right.addLayout(header)
-        right.addWidget(self._notice_bar())
-        right.addWidget(self.view, 1)
-        body.addLayout(right, 1)
+        body.addWidget(self.side, 1)
         rows.addLayout(body, 1)
-        line = QWidget(self)
-        line.setFixedHeight(1)
-        line.setAutoFillBackground(True)
-        line.setBackgroundRole(QPalette.ColorRole.Mid)
-        rows.addWidget(line)
+        rows.addWidget(line_across(self))
         rows.addLayout(self._footer())
         self.resize(*SIZE)
-
-    def _notice_bar(self) -> QWidget:
-        #: What to know before plotting, and what can be done about it.
-        self.notice_bar = QWidget(self)
-        self.notice_bar.setObjectName("plot_notice")
-        row = QHBoxLayout(self.notice_bar)
-        row.setContentsMargins(AROUND, 6, AROUND, 6)
-        row.setSpacing(6)
-        row.addWidget(_WarningMark(self.notice_bar))
-        self.notice = QLabel(self.notice_bar)
-        self.notice.setWordWrap(True)
-        row.addWidget(self.notice, 1)
-        names: dict[Remedy, str] = {
-            "find": tr("Find it…"),
-            "monochrome": tr("Use {name}", name=MONOCHROME),
-            "fit": tr("Fit to the paper"),
-            "center": tr("Center"),
-        }
-        does: dict[Remedy, Callable[[], object]] = {
-            "find": self._bring,
-            "monochrome": lambda: self.fields.change(plot_styles=MONOCHROME),
-            "fit": lambda: self.fields.change(scale=None, offset=None),
-            "center": lambda: self.fields.change(offset=None),
-        }
-        #: The button of each thing that may be done.
-        self.remedies: dict[Remedy, QPushButton] = {}
-        for remedy, name in names.items():
-            button = QPushButton(name, self.notice_bar)
-            button.setAutoDefault(False)
-            button.clicked.connect(lambda _on=False, act=does[remedy]: act())
-            self.remedies[remedy] = button
-            row.addWidget(button)
-        return self.notice_bar
 
     def _footer(self) -> QHBoxLayout:
         row = QHBoxLayout()
@@ -235,13 +171,7 @@ class PlotDialog(QDialog):
         return row
 
     def _resize_fields(self) -> None:
-        align(self, label_width=LABELS)
-        for field in self.findChildren(NumberField):
-            field.setFixedWidth(NUMBER)
-        for wide in (self.fields.table, self.fields.paper):
-            wide.setMinimumWidth(120)
-            wide.setMaximumWidth(16_777_215)
-            wide.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.fields.fit_widths(self)
         self.settings_side.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred)
 
     # What is chosen
@@ -291,8 +221,7 @@ class PlotDialog(QDialog):
     def _say(self) -> None:
         """How it comes out, and what to know of it."""
         paper, placed = page_text(self.fields.page), self._placed
-        self.header.setText(paper if placed is None else f"{paper} · {size_text(placed.scale)}")
-        self.header.setToolTip(self.header.text())
+        header = paper if placed is None else f"{paper} · {size_text(placed.scale)}"
         warned = notice(
             self._document,
             self._sheet,
@@ -303,10 +232,7 @@ class PlotDialog(QDialog):
         )
         text = self._problem or ("" if warned is None else warned.text)
         remedies = () if self._problem or warned is None else warned.remedies
-        self.notice.setText(text)
-        self.notice_bar.setHidden(not text)
-        for remedy, button in self.remedies.items():
-            button.setHidden(remedy not in remedies)
+        self.side.say(header, text, remedies)
 
     # What its buttons do
 
@@ -371,27 +297,6 @@ class PlotDialog(QDialog):
         if event.type() == QEvent.Type.PaletteChange:
             self.setStyleSheet(dialog_sheet(self.palette(), self.fontMetrics().height()))
         super().changeEvent(event)
-
-
-class _WarningMark(QWidget):
-    """A triangle in the house orange."""
-
-    def __init__(self, parent: QWidget) -> None:
-        super().__init__(parent)
-        self.setFixedSize(16, 16)
-
-    def paintEvent(self, _event: QEvent) -> None:  # noqa: N802 (Qt API)
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        shape = QPainterPath()
-        shape.moveTo(8, 1.5)
-        shape.lineTo(15, 14)
-        shape.lineTo(1, 14)
-        shape.closeSubpath()
-        painter.fillPath(shape, accent(self.palette()))
-        painter.setPen(self.palette().window().color())
-        painter.drawText(self.rect().adjusted(0, 2, 0, 0), Qt.AlignmentFlag.AlignCenter, "!")
-        painter.end()
 
 
 def ask_plot(

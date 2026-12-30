@@ -33,7 +33,7 @@ from arqstudiocad.core import (
 )
 from arqstudiocad.currencies import CurrencyRegister
 from arqstudiocad.i18n import tr
-from arqstudiocad.layout_making import ChosenLayouts, DrawLayout, GivenPaper
+from arqstudiocad.layout_making import ChosenLayouts, DrawLayout
 from arqstudiocad.object_scales import ObjectScalesEdit
 from arqstudiocad.scale_lists import ScaleListEdit
 from arqstudiocad.table_designs import read_kept
@@ -46,6 +46,7 @@ if TYPE_CHECKING:
     from arqstudiocad.commands.hatch_editing import HatchShown
     from arqstudiocad.hatch_patterns import HatchPattern
     from arqstudiocad.hatch_settings import Filling
+    from arqstudiocad.page_setups import PageAsked, PageTools
     from arqstudiocad.pattern_drafts import PatternDraft
     from arqstudiocad.plot_asking import PlotAnswer, PlotChoices, PlotDraft, PlotTools
 
@@ -58,6 +59,8 @@ BLOCK_OBJECTS_SETTING = "block_definition/objects"
 BLOCK_TEMPLATES_SETTING = "tables/block_templates"
 #: What the Plot window remembers (ADR 0074 D1), each under ``plot/``.
 PLOT_CHOICES = ("layers", "opens", "keeps")
+#: Whether the pages are shown for each new layout, in the settings.
+FOR_NEW = "layouts/page_setup_for_new"
 
 
 def drawing_filter() -> str:
@@ -279,16 +282,43 @@ class QtUiServices:
 
         return choose_layouts(source, draw, self._parent)
 
-    def set_page(
+    def page_setups(
         self,
         document: CadDocument,
-        layout: CadLayout,
-        usual: GivenPaper,
-        show: Callable[[GivenPaper], None],
-    ) -> bool:
-        from arqstudiocad.ui.page_dialog import set_page
+        sheet: CadLayout,
+        tools: "PageTools",
+        asked: "PageAsked | None",
+    ) -> "PageAsked | None":
+        # Not at start-up, as what plots.
+        from arqstudiocad.ui.page_setups_dialog import PageSetupsDialog
 
-        return set_page(layout, usual, show, self._parent)
+        dialog = PageSetupsDialog(
+            document,
+            sheet.id,
+            tools,
+            self.choose_plot_style_files,
+            self._choose_setups_path,
+            self.wants_page_setup(),
+            self._parent,
+        )
+        if asked is not None:
+            dialog.resume(asked)
+        dialog.exec()
+        if self._settings is not None:
+            self._settings.setValue(FOR_NEW, dialog.for_new.isChecked())
+        return dialog.asked
+
+    def wants_page_setup(self) -> bool:
+        if self._settings is None:
+            return False
+        return str(self._settings.value(FOR_NEW, False)).lower() == "true"
+
+    def _choose_setups_path(self) -> Path | None:
+        filters = tr("Templates and drawings (*.dwt *.dwg *.dxf)")
+        path, _ = QFileDialog.getOpenFileName(
+            self._parent, tr("Import Page Setups"), self.last_folder, filters
+        )
+        return self._remember(path)
 
     def plot(
         self, document: CadDocument, sheet: CadLayout, draft: "PlotDraft", tools: "PlotTools"

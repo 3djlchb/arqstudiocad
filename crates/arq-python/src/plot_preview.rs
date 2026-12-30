@@ -13,7 +13,7 @@ use pyo3::types::PyBytes;
 use crate::documents::CadDocument;
 use crate::errors::IntoPy;
 use crate::plot_styles::CadPlotStyles;
-use crate::plotting::{CadPlottedSheet, PyArea, placed_as, refused, width_of};
+use crate::plotting::{CadPlottedSheet, PyArea, box_of, placed_as, refused, width_of};
 use crate::view::{GivenPaper, PyComplexGlyph, complex_glyphs, given_page};
 
 /// The sheet of a layout as it was when this was made, with a plot style
@@ -64,10 +64,15 @@ impl CadPlotPreview {
     /// and how opaque, the first three multiplied by the last. Out of the
     /// paper there is nothing.
     ///
+    /// `on_sheet` is where the paper is on the sheet, its lower left corner
+    /// and its upper right one in the sheet's units, to see it as the sheet's
+    /// own; without it, the sheet has the paper it has.
+    ///
     /// `zoom` is how many dots a millimeter of paper is, and `corner` where the
     /// paper's upper left corner goes. On any thread. Raises `ValueError` as
     /// `add_sheet`, or when the view has no size.
     #[pyo3(signature = (width, height, zoom, corner, *, paper=None, margins=None,
+        on_sheet=None,
         area=PyArea::Named("layout".to_owned()), scale=Some(1.0), offset=Some((0.0, 0.0)),
         upside_down=false, lineweights=true, scale_lineweights=false, transparency=true,
         paper_on_top=true, lineweight_default=0.25))]
@@ -81,6 +86,7 @@ impl CadPlotPreview {
         corner: (f64, f64),
         paper: Option<(f64, f64)>,
         margins: Option<(f64, f64, f64, f64)>,
+        on_sheet: Option<(f64, f64, f64, f64)>,
         area: PyArea,
         scale: Option<f64>,
         offset: Option<(f64, f64)>,
@@ -94,6 +100,7 @@ impl CadPlotPreview {
         let setup = PlotSetup {
             paper,
             margins: margins.map(|(l, b, r, t)| [l, b, r, t]),
+            on_sheet: on_sheet.map(box_of).transpose()?,
             upside_down,
             lineweights,
             scale_lineweights,

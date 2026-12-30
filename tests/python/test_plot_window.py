@@ -266,10 +266,10 @@ def write(field: Any, text: str) -> None:
 
 def warned(dialog: PlotDialog) -> tuple[str, list[str]]:
     """What the bar says, and what it offers."""
-    if dialog.notice_bar.isHidden():
+    if dialog.side.notice_bar.isHidden():
         return "", []
-    return dialog.notice.text(), [
-        name for name, button in dialog.remedies.items() if not button.isHidden()
+    return dialog.side.notice.text(), [
+        name for name, button in dialog.side.remedies.items() if not button.isHidden()
     ]
 
 
@@ -277,7 +277,7 @@ def test_it_opens_with_the_sheet_as_it_is(qtbot: QtBot, tmp_path: Path) -> None:
     dialog, _ = window(qtbot, tmp_path)
     fields = dialog.fields
     assert dialog.windowTitle() == "Plot - A-02"
-    assert dialog.header.text() == "A3, landscape, 420 x 297 mm · at its size, 1:1"
+    assert dialog.side.header.text() == "A3, landscape, 420 x 297 mm · at its size, 1:1"
     assert warned(dialog) == ("", [])
     assert fields.paper.currentData() == "A3" and fields.landscape.isChecked()
     assert fields.area.currentData() == "layout"
@@ -295,10 +295,10 @@ def test_another_paper_warns_and_mends_itself(qtbot: QtBot, tmp_path: Path) -> N
     settle(qtbot, dialog)
     assert dialog.fields.settings.paper == A4
     assert warned(dialog) == ("It does not fit on A4 and is cut.", ["fit"])
-    dialog.remedies["fit"].click()
+    dialog.side.remedies["fit"].click()
     settle(qtbot, dialog)
     assert (dialog.fields.settings.scale, dialog.fields.settings.offset) == (None, None)
-    assert dialog.header.text().endswith("reduced to 70.7 %")
+    assert dialog.side.header.text().endswith("reduced to 70.7 %")
     assert dialog.fields.scale.currentText() == "70.71 %"
     assert warned(dialog)[0] == "", "nothing says the unit of the model, so no scale does"
     assert dialog.fields.scaled.isEnabled()
@@ -324,7 +324,7 @@ def test_an_offset_out_of_the_paper_is_centered(qtbot: QtBot, tmp_path: Path) ->
     settle(qtbot, dialog)
     assert dialog.fields.settings.offset == (30.0, 0.0)
     assert warned(dialog) == ("With that offset, part of it is off the paper.", ["center"])
-    dialog.remedies["center"].click()
+    dialog.side.remedies["center"].click()
     settle(qtbot, dialog)
     assert dialog.fields.settings.offset is None and warned(dialog)[0] == ""
     assert not dialog.fields.offset[0].isEnabled() and dialog.fields.center.isChecked()
@@ -418,7 +418,7 @@ def test_a_missing_table_is_found_or_another_used(qtbot: QtBot, tmp_path: Path) 
     text, offered = warned(dialog)
     assert text.startswith("office.ctb is missing") and offered == ["find", "monochrome"]
     assert dialog.fields.table.currentText() == "office.ctb (missing)" and seen_red(dialog)
-    dialog.remedies["find"].click()
+    dialog.side.remedies["find"].click()
     settle(qtbot, dialog)
     assert tools.told == 1 and warned(dialog)[0] == "" and not seen_red(dialog)
     assert dialog.fields.table.currentText() == "Office.ctb"
@@ -427,7 +427,7 @@ def test_a_missing_table_is_found_or_another_used(qtbot: QtBot, tmp_path: Path) 
     assert dialog.fields.settings.plot_styles == "Office.ctb"
     assert "was among your plot styles already" in dialog.fields.note.text()
     other, _ = window(qtbot, tmp_path, plot_styles="gone.ctb")
-    other.remedies["monochrome"].click()
+    other.side.remedies["monochrome"].click()
     assert other.fields.settings.plot_styles == "monochrome.ctb"
 
 

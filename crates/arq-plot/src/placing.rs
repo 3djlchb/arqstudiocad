@@ -22,6 +22,9 @@ pub struct PlotSetup {
     /// What of the paper is kept free, in millimetres: left, bottom, right
     /// and top. The sheet's own when `None`.
     pub margins: Option<[f64; 4]>,
+    /// Where that paper is on the sheet, in its units, when it is to be
+    /// seen as the sheet's own; else the one it has.
+    pub on_sheet: Option<Bounds2>,
     /// What of the sheet is plotted.
     pub area: PlotArea,
     /// How large.
@@ -55,6 +58,7 @@ impl Default for PlotSetup {
         Self {
             paper: None,
             margins: None,
+            on_sheet: None,
             area: PlotArea::Layout,
             scale: PlotScale::Ratio(1.0),
             offset: PlotOffset::At(0.0, 0.0),
@@ -96,7 +100,7 @@ pub(crate) fn place(sheet: &SheetScene, setup: &PlotSetup) -> Result<Placed, Plo
     }
     let whole = setup.area == PlotArea::Layout;
     let area = match setup.area {
-        PlotArea::Layout => page.paper.ok_or(PlotProblem::Nothing)?,
+        PlotArea::Layout => setup.on_sheet.or(page.paper).ok_or(PlotProblem::Nothing)?,
         PlotArea::Extents => drawn(sheet).ok_or(PlotProblem::Nothing)?,
         PlotArea::Window(area) => area,
     };

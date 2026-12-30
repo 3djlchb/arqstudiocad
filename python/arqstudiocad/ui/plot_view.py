@@ -12,6 +12,7 @@ from PySide6.QtGui import (
     QMouseEvent,
     QPainter,
     QPaintEvent,
+    QPen,
     QResizeEvent,
     QWheelEvent,
 )
@@ -19,11 +20,15 @@ from PySide6.QtWidgets import QWidget
 
 from arqstudiocad.commands import Outcome
 from arqstudiocad.core import CadPlotPreview, CadPlottedSheet
-from arqstudiocad.plotting import PlotLook, PlotSettings, draw
+from arqstudiocad.i18n import tr
+from arqstudiocad.page_setups import Margins
+from arqstudiocad.plotting import OtherPage, PlotLook, PlotSettings, draw
 from arqstudiocad.ui.background import QtWorker
 
 #: Around the paper, and the paper's shadow.
 DESK, SHADOW = QColor("#6A6A70"), QColor("#2B2B2E")
+#: The edge of what is printed of it, and its measures.
+PRINTED, MEASURES = QColor("#0A7FB8"), QColor("#FFFFFF")
 #: Free around the whole paper, in pixels; and how far its shadow falls.
 AROUND, FALLS = 20, 4
 #: How much a notch of the wheel or a button zooms, and how far.
@@ -44,6 +49,7 @@ class _Job:
 
     source: int
     how: PlotSettings
+    page: OtherPage | None
     place: _Place
     size: tuple[int, int]
     ratio: float
@@ -81,6 +87,10 @@ class PlotView(QWidget):
         self.extents: tuple[float, float, float, float] | None = None
         self._how = PlotSettings()
         self._paper = (297.0, 210.0)
+        self._page: OtherPage | None = None
+        #: The part of the paper that is marked as printed, by its margins, and
+        #: the paper measured; None for neither.
+        self.marked: Margins | None = None
         self._zoom, self._moved = 1.0, QPointF()
         self._held: QPointF | None = None
         self._picture: QImage | None = None
@@ -96,12 +106,15 @@ class PlotView(QWidget):
         self._source += 1
         self._ask()
 
-    def show_settings(self, how: PlotSettings, paper: tuple[float, float]) -> None:
-        """How it is plotted, and the paper that is."""
+    def show_settings(
+        self, how: PlotSettings, paper: tuple[float, float], page: OtherPage | None = None
+    ) -> None:
+        """How it is plotted, and the paper that is; on ``page``, as if it
+        were the sheet's."""
         if paper != self._paper:
             self._zoom, self._moved = 1.0, QPointF()
             self._picture = None
-        self._how, self._paper = how, paper
+        self._how, self._paper, self._page = how, paper, page
         self._ask()
         self.update()
 
@@ -144,7 +157,7 @@ class PlotView(QWidget):
             return
         ratio = self.devicePixelRatioF()
         size = round(self.width() * ratio), round(self.height() * ratio)
-        job = _Job(self._source, self._how, self._place(), size, ratio)
+        job = _Job(self._source, self._how, self._page, self._place(), size, ratio)
         if job == self._pictured:
             return
         self._running = job
@@ -160,7 +173,8 @@ class PlotView(QWidget):
             x, y = job.place.corner
             corner = x * ratio, y * ratio
             try:
-                placed, dots = draw(seen, job.how, look, size, job.place.zoom * ratio, corner)
+                zoom = job.place.zoom * ratio
+                placed, dots = draw(seen, job.how, look, size, zoom, corner, job.page)
             except ValueError:
                 # Nothing to plot like that: the paper stays blank.
                 return _Painted(seen, around, None, b"")
@@ -215,7 +229,25 @@ class PlotView(QWidget):
                 painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
             painter.setClipRect(paper)
             painter.drawImage(target, self._picture)
+            painter.setClipping(False)
+        if self.marked is not None:
+            self._mark(painter, paper, place.zoom, self.marked)
         painter.end()
+
+    def _mark(self, painter: QPainter, paper: QRectF, zoom: float, margins: Margins) -> None:
+        """The edge of what is printed, and how large the paper is."""
+        left, bottom, right, top = (side * zoom for side in margins)
+        inside = paper.adjusted(left, top, -right, -bottom)
+        if any(margins) and inside.isValid():
+            painter.setPen(QPen(PRINTED, 1.0, Qt.PenStyle.DashLine))
+            painter.drawRect(inside)
+        painter.setPen(MEASURES)
+        middle, high = Qt.AlignmentFlag.AlignCenter, painter.fontMetrics().height()
+        wide, tall = (tr("{size} mm", size=f"{round(side, 1):g}") for side in self._paper)
+        painter.drawText(QRectF(paper.x(), paper.y() - high - 2, paper.width(), high), middle, wide)
+        painter.translate(paper.x() - high / 2 - 2, paper.center().y())
+        painter.rotate(-90.0)
+        painter.drawText(QRectF(-paper.height(), -high / 2, 2 * paper.height(), high), middle, tall)
 
     # The mouse
 

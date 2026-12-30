@@ -67,8 +67,17 @@ impl Document {
     }
 
     /// Says in the page of `layout` whether what is translucent is plotted
-    /// so.
-    pub(crate) fn put_plot_transparency(&mut self, layout: Handle, on: bool) -> DocumentResult<()> {
+    /// so, or with `None` nothing of it.
+    pub(crate) fn put_plot_transparency(
+        &mut self,
+        layout: Handle,
+        on: Option<bool>,
+    ) -> DocumentResult<()> {
+        let Some(on) = on else {
+            self.cad_mut()
+                .remove_object_xdata_record(layout, TRANSPARENCY);
+            return Ok(());
+        };
         self.register_application(TRANSPARENCY)?;
         let mut record = ExtendedDataRecord::new(TRANSPARENCY);
         record.add_value(XDataValue::Integer32(i32::from(on)));

@@ -29,8 +29,9 @@ from arqstudiocad.core import (
 from arqstudiocad.currencies import CurrencyRegister
 from arqstudiocad.hatch_patterns import HatchPattern
 from arqstudiocad.hatch_settings import Filling
-from arqstudiocad.layout_making import ChosenLayouts, DrawLayout, GivenPaper
+from arqstudiocad.layout_making import ChosenLayouts, DrawLayout
 from arqstudiocad.object_scales import ObjectScalesEdit
+from arqstudiocad.page_setups import PageAsked, PageTools
 from arqstudiocad.pattern_drafts import PatternDraft
 from arqstudiocad.plot_asking import PlotAnswer, PlotDraft, PlotTools
 from arqstudiocad.scale_lists import ScaleListEdit
@@ -134,7 +135,10 @@ class QuietUi:
     layouts_answer: Callable[[CadDocument, DrawLayout], ChosenLayouts | None] = (
         lambda _source, _draw: None
     )
-    page_answer: Callable[[Callable[[GivenPaper], None]], bool] = lambda _show: False
+    page_answer: Callable[[CadDocument, PageTools, PageAsked | None], PageAsked | None] = (
+        lambda _document, _tools, _asked: None
+    )
+    page_for_new: bool = False
     #: What the list of scales is left as (None: cancelled).
     scale_list_answer: Callable[[CadDocument], ScaleListEdit | None] = lambda _document: None
     #: What the scales of the objects are left as (None: cancelled).
@@ -396,15 +400,18 @@ class QuietUi:
         self.asked.append("layouts")
         return self.layouts_answer(source, draw)
 
-    def set_page(
+    def page_setups(
         self,
         document: CadDocument,
-        layout: CadLayout,
-        usual: GivenPaper,
-        show: Callable[[GivenPaper], None],
-    ) -> bool:
-        self.asked.append(f"page of {layout.name}")
-        return self.page_answer(show)
+        sheet: CadLayout,
+        tools: PageTools,
+        asked: PageAsked | None,
+    ) -> PageAsked | None:
+        self.asked.append(f"page of {sheet.name}")
+        return self.page_answer(document, tools, asked)
+
+    def wants_page_setup(self) -> bool:
+        return self.page_for_new
 
     def plot(
         self, document: CadDocument, sheet: CadLayout, draft: PlotDraft, tools: PlotTools
