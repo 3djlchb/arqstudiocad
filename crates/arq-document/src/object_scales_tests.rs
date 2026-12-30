@@ -25,7 +25,7 @@ fn seen(doc: &mut Document, id: EntityId, scales: &[&str]) -> Vec<Option<(f64, f
 
 const ALL: [&str; 3] = ["1:10", "1:50", "1:100"];
 
-fn read_again(doc: &Document, dxf: bool) -> Document {
+pub(crate) fn read_again(doc: &Document, dxf: bool) -> Document {
     let (bytes, format, name) = if dxf {
         (doc.to_dxf_bytes().unwrap(), crate::FileFormat::Dxf, "a.dxf")
     } else {
@@ -297,7 +297,7 @@ fn columns_grow_with_their_text() {
 
 /// A block at the origin with a text at (30, 0), at 1:50, and at 1:100 as
 /// large again; the text with scales of its own, or without.
-fn tag(doc: &mut Document, scales: &[Handle; 3], own: bool) -> EntityId {
+pub(crate) fn tag(doc: &mut Document, scales: &[Handle; 3], own: bool) -> EntityId {
     doc.add_block_record("TAG", Vector3::ZERO).unwrap();
     let mut insert = Insert::new("TAG", v(100.0, 0.0));
     let mut name = AttributeEntity::new("N".to_owned(), "A".to_owned());
@@ -382,7 +382,7 @@ fn dimension_place(block: Handle) -> ObjectContextKind {
 }
 
 /// An annotative dimension of 9000 at 1:50, its block by the program.
-fn dimension(doc: &mut Document, scales: &[Handle; 3]) -> EntityId {
+pub(crate) fn dimension(doc: &mut Document, scales: &[Handle; 3]) -> EntityId {
     let mut made = DimensionAligned::new(v(0.0, 0.0), v(9000.0, 0.0));
     made.definition_point = v(9000.0, 1000.0);
     made.base.definition_point = made.definition_point;

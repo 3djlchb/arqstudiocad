@@ -132,6 +132,7 @@ from arqstudiocad.core import (
     CadError,
     CadGridSnap,
     CadGrip,
+    CadOtherPlaces,
     CadPlotStyles,
     CadRectangle,
     CadSnap,
@@ -182,6 +183,7 @@ from arqstudiocad.ui.grid import grid_colors
 from arqstudiocad.ui.help_popup import Side, help_popups
 from arqstudiocad.ui.layout_paper import PAPER_COLOR
 from arqstudiocad.ui.linetype_render import linetype_shape_glyphs
+from arqstudiocad.ui.other_places import other_places_items
 from arqstudiocad.ui.overlay import (
     RGBA,
     AffineMap,
@@ -697,6 +699,7 @@ class Viewport(QWidget):
         self._segment: tuple[Point, Point] | None = None
         # Grips of the selection, and the one being edited.
         self._grips: tuple[CadGrip, ...] = ()
+        self._other_places: CadOtherPlaces | None = None
         self._hot: CadGrip | None = None
         # The view cube and the navigation bar (ADR 0050): whether each
         # shows, the control under the cursor, whether the left button pans
@@ -1605,6 +1608,13 @@ class Viewport(QWidget):
         """Shows these grips, ``hot`` the one being edited."""
         if (grips, hot) != (self._grips, self._hot):
             self._grips, self._hot = grips, hot
+            self.update()
+
+    def show_other_places(self, places: CadOtherPlaces | None) -> None:
+        """Shows, dashed, what the selection draws at its other scales (ADR
+        0073 D6)."""
+        if places is not self._other_places:
+            self._other_places = places
             self.update()
 
     def grip_at(self, position: QPointF) -> CadGrip | None:
@@ -2860,6 +2870,9 @@ class Viewport(QWidget):
                 scale_tags(self, out, {*self._selected, *(() if entered is None else (entered,))})
         if self.hatching is not None:
             self.hatching.draw(self, out)
+        if self._other_places is not None:
+            logical = partial(_logical, ratio=self.devicePixelRatioF())
+            other_places_items(out, self.view, self._other_places, rgba(SELECTED), logical)
         if self._selected:
             self._outline_strokes(out, self._selected, rgba(SELECTED), 2.0)
         if self._hover is not None:
