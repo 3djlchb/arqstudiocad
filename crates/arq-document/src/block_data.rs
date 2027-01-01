@@ -679,20 +679,12 @@ impl Document {
 
     /// The record of block `name`, which INSERT can place.
     fn data_record(&self, name: &str) -> DocumentResult<Handle> {
-        let block = self.data_block(name)?;
-        Ok(self
-            .cad()
-            .block_records
-            .get(&block)
-            .map_or(Handle::NULL, |r| r.handle()))
+        Ok(Handle::new(self.placeable_block(name)?.0))
     }
 
     /// Block `name` as the drawing spells it, if INSERT can place it.
     fn data_block(&self, name: &str) -> DocumentResult<String> {
-        self.block_names()
-            .into_iter()
-            .find(|n| n.eq_ignore_ascii_case(name))
-            .ok_or_else(|| DocumentError::InvalidBlockName(format!("no block named {name:?}")))
+        Ok(self.placeable_block(name)?.1.name().to_owned())
     }
 
     /// Currency `code` as this drawing's register describes it, or made up

@@ -549,7 +549,8 @@ impl Document {
             .ok_or_else(|| {
                 DocumentError::UnsupportedOperation("the block definition is missing".to_owned())
             })?;
-        if !record.explodable {
+        let owned = self.owned_block(&insert.block_name);
+        if owned.is_some_and(|(_, block)| !block.definition().explodable) {
             // Allow exploding is off in the block's definition (ADR 0023 D2a).
             return Err(DocumentError::UnsupportedOperation(format!(
                 "{} cannot be exploded",

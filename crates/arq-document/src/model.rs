@@ -5,7 +5,8 @@
 //! on, frozen, locked, plotted), the current layer, and every LINE, CIRCLE
 //! and ARC drawn in plan (geometry, elevation, layer, color): stage 1; and
 //! every LWPOLYLINE and INSERT drawn in plan ([`OwnedPolyline`],
-//! [`OwnedInsert`], layer, color), of stage 2. Reads of those come from here.
+//! [`OwnedInsert`], layer, color), and every block definition
+//! ([`OwnedBlock`]): stage 2. Reads of those come from here.
 //!
 //! The model and the engine's database are written together (write-through):
 //! every operation that changes an owned thing updates both in the same
@@ -15,7 +16,7 @@
 //! redo restore the engine's images and refresh the model from them.
 //! [`Document::check_model`] says whether both still agree.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc as Shared;
 
 use acadrust::EntityType;
@@ -24,6 +25,7 @@ use acadrust::tables::normalize_name;
 use crate::document::Document;
 use crate::entity::{Color, Entity, EntityId, PlanGeometry};
 use crate::layers::{Layer, LayerId, read_layer};
+use crate::owned_block::{BlockId, OwnedBlock};
 use crate::owned_insert::OwnedInsert;
 use crate::owned_polyline::OwnedPolyline;
 use crate::translate::{
@@ -61,17 +63,49 @@ pub(crate) struct OwnModel {
     /// Shared with the snapshots taken: the first edit while one lives
     /// copies the map, and no other.
     pub(crate) entities: Shared<BTreeMap<EntityId, OwnedEntity>>,
+    /// Every block definition that is not a space, shared as the entities.
+    pub(crate) blocks: Shared<BTreeMap<BlockId, OwnedBlock>>,
+    /// The references to a block that is not there: none in a sound file.
+    pub(crate) lost: BTreeSet<EntityId>,
+}
+
+/// The id found for a name, kept for the next one: what follows an entity
+/// is most often on the same layer, or a reference to the same block.
+struct LastNamed<'e, F> {
+    find: F,
+    last: Option<(&'e str, u64)>,
+}
+
+impl<'e, F: Fn(&str) -> Option<u64>> LastNamed<'e, F> {
+    fn new(find: F) -> Self {
+        Self { find, last: None }
+    }
+
+    fn id(&mut self, name: &'e str) -> Option<u64> {
+        match self.last {
+            Some((known, id)) if known == name => Some(id),
+            _ => {
+                let id = (self.find)(name)?;
+                self.last = Some((name, id));
+                Some(id)
+            }
+        }
+    }
 }
 
 /// What the model owns of `e`, if it is of a kind it owns, drawn in plan on
-/// a layer of the table, which `layer` finds by its name.
+/// a layer of the table, which `layer` finds by its name; `block` finds a
+/// reference's block.
 fn owned_of<'e>(
     e: &'e EntityType,
     layer: impl FnOnce(&'e str) -> Option<LayerId>,
+    block: impl FnOnce(&'e str) -> Option<BlockId>,
 ) -> Option<OwnedEntity> {
     let shape = match e {
         EntityType::LwPolyline(p) => OwnedShape::Polyline(OwnedPolyline::read(p).ok()?),
-        EntityType::Insert(i) => OwnedShape::Insert(OwnedInsert::read(i).ok()?),
+        EntityType::Insert(i) => {
+            OwnedShape::Insert(OwnedInsert::read(i, block(&i.block_name)?).ok()?)
+        }
         _ => OwnedShape::Plan(plan_of(e)?),
     };
     let common = e.common();
@@ -95,23 +129,21 @@ impl Document {
             ..OwnModel::default()
         };
         model.current = self.current_layer_from_engine();
-        // An entity's layer is most often that of the one before: looked up
-        // again only when it is another.
-        let mut last: Option<(&str, LayerId)> = None;
-        let mut layer_named = |name| match last {
-            Some((known, layer)) if known == name => Some(layer),
-            _ => {
-                let layer = self.layer_in_engine(name)?;
-                last = Some((name, layer));
-                Some(layer)
-            }
-        };
+        model.blocks = Shared::new(self.blocks_in_engine());
+        let mut layers = LastNamed::new(|name: &str| self.layer_in_engine(name));
+        let mut blocks = LastNamed::new(|name: &str| self.block_in_engine(name));
+        let mut lost = BTreeSet::new();
         // Collected, the map is built at once, not one insertion at a time.
         let owned = self.cad().entities().filter_map(|e| {
-            let owned = owned_of(e, &mut layer_named)?;
-            Some((e.as_entity().handle().value(), owned))
+            let id = e.common().handle.value();
+            let owned = owned_of(e, |name| layers.id(name), |name| blocks.id(name));
+            if owned.is_none() && self.is_lost(e) {
+                lost.insert(id);
+            }
+            Some((id, owned?))
         });
         model.entities = Shared::new(owned.collect());
+        model.lost = lost;
         model
     }
 
@@ -128,6 +160,11 @@ impl Document {
         Some(self.cad().layers.get(name)?.handle.value())
     }
 
+    /// Whether `e` is a reference to a block that is not there.
+    fn is_lost(&self, e: &EntityType) -> bool {
+        matches!(e, EntityType::Insert(i) if self.block_in_engine(&i.block_name).is_none())
+    }
+
     /// Builds the whole model from the engine (opening a drawing).
     pub(crate) fn rebuild_model(&mut self) {
         self.model = self.model_from_engine();
@@ -137,21 +174,28 @@ impl Document {
     /// added, changed, or gone if the entity no longer exists or is not
     /// owned.
     pub(crate) fn sync_entity(&mut self, id: EntityId) {
-        let owned = self
-            .cad()
-            .get_entity(handle(id))
-            .and_then(|e| owned_of(e, |name| self.layer_in_engine(name)));
+        let entity = self.cad().get_entity(handle(id));
+        let owned = entity.and_then(|e| {
+            let layer = |name: &str| self.layer_in_engine(name);
+            owned_of(e, layer, |name| self.block_in_engine(name))
+        });
+        let lost = owned.is_none() && entity.is_some_and(|e| self.is_lost(e));
         match owned {
             Some(o) => {
+                self.model.lost.remove(&id);
                 Shared::make_mut(&mut self.model.entities).insert(id, o);
             }
             None => self.forget_entity(id),
+        }
+        if lost {
+            self.model.lost.insert(id);
         }
     }
 
     /// Takes one entity out of the model, if it is there: the map is copied
     /// for no other.
     pub(crate) fn forget_entity(&mut self, id: EntityId) {
+        self.model.lost.remove(&id);
         if self.model.entities.contains_key(&id) {
             Shared::make_mut(&mut self.model.entities).remove(&id);
         }
@@ -180,7 +224,10 @@ impl Document {
                 entity
             }
             OwnedShape::Polyline(polyline) => read_polyline(codec, polyline),
-            OwnedShape::Insert(insert) => read_insert(codec, insert, self.block_extent(codec)),
+            OwnedShape::Insert(insert) => {
+                let block = self.model.blocks.get(&insert.block())?;
+                read_insert(codec, insert, block.name(), self.block_extent(codec))
+            }
         };
         entity.layer = layer.name().to_owned();
         entity.color = owned.color;
@@ -201,6 +248,15 @@ impl Document {
             OwnedShape::Insert(insert) => Some(insert),
             _ => None,
         }
+    }
+
+    /// Every block reference the model owns, anywhere in the drawing.
+    pub(crate) fn owned_inserts(&self) -> impl Iterator<Item = (EntityId, &OwnedInsert)> + '_ {
+        let entities = self.model.entities.iter();
+        entities.filter_map(|(&id, owned)| match &owned.shape {
+            OwnedShape::Insert(insert) => Some((id, insert)),
+            _ => None,
+        })
     }
 
     /// The layer named `name` (ignoring case), from the model.
@@ -233,6 +289,22 @@ impl Document {
             if !truth.layers.contains_key(id) {
                 problems.push(format!("layer {id}: in the model only"));
             }
+        }
+        for (id, block) in truth.blocks.iter() {
+            if self.model.blocks.get(id) != Some(block) {
+                problems.push(format!("block {id}: not as the engine has it"));
+            }
+        }
+        for id in self.model.blocks.keys() {
+            if !truth.blocks.contains_key(id) {
+                problems.push(format!("block {id}: in the model only"));
+            }
+        }
+        if truth.lost != self.model.lost {
+            problems.push(format!(
+                "references to no block: model {:?}, engine {:?}",
+                self.model.lost, truth.lost
+            ));
         }
         for (id, owned) in truth.entities.iter() {
             if self.model.entities.get(id) != Some(owned) {

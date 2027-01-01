@@ -55,10 +55,7 @@ impl Document {
         let mut chosen: Vec<String> = Vec::new();
         for name in names {
             let Some(block) = unused.iter().find(|n| n.eq_ignore_ascii_case(name)) else {
-                let known = self
-                    .block_names()
-                    .iter()
-                    .any(|n| n.eq_ignore_ascii_case(name));
+                let known = self.placeable_block(name).is_ok();
                 return Err(DocumentError::InvalidBlockName(if known {
                     format!("{name} is in use")
                 } else {
@@ -152,6 +149,7 @@ impl Document {
         }
         cad.object_xdata.remove(&record);
         cad.block_records.remove(block);
+        self.forget_block(record.value());
         Ok(held)
     }
 }

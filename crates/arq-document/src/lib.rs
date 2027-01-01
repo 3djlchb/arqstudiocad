@@ -109,6 +109,7 @@ mod model_page;
 mod named_views;
 mod object_scales;
 mod ocs;
+mod owned_block;
 mod owned_insert;
 mod owned_polyline;
 mod page_fit;

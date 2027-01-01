@@ -6,7 +6,9 @@
 
 use std::hint::black_box;
 
-use arq_core::{CadDocument, Document, PlanGeometry, PolylineStyle, SnapKind};
+use arq_core::{
+    BlockDefinition, BlockObjects, CadDocument, Document, PlanGeometry, PolylineStyle, SnapKind,
+};
 use arq_geometry::{Arc, Bounds2, Circle, Geometry2, Line, Point2, Vector2};
 use criterion::{Criterion, criterion_group, criterion_main};
 
@@ -422,6 +424,78 @@ fn inserts(c: &mut Criterion) {
     group.finish();
 }
 
+/// 2,000 blocks of one circle each, placed once (ADR 0018 D2, stage 2).
+fn block_drawing() -> Document {
+    let mut doc = Document::new();
+    let layer = doc.current_layer().id();
+    let names: Vec<String> = (0..2_000).map(|i| format!("TREE-{i}")).collect();
+    // Defined with nothing else in the drawing, which each looks through.
+    for name in &names {
+        let circle = Circle::new(p(0.0, 0.0), 1.0).expect("circle");
+        let id = doc
+            .add_entity(PlanGeometry::new(circle.into()), layer)
+            .expect("add");
+        let (erase, plain) = (BlockObjects::Delete, BlockDefinition::default());
+        doc.define_block(name, p(0.0, 0.0), &[id], erase, &plain, false)
+            .expect("block");
+    }
+    for (i, name) in names.iter().enumerate() {
+        let at = p((i % 50) as f64 * STEP, (i / 50) as f64 * STEP);
+        doc.insert_block(name, at, 1.0, 0.0).expect("insert");
+    }
+    doc
+}
+
+/// What owning the block definitions costs when a drawing opens, and what
+/// listing, describing, placing and renaming them takes.
+fn blocks(c: &mut Criterion) {
+    use criterion::BatchSize;
+    use std::time::Duration;
+    let doc = block_drawing();
+    let dir = tempfile::tempdir().expect("folder");
+    let path = dir.path().join("blocks.dwg");
+    doc.save(&path).expect("save");
+    let mut group = c.benchmark_group("2k blocks");
+    group
+        .sample_size(10)
+        .warm_up_time(Duration::from_secs(1))
+        .measurement_time(Duration::from_secs(5));
+    group.bench_function("open the DWG", |b| {
+        b.iter_batched(
+            || (),
+            |()| black_box(Document::open(&path).expect("open")),
+            BatchSize::PerIteration,
+        )
+    });
+    group.bench_function("their names", |b| b.iter(|| black_box(doc.block_names())));
+    let some: Vec<String> = doc.block_names().into_iter().step_by(20).collect();
+    group.bench_function("100 of them described", |b| {
+        b.iter(|| {
+            for name in &some {
+                black_box(doc.block_info(name).expect("a block"));
+            }
+        })
+    });
+    group.bench_function("block quantities", |b| {
+        b.iter(|| black_box(doc.block_quantities()))
+    });
+    let mut cad = CadDocument::from_document(doc);
+    group.bench_function("one placed + undo", |b| {
+        b.iter(|| {
+            cad.insert_block("TREE-42", p(0.0, 0.0), 1.0, 0.0)
+                .expect("place");
+            cad.undo().expect("undo")
+        })
+    });
+    group.bench_function("one renamed + undo", |b| {
+        b.iter(|| {
+            cad.rename_block("TREE-42", "PINE").expect("rename");
+            cad.undo().expect("undo")
+        })
+    });
+    group.finish();
+}
+
 criterion_group!(
     benches,
     queries,
@@ -429,6 +503,7 @@ criterion_group!(
     stretch_polygon,
     index_build,
     polylines,
-    inserts
+    inserts,
+    blocks
 );
 criterion_main!(benches);

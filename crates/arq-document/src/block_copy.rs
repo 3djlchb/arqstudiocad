@@ -247,6 +247,7 @@ impl Document {
                 here.explodable = explodable;
                 here.scale_uniformly = uniform;
             }
+            self.sync_block(&step.to);
             owners.push(owner);
         }
         // The contents, remembering where each source object went.
@@ -395,10 +396,7 @@ impl Document {
 
     /// Block `name` as this drawing spells it, if INSERT can place it.
     fn insertable(&self, name: &str) -> DocumentResult<String> {
-        self.block_names()
-            .into_iter()
-            .find(|n| n.eq_ignore_ascii_case(name))
-            .ok_or_else(|| DocumentError::InvalidBlockName(format!("no block named {name:?}")))
+        Ok(self.placeable_block(name)?.1.name().to_owned())
     }
 
     /// The blocks block `block` references directly, each once, in order.
@@ -407,20 +405,14 @@ impl Document {
     fn nested_blocks(&self, block: &str) -> DocumentResult<Vec<String>> {
         let mut found: Vec<String> = Vec::new();
         for name in self.cad().entities_in_block(block).filter_map(block_of) {
-            let record = self.cad().block_records.get(&name);
-            let plain = record.is_some_and(|r| {
-                !r.is_anonymous()
-                    && !r.is_layout()
-                    && !crate::drawing::is_xref(r)
-                    && !r.is_model_space()
-                    && !r.is_paper_space()
-            });
+            let held = self.owned_block(&name).map(|(_, held)| held);
+            let plain = held.is_some_and(|held| held.is_placeable());
             if !plain {
                 return Err(DocumentError::UnsupportedOperation(format!(
                     "block {block} holds block {name}, which cannot be copied between drawings yet"
                 )));
             }
-            let name = record.map(|r| r.name.clone()).unwrap_or(name);
+            let name = held.map_or(name.clone(), |held| held.name().to_owned());
             if !found.iter().any(|n| n.eq_ignore_ascii_case(&name)) {
                 found.push(name);
             }
