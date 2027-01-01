@@ -2,7 +2,6 @@
 //! is placed in model space, a nested reference counting once for each
 //! placement of the block holding it, down any number of levels.
 
-use std::cell::Cell;
 use std::collections::{HashMap, VecDeque};
 
 use acadrust::Handle;
@@ -67,21 +66,10 @@ impl Document {
     fn quantities(&self, placed: &[Handle]) -> HashMap<String, u64> {
         let cad = self.cad();
         let definitions = self.definitions();
-        // References to one block come together more often than not: its
-        // record is looked up again only when it is another.
-        let last: Cell<Option<(&str, Handle)>> = Cell::new(None);
-        let record_of = |block| match last.get() {
-            Some((known, record)) if known == block => Some(record),
-            _ => {
-                let record = cad.block_records.get(block)?.handle();
-                last.set(Some((block, record)));
-                Some(record)
-            }
-        };
         let placement = |h: Handle| -> Option<Placement> {
-            let (block, copies) = self.placed_block(h)?;
+            let (draws, copies) = self.placed_block(h)?;
             Some(Placement {
-                draws: record_of(block)?,
+                draws,
                 counts_for: definitions.of(h),
                 copies,
             })
@@ -136,14 +124,13 @@ impl Document {
                 }
             }
         }
-        let placeable: HashMap<Handle, String> = self
-            .block_names()
-            .into_iter()
-            .filter_map(|n| cad.block_records.get(&n).map(|r| (r.handle(), n.clone())))
+        let placeable: HashMap<Handle, &str> = self
+            .placeable_blocks()
+            .map(|(id, block)| (handle(id), block.name()))
             .collect();
         counts
             .into_iter()
-            .filter_map(|(h, n)| placeable.get(&h).map(|name| (name.clone(), n)))
+            .filter_map(|(h, n)| placeable.get(&h).map(|&name| (name.to_owned(), n)))
             .collect()
     }
 }

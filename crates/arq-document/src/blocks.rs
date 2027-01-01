@@ -134,12 +134,8 @@ impl Document {
     /// (`*U…`, `*D…`), not a layout, not an external reference.
     pub fn block_names(&self) -> Vec<String> {
         let mut names: Vec<String> = self
-            .cad()
-            .block_records
-            .iter()
-            .filter(|b| !b.is_anonymous() && !b.is_layout() && !crate::drawing::is_xref(b))
-            .filter(|b| !b.is_model_space() && !b.is_paper_space())
-            .map(|b| b.name.clone())
+            .placeable_blocks()
+            .map(|(_, block)| block.name().to_owned())
             .collect();
         names.sort_by_key(|n| n.to_lowercase());
         names
@@ -148,25 +144,18 @@ impl Document {
     /// What the Blocks palette shows of block `name`, found ignoring case;
     /// `None` unless INSERT can place it (see `block_names`).
     pub fn block_info(&self, name: &str) -> Option<BlockInfo> {
-        if !self
-            .block_names()
-            .iter()
-            .any(|n| n.eq_ignore_ascii_case(name))
-        {
-            return None;
-        }
-        let record = self.cad().block_records.get(name)?;
+        let (id, block) = self.placeable_block(name).ok()?;
         let attributes = self
             .cad()
-            .entities_in_block(&record.name)
+            .entities_in_block(block.name())
             .filter(|e| matches!(e, EntityType::AttributeDefinition(_)))
             .count();
-        let dynamic = self.is_dynamic_block(&record.name);
+        let dynamic = self.cad().is_dynamic_block(handle(id));
         let mut parameters: Vec<String> = Vec::new();
         if dynamic {
             let shown = self
                 .cad()
-                .dynamic_block_properties(record.handle(), None)
+                .dynamic_block_properties(handle(id), None)
                 .unwrap_or_default()
                 .into_iter()
                 .filter(|p| p.show && !p.name.is_empty());
@@ -176,15 +165,16 @@ impl Document {
                 }
             }
         }
+        let own = block.definition();
         Some(BlockInfo {
-            name: record.name.clone(),
-            description: record.description.clone(),
-            units: record.units,
+            name: block.name().to_owned(),
+            description: own.description.clone(),
+            units: own.units,
             attributes,
             dynamic,
             parameters,
-            explodable: record.explodable,
-            scale_uniformly: record.scale_uniformly,
+            explodable: own.explodable,
+            scale_uniformly: own.scale_uniformly,
         })
     }
 
@@ -194,18 +184,13 @@ impl Document {
     /// for the dynamic block. Blocks without references are left out.
     pub fn block_references(&self) -> HashMap<String, usize> {
         let cad = self.cad();
-        let names: HashMap<Handle, &str> = cad
-            .block_records
-            .iter()
-            .map(|b| (b.handle(), b.name.as_str()))
-            .collect();
         let definitions = self.definitions();
         let mut counts = HashMap::new();
         for e in cad.entities() {
             if let EntityType::Insert(insert) = e {
                 let definition = definitions.of(insert.common.handle);
-                if let Some(name) = definition.and_then(|h| names.get(&h)) {
-                    *counts.entry((*name).to_owned()).or_insert(0) += 1;
+                if let Some(block) = definition.and_then(|h| self.model.blocks.get(&h.value())) {
+                    *counts.entry(block.name().to_owned()).or_insert(0) += 1;
                 }
             }
         }
@@ -246,22 +231,22 @@ impl Document {
             })
         };
         let tag = |record: Handle| marks(record, "AcDbBlockRepETag");
-        let named: Vec<(String, Handle)> = self
-            .block_names()
-            .into_iter()
-            .filter_map(|n| cad.block_records.get(&n).map(|r| (n.clone(), r.handle())))
+        let named: Vec<(&str, Handle)> = self
+            .placeable_blocks()
+            .map(|(id, block)| (block.name(), handle(id)))
             .collect();
         let mut copies = HashMap::new();
         // Only anonymous ones: a named block is never another's copy. Those
         // the codec links are mapped before these (`Definitions::of`).
-        for record in cad.block_records.iter().filter(|b| b.is_anonymous()) {
-            let h = record.handle();
+        let blocks = self.model.blocks.iter();
+        for (&id, block) in blocks.filter(|(_, block)| block.is_anonymous()) {
+            let h = handle(id);
             let by_name = true_name(h)
                 .and_then(|t| named.iter().find(|(n, _)| n.eq_ignore_ascii_case(t)))
                 .map(|(_, d)| *d);
             let by_contents = || {
                 let own = tag(h)?;
-                let drawn = self.contents_drawing(&record.name);
+                let drawn = self.contents_drawing(block.name());
                 let mut same = named
                     .iter()
                     .filter(|(n, d)| tag(*d) == Some(own) && self.contents_drawing(n) == drawn);
@@ -281,13 +266,7 @@ impl Document {
     /// references count for it, as in `block_references`.
     pub fn find_block_references(&self, name: &str) -> DocumentResult<BlockReferences> {
         let cad = self.cad();
-        let block = self
-            .block_names()
-            .into_iter()
-            .find(|n| n.eq_ignore_ascii_case(name))
-            .and_then(|n| cad.block_records.get(&n))
-            .ok_or_else(|| DocumentError::InvalidBlockName(format!("no block named {name:?}")))?
-            .handle();
+        let block = handle(self.placeable_block(name)?.0);
         let definitions = self.definitions();
         let mut found = BlockReferences::default();
         let mut placed: HashSet<Handle> = HashSet::new();
@@ -421,6 +400,7 @@ impl Document {
             record.explodable = definition.explodable;
             record.handle()
         };
+        self.sync_block(&block);
         let mut copies = Vec::with_capacity(chosen.len());
         for &id in &chosen {
             copies.push((id, self.clone_entity(id, owner)?));
@@ -471,8 +451,9 @@ impl Document {
             if let Some(EntityType::Insert(insert)) = self.cad_mut().get_entity_mut(h) {
                 insert.block_name = new_name.to_owned();
             }
-            self.sync_entity(h.value());
         }
+        // The model's references name it by its id.
+        self.sync_block(new_name);
         self.rename_in_block_tables(&block, new_name);
         self.rename_in_formulas(&block, new_name);
         Ok(block)
@@ -498,18 +479,11 @@ impl Document {
                 "a block's rotation must be a finite number".to_owned(),
             ));
         }
-        let record = self
-            .cad()
-            .block_records
-            .get(name)
-            .filter(|_| {
-                self.block_names()
-                    .iter()
-                    .any(|n| n.eq_ignore_ascii_case(name))
-            })
-            .ok_or_else(|| DocumentError::InvalidBlockName(format!("no block named {name:?}")))?;
-        let block = record.name.clone();
-        let base = record.base_point;
+        let (_, owned) = self.placeable_block(name)?;
+        let block = owned.name().to_owned();
+        let base = owned.base().ok_or_else(|| {
+            DocumentError::InvalidBlockName(format!("block {block}'s base point is not finite"))
+        })?;
         let at = Vector3::new(point.x(), point.y(), 0.0);
         let mut insert = Insert::new(block.clone(), at);
         insert.set_x_scale(scale);
@@ -519,7 +493,7 @@ impl Document {
         insert.common.layer = self.current_layer_uncounted().name().to_owned();
         // Attributes from the definition, placed as the reference places
         // the block's contents.
-        let placed = Transform::from_translation(Vector3::new(-base.x, -base.y, -base.z))
+        let placed = Transform::from_translation(Vector3::new(-base.x(), -base.y(), -base.z()))
             .then(&Transform::from_scaling(Vector3::new(scale, scale, scale)))
             .then(&Transform::from_rotation(
                 Vector3::new(0.0, 0.0, 1.0),
@@ -567,6 +541,7 @@ impl Document {
             .block_records
             .add(record)
             .map_err(|e| DocumentError::InvalidBlockName(e.to_string()))?;
+        self.sync_block(name);
         Ok(h)
     }
 

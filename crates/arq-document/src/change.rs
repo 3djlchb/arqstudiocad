@@ -556,6 +556,7 @@ impl Document {
         }
         self.sync_layers();
         if change.structure.is_some() {
+            self.sync_blocks();
             // The objects as they were: the links derived from them again.
             self.derive_links();
         }

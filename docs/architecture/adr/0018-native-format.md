@@ -36,7 +36,7 @@ not own yet stays in the engine's database and is preserved:
 | Stage | The own model owns |
 |---|---|
 | 1 | layers, current layer; LINE, CIRCLE, ARC (the editable kinds); ELLIPSE lying in the plan since [ADR 0041](0041-ellipse-curve.md) D4 (2026-11-20) |
-| 2 | LWPOLYLINE and INSERT (2026-12-29); then block definitions |
+| 2 | LWPOLYLINE and INSERT (2026-12-29); block definitions (2026-12-30) |
 | 3 | everything the platform edits; preserved data as per-object payloads |
 
 Stage 2 goes kind by kind. Of an LWPOLYLINE drawn in plan the model owns the
@@ -44,20 +44,32 @@ vertices with their bulges and widths, whether it is closed, its constant
 width, elevation and thickness, its layer and its color. Snapshots, boxes,
 details, grips and the polyline operations read them from the model.
 
-Of an INSERT placed in plan it owns the block it names, its point, scales and
+Of an INSERT placed in plan it owns the block it draws, its point, scales and
 rotation, its rows and columns with their spacings, its layer and its color.
 Its details, its grip and the block quantities read them from the model. Its
 attributes, texts of their own, stay in the engine, and its box is that of
-what its block draws, read from the engine until the definitions are owned;
-a reference will then name its block by the definition's id, not by its name.
+what its block draws. It names its block by the definition's id, not by its
+name: renaming a block changes no reference. One whose block is not there
+cannot, so it stays in the engine until a block of that name is made.
 
-For both kinds, PLINEGEN, the linetype, the vertices' identifiers and XDATA
-stay in the engine's record, which an edit keeps. One on a tilted plane, or
-with a value that is not finite, is not owned and stays whole in the engine,
-as before. Drawing, and what works on whole engine records (references,
-extrusion, MATCHPROP, hatches and dimensions that follow their objects), still
-reads the engine, as for stage 1: both are written in the same step, and
-`check_model` compares them after every transaction in debug builds.
+Of a block definition that is not a space (the model, or a layout's paper)
+it owns the name, the base point, the description, the units, whether it may
+be exploded and must be scaled uniformly, and what it is for: placed by
+INSERT, anonymous, or an external reference. What lists, describes, places,
+counts and purges blocks reads them from the model. What a definition holds
+is kept as what a space holds: its entities of the kinds above are the
+model's, and the list of all of them, in the order they are drawn, stays in
+the engine's record until stage 3 owns every kind in it. So do the data of
+dynamic blocks and of the budget, and the paths of external references.
+
+For polylines and references, PLINEGEN, the linetype, the vertices'
+identifiers and XDATA stay in the engine's record, which an edit keeps. One on
+a tilted plane, or with a value that is not finite, is not owned and stays
+whole in the engine, as before. Drawing, and what works on whole engine
+records (references, extrusion, MATCHPROP, hatches and dimensions that follow
+their objects), still reads the engine, as for stage 1: both are written in
+the same step, and `check_model` compares them after every transaction in
+debug builds.
 
 Entity and layer ids stay stable across saves and reopenings (ADR 0011
 D3.6).

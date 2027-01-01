@@ -73,13 +73,19 @@ fn at(doc: &Document, id: EntityId) -> Point2 {
     doc.owned_insert(id).expect("owned").plan_point()
 }
 
+/// The name of the block that reference `id` draws, by the model.
+fn block_of(doc: &Document, id: EntityId) -> &str {
+    let block = doc.owned_insert(id).expect("owned").block();
+    doc.model.blocks[&block].name()
+}
+
 #[test]
 fn the_model_owns_a_reference_whole() {
     let (mut doc, first) = sample();
     assert_eq!(at(&doc, first), p(5.0, 0.0));
     let id = put(&mut doc, array(true));
     let owned = doc.owned_insert(id).expect("owned by the model");
-    assert_eq!((owned.block(), owned.copies()), ("TREE", 6));
+    assert_eq!((block_of(&doc, id), owned.copies()), ("TREE", 6));
     let point = owned.point;
     assert_eq!((point.x(), point.y(), point.z()), (2.0, 3.0, 4.0));
     assert_eq!(owned.scale, [2.0, 3.0, 1.0]);
@@ -148,7 +154,7 @@ fn every_edit_reaches_the_model() {
 
     doc.rename_block("TREE", "PINE").unwrap();
     in_step(&doc, "renaming its block");
-    assert_eq!(doc.owned_insert(id).unwrap().block(), "PINE");
+    assert_eq!(block_of(&doc, id), "PINE");
     assert_eq!(detail(&doc, copy, "Block name"), "PINE");
     assert_eq!(doc.block_quantities()["PINE"], 3);
 
@@ -160,13 +166,13 @@ fn every_edit_reaches_the_model() {
     let forest = doc.create_block("FOREST", p(0.0, 0.0), &[id]).unwrap();
     in_step(&doc, "making a block of it");
     assert!(doc.owned_insert(id).is_none());
-    assert_eq!(doc.owned_insert(forest).unwrap().block(), "FOREST");
+    assert_eq!(block_of(&doc, forest), "FOREST");
     let held: Vec<_> = doc
         .cad()
         .entities_in_block("FOREST")
         .map(|e| e.common().handle.value())
         .collect();
-    assert_eq!(doc.owned_insert(held[0]).unwrap().block(), "PINE");
+    assert_eq!(block_of(&doc, held[0]), "PINE");
 
     doc.delete_entity(forest).unwrap();
     in_step(&doc, "erasing it");
@@ -263,13 +269,64 @@ fn what_the_model_does_not_own_survives_an_edit() {
 }
 
 #[test]
-fn a_reference_to_a_block_that_is_missing_is_owned_and_draws_nothing() {
+fn a_reference_to_a_block_that_is_missing_waits_for_it() {
     let mut doc = Document::new();
     let id = put(&mut doc, array(true));
-    assert_eq!(doc.owned_insert(id).unwrap().block(), "TREE");
+    assert!(doc.owned_insert(id).is_none());
+    let entity = doc.entity(id).unwrap();
+    assert_eq!((entity.kind(), entity.layer()), ("MINSERT", "0"));
+    assert!(entity.is_transformable());
+    assert_eq!(detail(&doc, id, "Block name"), "TREE");
     assert!(doc.drawing(id).unwrap().is_empty());
     assert!(doc.block_quantities().is_empty());
     in_step(&doc, "reading it");
+
+    // A block of its name is made: it is a reference to it from then on.
+    let layer = doc.current_layer().id();
+    let mut circle = || {
+        let circle = Circle::new(p(0.0, 0.0), 1.0).unwrap();
+        doc.add_entity(PlanGeometry::new(circle.into()), layer)
+            .unwrap()
+    };
+    let (one, other) = (circle(), circle());
+    doc.begin_change().unwrap();
+    doc.create_block("tree", p(0.0, 0.0), &[one]).unwrap();
+    let mut made = doc.commit_change().unwrap();
+    in_step(&doc, "making its block");
+    assert_eq!(block_of(&doc, id), "tree");
+    assert_eq!(doc.block_quantities()["tree"], 7);
+    doc.undo_change(&mut made).unwrap();
+    in_step(&doc, "undoing it");
+    assert!(doc.owned_insert(id).is_none());
+    doc.redo_change(&mut made).unwrap();
+    in_step(&doc, "redoing it");
+    assert_eq!(block_of(&doc, id), "tree");
+    doc.undo_change(&mut made).unwrap();
+
+    // Or one that is there is given its name.
+    doc.create_block("PINE", p(0.0, 0.0), &[other]).unwrap();
+    assert!(doc.owned_insert(id).is_none());
+    doc.begin_change().unwrap();
+    doc.rename_block("PINE", "TREE").unwrap();
+    let mut renamed = doc.commit_change().unwrap();
+    in_step(&doc, "renaming a block to it");
+    assert_eq!(block_of(&doc, id), "TREE");
+    doc.undo_change(&mut renamed).unwrap();
+    in_step(&doc, "undoing the name");
+    assert!(doc.owned_insert(id).is_none());
+
+    doc.delete_entity(id).unwrap();
+    in_step(&doc, "erasing it");
+}
+
+#[test]
+fn a_reference_shows_its_block_as_the_table_spells_it() {
+    let (mut doc, _) = sample();
+    let mut insert = array(true);
+    insert.block_name = "tree".to_owned();
+    let id = put(&mut doc, insert);
+    assert_eq!(detail(&doc, id, "Block name"), "TREE");
+    assert_eq!(doc.block_quantities()["TREE"], 7);
 }
 
 #[test]
@@ -372,10 +429,12 @@ fn the_samples_references_read_as_the_engine_has_them() {
                 };
                 let said = path.display();
                 assert_eq!(
-                    owned.details(insert.attributes.len()),
+                    owned.details(&insert.block_name, insert.attributes.len()),
                     details_of(insert),
                     "{said}"
                 );
+                let block = doc.model.blocks[&owned.block()].name();
+                assert!(block.eq_ignore_ascii_case(&insert.block_name), "{said}");
                 let (_, grip) = whole_grip(e).unwrap();
                 assert_eq!(owned.plan_point(), grip, "{said}");
                 seen += 1;

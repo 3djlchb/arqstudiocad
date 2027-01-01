@@ -432,6 +432,7 @@ impl Document {
         if let Some(record) = self.cad_mut().block_records.get_mut(&own) {
             record.base_point = base;
         }
+        self.sync_block(&own);
         for mut part in parts {
             change(&mut part);
             self.add_copy(part, owner)?;
@@ -469,6 +470,7 @@ impl Document {
             if let Some(record) = self.cad_mut().block_records.get_mut(&name) {
                 record.base_point = base;
             }
+            self.sync_block(&name);
             for part in parts {
                 self.add_copy(part, owner)?;
             }
