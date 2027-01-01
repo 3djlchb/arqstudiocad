@@ -1,6 +1,6 @@
-# ProgeCAD validation of created solid primitives
+# ProgeCAD semantic validation of created solid primitives
 
-This record separates observations in an independent CAD application from
+This record separates observations from an independent CAD application from
 checks performed by ArqStudioCAD's own readers.
 
 ## Environment and source
@@ -8,51 +8,47 @@ checks performed by ArqStudioCAD's own readers.
 - Host: Laptop Windows; Windows 11 Pro.
 - Independent application: progeCAD Professional 2026 Spanish, version
   `13.1.508.P.VC17.x64.26.0.12.5`.
-- Generator branch: `fix/progecad-solid-primitives`, based on
-  `feature/owned-blocks` at `0486f51e94c6526568649914a950a9ffd64ebd1e`.
-- The two fixtures were generated from this checkout using ArqStudioCAD's
-  Python document API. They contain synthetic geometry only; no user drawing
-  was used.
+- Generator branch: `fix/progecad-solid-semantics`, based on the queue tail
+  `fix/progecad-solid-primitives` (which includes `feature/owned-blocks`).
+- The fixtures were generated through ArqStudioCAD's Python document API and
+  contain synthetic geometry only. No user drawing was used.
 
 ## Fixtures and expected geometry
 
 Both fixtures contain six `3DSOLID` entities: a 10 x 20 x 30 box, a wedge in a
 10 x 10 x 10 envelope, a cylinder (radius 5, height 20), a cone (base radius 5,
 top radius 0, height 20), a sphere (radius 5), and a torus (major radius 10,
-minor radius 3). The expected volumes in drawing units are respectively
-`6000`, `500`, `500*pi`, `500*pi/3`, `500*pi/3`, and `360*pi^2`.
+minor radius 3). Expected volumes in drawing units are `6000`, `500`, `500*pi`,
+`500*pi/3`, `500*pi/3`, and `180*pi^2`; their total is `10894.5156` to four
+decimal places.
 
-The DWG fixture is `primitives.dwg` (25,202 bytes) and the DXF fixture is
-`primitives.dxf` (85,804 bytes). Their temporary files are kept outside the
-repository.
+The synthetic files are named `primitives.dwg` and `primitives.dxf` and are
+kept outside the repository.
 
-## Observations
+## Independent ProgeCAD observations
 
-| Format | Open in progeCAD | Visual result | Audit / independent volume |
+Each file was opened separately in progeCAD. The English global command names
+were entered with the CAD command-line underscore prefix.
+
+| Format | `AUDIT` | `MASSPROP` on `ALL` | Open/format notes |
 | --- | --- | --- | --- |
-| DWG | Opened; the document tab showed `primitives.dwg` | In top/2D wireframe view, all six expected primitive silhouettes were visible together. This confirms display, not boundary validity or entity semantics. | `AUDIT` was rejected as an unknown command. No independent volume results were obtained. |
-| DXF | Opened; the document tab showed `primitives.dxf` | The active view showed a large rectangular outline and did not provide a clear view of all six expected solids. | No audit or independent volume results were obtained. |
+| DWG | 100 objects audited; 0 errors found, 0 fixed. | Selection contained 6 entities. Volume: `10894.5156`. | Opened in progeCAD 2026. |
+| DXF | 100 objects audited; 0 errors found, 0 fixed. | Selection contained 6 entities. Volume: `10894.5156`. | Opened in progeCAD 2026. The command history reported unknown header variables `$DIMALTMZF`, `$DIMALTMZS`, `$DIMMZF`, and `$DIMMZS`; opening continued and both checks completed. |
 
-Both files were opened through progeCAD's file dialog. progeCAD created an
-automatic backup while opening the DXF. The DXF tab showed a modified marker
-during inspection; no save was issued. Its COM automation did not expose the
-active document to the automation client (`Documents.Count` was zero), and
-attempts to use that interface did not return entity or volume data. A
-mass-properties command did not produce a report. This prevents treating the
-volume values above as independently confirmed.
+The aggregate volume from ProgeCAD matches the analytically expected sum for
+all six primitives in both formats. This confirms the count selected by
+`MASSPROP` and the combined volume; it does not independently attribute each
+volume to its individual primitive. `AUDIT` reported no repair or refusal.
+
+No save command was issued after inspection. ProgeCAD created its automatic
+backup while opening the DXF; that backup and both fixtures remain outside the
+repository. The command-line history and result were inspected directly in the
+ProgeCAD session.
 
 ## Result and limits
 
-This is partial interoperability evidence: progeCAD 2026 opened both generated
-files and displayed all six DWG primitives together. The DXF view did not allow
-confirmation of all six. The observations do not establish that the solids'
-boundaries are valid in progeCAD or that their measured volumes match. The
-`AUDIT` command was unavailable under that name, and the mass-properties check
-was inconclusive. This record is a completed report of the checks possible in
-this session, not a completed semantic validation of the primitive writer.
-
-Further semantic validation needs a supported audit command and an independent
-method to inspect solid boundaries and measure volumes in progeCAD. Repeat
-those checks for both formats when such a method is available. Record any
-refusals, repairs, or volume differences here without saving over the generated
-originals.
+This is independent semantic evidence for these synthetic DWG and DXF samples
+in the recorded progeCAD version: both opened, `AUDIT` reported zero errors,
+and `MASSPROP` selected six entities whose total volume matched the expected
+sum. It does not establish per-primitive volume parity, validity in other CAD
+applications or versions, or general interoperability for arbitrary drawings.
